@@ -19,7 +19,7 @@ Install: scan the QR code with FBI (Remote Install → Scan QR Code). Sound need
 ## The screens
 
 - **Top**: the whole sequencer, always big. Every track shows its own length and playhead (polymeters).
-- **Bottom**: the track strip, the selected track's steps (tap = on / off, hold = step edit) and two rows of thick vertical sliders.
+- **Bottom**: the track strip, the selected track's steps (tap = on / off, hold = step edit) and two rows of knobs (drag up / down). The TONE, SHAPE and MIX knob pages sit side by side; the slider along the bottom slides between them (or L / R).
 
 Pages (L / R): **TONE** (wave + body), **SHAPE** (noise + out), **MIX** (levels, tempo, swing, delay, reverb), **KITS**, **LINK**.
 
@@ -41,7 +41,7 @@ The CHIP kit is Syrup's chip drums: Game Boy-style noise (MODE = GB / GB7), hard
 | Y | mute the track (or hold its button on the strip) |
 | SELECT | give the track the next drum's sound |
 | Circle pad | XY over the kit: X moves WT POS, Y moves TUNE (each track's XY slider sets how much). In step edit: velocity / nudge |
-| C-stick | the slider you touched last |
+| C-stick | the knob you touched last |
 | SELECT + START | quit |
 
 ## Syncing with Syrup (LINK page)

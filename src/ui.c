@@ -86,28 +86,32 @@ static void valsToStep(void) {
 	for (int k = 0; k < NL; k++) { int l = (int)(gStepVal[4 + k] * 255.f + 0.5f); s->lock[k] = (u8)(l < 3 ? 0 : l > 255 ? 255 : l); }
 }
 
-static Slot slot(int i) {
+static Slot slotP(int pg, int i) {
 	Slot s = {0, "", "", 0, 0, 0};
 	if (gEdit >= 0) {
 		if (i < 8) { s.v = &gStepVal[i]; s.name = LINFO[i].name; s.help = LINFO[i].help; s.steps = i == 2 ? 4 : 0; s.kind = 2; s.idx = i; }
 		else { s.kind = 4; s.idx = (i - 8) / 2; s.name = BTN[(i - 8) / 2]; }
 		return s;
 	}
-	if (gPage == PG_KITS) return s;
-	if (gPage == PG_LINK) {
+	if (pg == PG_KITS) return s;
+	if (pg == PG_LINK) {
 		if (i == 0) { s.v = &gLinkV[0]; s.name = "LINK"; s.help = "HOST: SYRUP FOLLOWS  JOIN: FOLLOW SYRUP"; s.steps = 5; s.kind = 5; s.idx = 0; }
 		if (i == 1) { s.v = &gLinkV[1]; s.name = "DELAY"; s.help = "LINK DELAY: + PLAYS LATER, - SOONER"; s.kind = 5; s.idx = 1; }
 		return s;
 	}
-	if (gPage == PG_MASTER) {
+	if (pg == PG_MASTER) {
 		if (i < 8) { s.v = &gSong.p[i][P_LEVEL]; s.name = gSong.name[i]; s.help = "LEVEL of each track"; s.kind = 3; s.idx = i; }
 		else { s.v = &gSong.m[i - 8]; s.name = MINFO[i - 8].name; s.help = MINFO[i - 8].help; s.steps = MINFO[i - 8].steps; s.kind = 1; s.idx = i - 8; }
 		return s;
 	}
-	int p = gPage * 16 + i;
+	int p = pg * 16 + i;
 	s.v = &gSong.p[gTrk][p]; s.name = PINFO[p].name; s.help = PINFO[p].help; s.steps = PINFO[p].steps; s.kind = 0; s.idx = p;
 	return s;
 }
+static int gSelPage;   // the page of the knob last touched (the knob strip holds three)
+static Slot slot(int i) { return slotP(gPage, i); }
+static Slot selSlot(void) { return slotP(gSelPage, gSel); }
+
 static void slotFmt(const Slot* s, char* o) {
 	o[0] = 0;
 	if (!s->v) return;
@@ -146,29 +150,68 @@ static void slotSet(const Slot* s, float v) {
 static void drawKits(void);
 static int stepAt(int x, int y) { if (y < STEP_Y || y >= STEP_Y + 2 * STEP_H + 1) return -1; int row = (y - STEP_Y) / (STEP_H + 1); if (row > 1) row = 1; return row * 16 + x / 20; }
 
-static void drawSlider(int i) {
-	Slot s = slot(i);
-	int x = (i & 7) * 40, y = SL_Y + (i >> 3) * SL_H, sel = i == gSel;
-	u32 col = s.kind == 1 ? C_AMBER : s.kind == 3 ? TCOL[s.idx] : s.kind == 2 ? C_WHITE : TCOL[gTrk];
-	if (s.kind == 4) {   // step edit buttons: one per pair of slots
-		if ((i & 1) == 0) { rect(x, y, 80, SL_H - 1, C_PANEL); int bx = x + 4; int ok = !(s.idx == 2 && !gCopyOk);
-			rect(bx, y + 18, 72, 46, ok ? mix(C_PANEL, C_AMBER, s.idx == 3 ? 0.35f : 0.12f) : C_PANEL);
-			frame(bx, y + 18, 72, 46, ok ? C_AMBER : C_LINE); textC(bx + 36, y + 37, s.name, ok ? C_TEXT : C_DIM); }
-		return;
+// knobs: a ring of the value (270 degrees, from bottom left), a pointer, the value above and the name below
+#define KN_Y 62
+#define KN_H 77
+#define SC_Y 217
+#define NCOL 24   // the knob strip: TONE, SHAPE, MIX side by side, 8 columns each
+static float gScroll, gScrollT;   // the strip's position in columns (0..16): the slider at the bottom slides it
+static signed char gKA[33][33];   // angle along the sweep (0..100, -1 = the gap at the bottom) for each pixel near a knob
+static void knobTable(void) {
+	for (int y = 0; y < 33; y++) for (int x = 0; x < 33; x++) {
+		float dx = (float)(x - 16), dy = (float)(y - 16), ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
+		float a = ax > ay ? (ay / (ax + 1e-6f)) : (ax / (ay + 1e-6f)); a = a * (0.7854f + 0.273f * (1.f - a));   // atan, first octant
+		if (ay > ax) a = 1.5708f - a;
+		float ang = dx >= 0 ? (dy <= 0 ? 1.5708f - a : 1.5708f + a) : (dy <= 0 ? -1.5708f + a : -1.5708f - a);   // 0 = up, clockwise
+		if (ang < -3.1416f) ang += 6.2832f;
+		float f = (ang + 2.3562f) / 4.7124f;   // -135 .. +135 degrees -> 0 .. 1
+		gKA[y][x] = (signed char)(f < 0 || f > 1 ? -1 : (int)(f * 100.f));
 	}
-	rect(x, y, 40, SL_H - 1, sel ? 0x2A1C12 : C_PANEL);
-	if (!s.v) return;
-	char val[16]; slotFmt(&s, val);
-	text7C(x + 20, y + 2, val, sel ? C_WHITE : C_TEXT);
-	int ty = y + 13, th = SL_H - 26, tx = x + 7, tw = 26;
-	rect(tx, ty, tw, th, 0x0C0805);
-	float v = *s.v; int fh = (int)(v * (float)(th - 4));
-	int off = s.kind == 2 && s.idx >= 4 && v < 0.012f;   // a lock that's off
-	if (!off) rect(tx + 2, ty + th - 2 - fh, tw - 4, fh, mix(C_BG, col, 0.55f));
-	if (!off) rect(tx, ty + th - 4 - fh, tw, 4, col);
-	if (s.steps > 1 && s.steps <= 12) for (int k = 0; k < s.steps; k++) { int yy = ty + th - 3 - (int)((float)k / (float)(s.steps - 1) * (float)(th - 4)); rect(tx - 4, yy, 3, 1, C_DIM); rect(tx + tw + 1, yy, 3, 1, C_DIM); }
-	char nm[8]; int k = 0; for (; s.name[k] && k < 5; k++) nm[k] = s.name[k]; nm[k] = 0;
-	text7C(x + 20, y + SL_H - 11, nm, sel ? C_AMBER : C_DIM);
+}
+static void drawKnob(const Slot* s, int x, int y, int sel) {
+	u32 col = s->kind == 1 ? C_AMBER : s->kind == 3 ? TCOL[s->idx] : s->kind == 2 ? C_WHITE : s->kind == 5 ? 0x3FD2C7 : TCOL[gTrk];
+	rect(x, y, 40, KN_H - 1, sel ? 0x2A1C12 : C_PANEL);
+	if (!s->v) return;
+	char val[16]; slotFmt(s, val);
+	text7C(x + 20, y + 3, val, sel ? C_WHITE : C_TEXT);
+	float v = *s->v; int off = s->kind == 2 && s->idx >= 4 && v < 0.012f;   // a step lock that's off
+	int cx = x + 20, cy = y + 36, lit = (int)(v * 100.f + 0.5f);
+	for (int j = 0; j < 33; j++) for (int i = 0; i < 33; i++) {
+		int dx = i - 16, dy = j - 16, r2 = dx * dx + dy * dy;
+		if (r2 > 256) continue;
+		if (r2 >= 132) { int a = gKA[j][i]; if (a < 0) continue; pset(cx + dx, cy + dy, !off && a <= lit ? col : 0x3A291C); }   // the ring
+		else if (r2 <= 90) pset(cx + dx, cy + dy, r2 > 72 ? 0x0C0805 : 0x1A110B);   // the cap
+	}
+	if (s->steps > 1 && s->steps <= 12) for (int k = 0; k < s->steps; k++) { float a = -2.3562f + 4.7124f * (float)k / (float)(s->steps - 1); pset(cx + (int)(mm_sin(a) * 18.5f), cy - (int)(mm_sin(a + 1.5708f) * 18.5f), C_DIM); }
+	if (!off) { float a = -2.3562f + 4.7124f * v, sx = mm_sin(a), cy2 = -mm_sin(a + 1.5708f);
+		for (int k = 2; k <= 8; k++) { int px = cx + (int)(sx * (float)k + (sx < 0 ? -0.5f : 0.5f)), py = cy + (int)(cy2 * (float)k + (cy2 < 0 ? -0.5f : 0.5f)); pset(px, py, C_WHITE); pset(px + 1, py, C_WHITE); } }
+	char nm[8]; int k = 0; for (; s->name[k] && k < 5; k++) nm[k] = s->name[k]; nm[k] = 0;
+	text7C(x + 20, y + KN_H - 13, nm, sel ? C_AMBER : C_DIM);
+}
+static int stripPage(void) { return gPage <= PG_MASTER; }
+static void drawStrip(void) {   // the three knob pages side by side, slid by the bar at the bottom
+	for (int c = 0; c < NCOL; c++) {
+		int x = (int)((float)c * 40.f - gScroll * 40.f + (gScroll >= 0 ? 0.f : 0.f));
+		if (x <= -40 || x >= BOTW) continue;
+		int pg = c / 8, i = c % 8;
+		for (int r = 0; r < 2; r++) { Slot sl = slotP(pg, r * 8 + i); drawKnob(&sl, x, KN_Y + r * KN_H, gSel == r * 8 + i && gSelPage == pg); }
+		if (i == 0 && c) rect(x, KN_Y, 1, 2 * KN_H - 1, C_AMBER);
+	}
+	// the bar: the three pages' names, and the window you're looking at
+	int y = SC_Y, h = SCRH - SC_Y, tw = BOTW * 8 / NCOL;
+	rect(0, y, BOTW, h, 0x0C0805);
+	for (int p = 0; p < 3; p++) { int x0 = p * BOTW / 3; if (p) rect(x0, y + 3, 1, h - 6, C_LINE); text7C(x0 + BOTW / 6, y + 8, PG_NAME[p], C_DIM); }
+	int tx = (int)(gScroll / (float)(NCOL - 8) * (float)(BOTW - tw));
+	rect(tx, y + 1, tw, h - 2, 0x2A1C12);
+	rect(tx, y + 1, tw, 2, C_AMBER); rect(tx, y + h - 3, tw, 2, C_AMBER); rect(tx, y + 1, 2, h - 2, C_AMBER); rect(tx + tw - 2, y + 1, 2, h - 2, C_AMBER);
+	text7C(tx + tw / 2, y + 8, PG_NAME[(int)(gScroll / 8.f + 0.5f)], C_WHITE);
+}
+static void drawStepKnobs(void) {   // step edit: the step's knobs, and its buttons
+	for (int i = 0; i < 8; i++) { Slot sl = slot(i); drawKnob(&sl, i * 40, KN_Y, gSel == i && gSelPage == gPage); }
+	int y = KN_Y + KN_H; rect(0, y, BOTW, SCRH - y, C_BG);
+	for (int b = 0; b < 4; b++) { int bx = b * 80 + 4, ok = !(b == 2 && !gCopyOk);
+		rect(bx, y + 14, 72, 52, ok ? mix(C_PANEL, C_AMBER, b == 3 ? 0.35f : 0.12f) : C_PANEL);
+		frame(bx, y + 14, 72, 52, ok ? C_AMBER : C_LINE); textC(bx + 36, y + 36, BTN[b], ok ? C_TEXT : C_DIM); }
 }
 
 static void drawBottom(u32* bot) {
@@ -202,11 +245,11 @@ static void drawBottom(u32* bot) {
 		if (i == gEdit) { frame(x, y - 1, 20, STEP_H + 2, C_AMBER); frame(x + 1, y, 18, STEP_H, C_AMBER); }
 	}
 	rect(0, SL_Y - 2, BOTW, 1, C_LINE);
-	for (int i = 0; i < 16; i++) drawSlider(i);
-	rect(160, SL_Y, 1, 2 * SL_H - 2, C_LINE);
+	if (gEdit >= 0) drawStepKnobs();
+	else if (stripPage()) drawStrip();
 	if (gPage == PG_KITS && gEdit < 0) drawKits();
 	if (gPage == PG_LINK && gEdit < 0) {
-		rect(81, SL_Y, BOTW - 81, 2 * SL_H - 2, C_BG); rect(0, SL_Y + SL_H, 80, SL_H - 2, C_BG);
+		for (int i = 0; i < 2; i++) { Slot sl = slot(i); drawKnob(&sl, i * 40, KN_Y, gSel == i && gSelPage == gPage); }
 		int x = 92, y = SL_Y + 8; u32 st = C_DIM; const char* l1 = gLinkMsg && gLinkMsg[0] ? gLinkMsg : "LINK OFF";
 		if (gLinkMode) { int ok = gLinkMode == 1 || gLinkMode == 3 ? 1 : gLinkRx < 1.5f; st = ok ? 0x9BE564 : C_AMBER; l1 = gLinkMsg && gLinkMsg[0] ? gLinkMsg : LINK_N[gLinkMode]; }
 		rect(x, y + 1, 6, 6, st); textN(x + 12, y, l1, 26, C_TEXT);
@@ -285,7 +328,7 @@ static void drawTop(u32* top) {
 	if (gNote1) { text(4, fy + 2, gNote1, 0xFF5A36); text(4, fy + 12, gNote2, C_TEXT); }
 	else if (gToastT > 0) text(4, fy + 6, gToast, C_AMBER);
 	else if (gSel >= 0) {
-		Slot s = slot(gSel); char v[16]; slotFmt(&s, v); char l[64];
+		Slot s = selSlot(); char v[16]; slotFmt(&s, v); char l[64];
 		mm_str(l, 64, s.name, " ", v);
 		text(4, fy + 2, l, C_AMBER);
 		textN(4, fy + 12, s.help, 37, C_DIM);
@@ -370,25 +413,39 @@ static void buttonPress(int b) {
 	gChanged = 1;
 }
 
+static int gTouchPage, gScrollDrag;
+static void touchScroll(int x) {   // the bar: the window follows the finger
+	int tw = BOTW * 8 / NCOL; float f = (float)(x - tw / 2) / (float)(BOTW - tw); f = f < 0 ? 0 : f > 1 ? 1 : f;
+	gScrollT = gScroll = f * (float)(NCOL - 8); gScrollDrag = 1;
+}
 static void touchDown(int x, int y) {
 	gTouchX0 = x; gTouchY0 = y; gTouchLastY = y; gTouchT = 0; gTouchMoved = 0; gTouchKind = 0;
 	if (y < STRIP_H) { gTouchKind = 1; gTouchIdx = x / 40; return; }
 	int si = stepAt(x, y);
 	if (si >= 0) { gTouchKind = 2; gTouchIdx = si; return; }
 	if (y >= SL_Y && gPage == PG_KITS && gEdit < 0) { int k = 0, i = kitsHit(x, y, &k); if (i >= 0) { gTouchKind = k; gTouchIdx = i; } return; }
-	if (y >= SL_Y) {
-		int i = ((y - SL_Y) / SL_H) * 8 + x / 40; if (i > 15) i = 15;
-		Slot s = slot(i);
-		if (s.kind == 4) { gTouchKind = 4; gTouchIdx = s.idx; return; }
-		if (!s.v) return;
-		gTouchKind = 3; gTouchIdx = i; gSel = i;
+	if (y >= KN_Y) {
+		if (gEdit >= 0) {
+			if (y >= KN_Y + KN_H) { gTouchKind = 4; gTouchIdx = x / 80; return; }
+			gTouchKind = 3; gTouchIdx = x / 40; gTouchPage = gPage; gSel = gTouchIdx; gSelPage = gPage; return;
+		}
+		if (stripPage()) {
+			if (y >= SC_Y) { gTouchKind = 8; touchScroll(x); return; }
+			int c = (int)(((float)x + gScroll * 40.f) / 40.f); if (c < 0) c = 0; if (c >= NCOL) c = NCOL - 1;
+			int r = (y - KN_Y) / KN_H; if (r > 1) r = 1;
+			Slot s = slotP(c / 8, r * 8 + c % 8); if (!s.v) return;
+			gTouchKind = 3; gTouchIdx = r * 8 + c % 8; gTouchPage = c / 8; gSel = gTouchIdx; gSelPage = gTouchPage; return;
+		}
+		int i = ((y - KN_Y) / KN_H) * 8 + x / 40; if (i > 15) i = 15;
+		Slot s = slot(i); if (!s.v) return;
+		gTouchKind = 3; gTouchIdx = i; gTouchPage = gPage; gSel = i; gSelPage = gPage;
 	}
 }
 static void touchHeld(int x, int y, float dt) {
 	gTouchT += dt;
 	int dx = x - gTouchX0, dy = y - gTouchY0; if (dx * dx + dy * dy > 36) gTouchMoved = 1;
 	if (gTouchKind == 3) {   // relative drag: no jumps
-		Slot s = slot(gTouchIdx); float d = (float)(gTouchLastY - y) / (float)(SL_H - 30);
+		Slot s = slotP(gTouchPage, gTouchIdx); float d = (float)(gTouchLastY - y) / 90.f;
 		if (d != 0 && s.v) {
 			static float acc[16]; float nv;
 			if (s.steps > 1) { acc[gTouchIdx] += d; float stp = 1.f / (float)(s.steps - 1); float need = s.steps > 40 ? stp : stp < 0.25f ? 0.25f : stp;
@@ -399,6 +456,7 @@ static void touchHeld(int x, int y, float dt) {
 		}
 		gTouchLastY = y;
 	}
+	if (gTouchKind == 8) touchScroll(x);
 	if (gTouchKind == 2 && !gTouchMoved && gTouchT >= 0.35f && gEdit != gTouchIdx && gTouchIdx < engTrackLen(gTrk)) { openStep(gTouchIdx); gTouchKind = 0; }
 	if (gTouchKind == 1 && !gTouchMoved && gTouchT >= 0.45f) { gSong.mute ^= (u8)(1 << gTouchIdx); gChanged = 1; toast(gSong.name[gTouchIdx], (gSong.mute >> gTouchIdx) & 1 ? " MUTED" : " ON"); gTouchKind = 0; }
 }
@@ -411,6 +469,7 @@ static void touchUp(void) {
 			else { Step* s = &gSong.pat[gSong.curPat].s[gTrk][i]; s->on ^= 1; if (s->on) { if (!s->vel) s->vel = 100; if (!s->ratchet) s->ratchet = 1; if (!gPlaying) engAudition(gTrk, (float)s->vel / 127.f); } gChanged = 1; }
 		}
 	}
+	else if (gTouchKind == 8) { gScrollDrag = 0; gScrollT = (float)(int)(gScroll + 0.5f); }   // settles on a whole column
 	else if (gTouchKind == 5) kitLoad(gTouchIdx);
 	else if (gTouchKind == 6) beatLoad(gTouchIdx);
 	else if (gTouchKind == 7) undoLoad();
@@ -420,7 +479,7 @@ static void touchUp(void) {
 	gTouchKind = 0;
 }
 
-void uiInit(void) { gTrk = 0; gPage = 0; gEdit = -1; gSel = -1; }
+void uiInit(void) { gTrk = 0; gPage = 0; gEdit = -1; gSel = -1; knobTable(); }
 
 int uiUpdate(const UiIn* in) {
 	float dt = in->dt; gTime += dt; gChanged = 0;
@@ -437,7 +496,7 @@ int uiUpdate(const UiIn* in) {
 	}
 	// pages and tracks
 	if (h & K_B) { if (d & K_L) selectTrack(gTrk - 1); if (d & K_R) selectTrack(gTrk + 1); }
-	else { if (d & K_L) { gPage = (gPage + NPG - 1) % NPG; gEdit = -1; gSel = -1; } if (d & K_R) { gPage = (gPage + 1) % NPG; gEdit = -1; gSel = -1; } }
+	else { if (d & K_L) { gPage = (gPage + NPG - 1) % NPG; gEdit = -1; gSel = -1; if (stripPage()) gScrollT = (float)(gPage * 8); } if (d & K_R) { gPage = (gPage + 1) % NPG; gEdit = -1; gSel = -1; if (stripPage()) gScrollT = (float)(gPage * 8); } }
 	if (d & K_ZL) selectTrack(gTrk - 1);
 	if (d & K_ZR) selectTrack(gTrk + 1);
 	if ((d & K_B) && gEdit >= 0) gEdit = -1;
@@ -463,7 +522,7 @@ int uiUpdate(const UiIn* in) {
 		gXYx = gXYy = 0;
 	} else { gXYx = cx; gXYy = cy; }
 	// C-stick: the slider last touched
-	if (gSel >= 0 && (in->sy > 0.25f || in->sy < -0.25f)) { Slot s = slot(gSel); if (s.v) { float nv = *s.v + in->sy * dt * (s.steps > 1 && s.steps < 40 ? 1.5f : 0.6f); slotSet(&s, s.steps > 1 ? (in->sy > 0 ? nv : nv) : nv); if (s.steps > 1) *s.v = quant(*s.v, s.steps), (void)0; } }
+	if (gSel >= 0 && (in->sy > 0.25f || in->sy < -0.25f)) { Slot s = selSlot(); if (s.v) { float nv = *s.v + in->sy * dt * (s.steps > 1 && s.steps < 40 ? 1.5f : 0.6f); slotSet(&s, s.steps > 1 ? (in->sy > 0 ? nv : nv) : nv); if (s.steps > 1) *s.v = quant(*s.v, s.steps), (void)0; } }
 	// touch
 	static int was;
 	if (in->touch && !was) touchDown(in->tx, in->ty);
@@ -473,6 +532,8 @@ int uiUpdate(const UiIn* in) {
 	// hit flashes
 	for (int t = 0; t < NTRK; t++) { if (gHitFlash[t]) { gFlash[t] = 1; gHitFlash[t] = 0; } else gFlash[t] -= dt * 5.f; if (gFlash[t] < 0) gFlash[t] = 0; }
 	if (gToastT > 0) gToastT -= dt;
+	if (!gScrollDrag) { float k = dt * 14.f; if (k > 1) k = 1; gScroll += (gScrollT - gScroll) * k; if (gScroll - gScrollT < 0.01f && gScrollT - gScroll < 0.01f) gScroll = gScrollT; }
+	if (stripPage() && gEdit < 0) gPage = (int)((gScrollDrag ? gScroll : gScrollT) / 8.f + 0.5f);
 	if (gEdit >= 0) stepToVals();
 	return gChanged;
 }
