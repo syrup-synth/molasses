@@ -51,6 +51,15 @@ KITS = [
    V("TOM", note=43, drop=5, fall=0.05, body=0.95, decay=0.4, noise=0.2, ndec=0.08, color=800, mode="LP", pan=-0.3, send=0.32, level=0.8),
    V("RIM", table="BASIC", pos=0.0, wave=0.5, oct=2, wdec=0.5, note=71, shape=0.5, body=0.8, decay=0.03, click=0.6, pan=0.3, send=0.4, level=0.6),
    V("RIDE", noise=0.8, ndec=1.3, note=64, color=5000, res=0.3, mode="MTL", crush=0.5, pan=0.3, send=0.35, level=0.6)]),
+ ("606", [   # the TR-606: short punchy kick, noisy snare, thin six-square metal hats and cymbal, two toms
+   V("KICK", note=34.5, drop=6, fall=0.015, body=1.0, decay=0.28, click=0.3, drive=0.15, send=0.04, level=0.88),
+   V("SNARE", table="BASIC", pos=0.0, wave=0.3, oct=1, wdec=0.5, note=59, drop=2, fall=0.01, body=0.55, decay=0.1, noise=0.95, ndec=0.16, color=3200, mode="HP", send=0.3, level=0.78),
+   V("SNAP", note=62, drop=2, fall=0.008, body=0.4, decay=0.05, noise=1.0, ndec=0.08, color=4200, res=0.25, mode="HP", click=0.3, send=0.35, level=0.7),
+   V("CHAT", noise=1.0, ndec=0.04, note=72, color=9000, res=0.15, mode="MTL", choke=1, pan=0.15, send=0.15, level=0.85),
+   V("OHAT", noise=1.0, ndec=0.3, note=72, color=8800, res=0.15, mode="MTL", choke=1, pan=-0.15, send=0.3, level=0.72),
+   V("L.TOM", note=49, drop=2, fall=0.03, body=1.0, decay=0.22, noise=0.08, ndec=0.05, color=900, mode="LP", pan=-0.3, send=0.3, level=0.78),
+   V("H.TOM", note=56, drop=2, fall=0.03, body=1.0, decay=0.18, noise=0.08, ndec=0.05, color=1200, mode="LP", pan=0.3, send=0.3, level=0.74),
+   V("CYMB", noise=1.0, ndec=1.0, note=66, color=6000, res=0.35, mode="MTL", pan=0.2, send=0.4, level=0.62)]),
  ("CHIP", [   # Syrup's chip kit recipe: Game Boy noise register, hard squares, 4-bit stepped volume (CRUSH on)
    V("KICK", note=29.5, drop=37.8, fall=0.2, shape=1.0, body=0.9, decay=0.9, crush=0.05, send=0.05, level=0.78),
    V("SNARE", note=57, shape=1.0, body=0.45, decay=0.07, noise=0.95, ndec=0.45, color=9000, mode="GB", crush=0.05, send=0.3, level=0.72),

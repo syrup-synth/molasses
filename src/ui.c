@@ -399,7 +399,7 @@ static void undoLoad(void) { if (!gUndoOk) return; Song t = gSong; gSong = gUndo
 #define BB_Y (SL_Y + 70)
 static int kitsHit(int x, int y, int* kind) {   // which KITS page button is at x, y
 	if (y >= SL_Y && y < SL_Y + 11 && x >= 256) { *kind = 7; return 0; }
-	if (y >= KB_Y && y < KB_Y + 44) { int i = ((y - KB_Y) / 22) * 5 + x / 64; if (i <= NKIT) { *kind = 5; return i; } }
+	if (y >= KB_Y && y < KB_Y + 44) { int i = ((y - KB_Y) / 22) * 6 + x / 53; if (x / 53 < 6 && i <= NKIT) { *kind = 5; return i; } }
 	if (y >= BB_Y && y < BB_Y + 88) { int i = ((y - BB_Y) / 22) * 4 + x / 80; if (i < NBEAT) { *kind = 6; return i; } }
 	return -1;
 }
@@ -407,10 +407,10 @@ static void drawKits(void) {
 	rect(0, SL_Y, BOTW, SCRH - SL_Y, C_BG);
 	text7(4, SL_Y + 2, "KITS: TAP TO LOAD THE SOUNDS", C_DIM);
 	frame(256, SL_Y, 62, 10, gUndoOk ? C_AMBER : C_LINE); text7(266, SL_Y + 1, "UNDO", gUndoOk ? C_TEXT : C_DIM);
-	for (int i = 0; i <= NKIT && i < 10; i++) {
-		int x = (i % 5) * 64 + 1, y = KB_Y + (i / 5) * 22, on = i == gKitSel;
-		rect(x, y, 62, 20, on ? mix(C_BG, C_AMBER, 0.45f) : C_PANEL); frame(x, y, 62, 20, on ? C_AMBER : C_LINE);
-		text7C(x + 31, y + 6, i ? KIT_NAMES[i - 1] : "MOLAS", on ? C_WHITE : C_TEXT);
+	for (int i = 0; i <= NKIT && i < 12; i++) {
+		int x = (i % 6) * 53 + 1, y = KB_Y + (i / 6) * 22, on = i == gKitSel;
+		rect(x, y, 51, 20, on ? mix(C_BG, C_AMBER, 0.45f) : C_PANEL); frame(x, y, 51, 20, on ? C_AMBER : C_LINE);
+		text7C(x + 26, y + 6, i ? KIT_NAMES[i - 1] : "MOLAS", on ? C_WHITE : C_TEXT);
 	}
 	text7(4, BB_Y - 11, "BEATS: TAP TO LOAD INTO THIS PATTERN", C_DIM);
 	for (int i = 0; i < NBEAT; i++) {
