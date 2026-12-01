@@ -17,9 +17,9 @@
 #define C_WHITE 0xFFF4E0
 static const u32 TCOL[NTRK] = {0xFF5A36, 0xFFA62B, 0xFFD23F, 0x9BE564, 0x3FD2C7, 0x4F8CFF, 0xB06CFF, 0xFF5FA8};
 
-enum { PG_TONE, PG_SHAPE, PG_MASTER, PG_FX, PG_KITS, PG_LINK, NPG };
-#define NSTRIP 4   // TONE, SHAPE, MIX, FX: the knob strip
-static const char* PG_NAME[NPG] = {"TONE", "SHAPE", "MIX", "FX", "KITS", "LINK"};
+enum { PG_TONE, PG_SHAPE, PG_MASTER, PG_FX, PG_COLOR, PG_KITS, PG_LINK, NPG };
+#define NSTRIP 5   // TONE, SHAPE, MIX, FX, COLOR: the knob strip
+static const char* PG_NAME[NPG] = {"TONE", "SHAPE", "MIX", "FX", "COLOR", "KITS", "LINK"};
 
 // SYRUP LINK settings (the platform does the radio work; see platform/3ds/link.c)
 int gLinkMode, gLinkAvail; float gLinkOffsetMs = -25.f, gLinkRx = 99.f; int gLinkPeers; const char* gLinkMsg = "";
@@ -104,6 +104,11 @@ static Slot slotP(int pg, int i) {
 		if (i < 8) { s.v = &gSong.p[i][P_LEVEL]; s.name = gSong.name[i]; s.help = "LEVEL (HOLD THE TRACK BUTTON = MUTE)"; s.kind = 3; s.idx = i; }
 		return s;
 	}
+	if (pg == PG_COLOR) {   // ensemble, tape, lo-fi, reverb / delay tone; and each track's kind of DRIVE
+		if (i < 8) { s.v = &gSong.x[i]; s.name = XINFO[i].name; s.help = XINFO[i].help; s.kind = 7; s.idx = i; }
+		else { s.v = &gSong.dtype[i - 8]; s.name = gSong.name[i - 8]; s.help = "DRIVE KIND: SOFT, OD, FOLD, TAPE"; s.steps = 4; s.kind = 8; s.idx = i - 8; }
+		return s;
+	}
 	if (pg == PG_FX) {   // tempo, swing, delay, reverb, volume; and each track's send to the delay and reverb
 		if (i < 8) { s.v = &gSong.m[i]; s.name = MINFO[i].name; s.help = MINFO[i].help; s.steps = MINFO[i].steps; s.kind = 1; s.idx = i; }
 		else { s.v = &gSong.p[i - 8][P_SEND]; s.name = gSong.name[i - 8]; s.help = "SEND: this track to the delay and reverb"; s.kind = 6; s.idx = i - 8; }
@@ -122,6 +127,8 @@ static void slotFmt(const Slot* s, char* o) {
 	if (!s->v) return;
 	if (s->kind == 0 || s->kind == 3 || s->kind == 6) engFmtParam(s->kind == 3 ? P_LEVEL : s->kind == 6 ? P_SEND : s->idx, *s->v, o, 12);
 	else if (s->kind == 1) engFmtMaster(s->idx, *s->v, o, 12);
+	else if (s->kind == 7) engFmtColor(s->idx, *s->v, o, 12);
+	else if (s->kind == 8) engFmtDrive(*s->v, o, 12);
 	else if (s->kind == 5) { if (s->idx == 0) mm_str(o, 12, LINK_N[gLinkMode], 0, 0); else { int ms = (int)(gLinkV[1] * 200.f + 0.5f) - 100; int k = 0; if (ms > 0) o[k++] = '+'; k += mm_itoa(ms, o + k); o[k++] = 'M'; o[k++] = 'S'; o[k] = 0; } }
 	else if (s->kind == 2) {
 		Step* st = editStep(); if (!st) return;
@@ -174,7 +181,7 @@ static void knobTable(void) {
 	}
 }
 static void drawKnob(const Slot* s, int x, int y, int sel) {
-	u32 col = s->kind == 1 ? C_AMBER : s->kind == 3 || s->kind == 6 ? TCOL[s->idx] : s->kind == 2 ? C_WHITE : s->kind == 5 ? 0x3FD2C7 : TCOL[gTrk];
+	u32 col = s->kind == 1 ? C_AMBER : s->kind == 7 ? 0xE08A5A : s->kind == 3 || s->kind == 6 || s->kind == 8 ? TCOL[s->idx] : s->kind == 2 ? C_WHITE : s->kind == 5 ? 0x3FD2C7 : TCOL[gTrk];
 	rect(x, y, 40, KN_H - 1, sel ? 0x2A1C12 : C_PANEL);
 	if (!s->v) return;
 	char val[16]; slotFmt(s, val);
@@ -305,11 +312,11 @@ static void drawTop(u32* top) {
 	text(4, 4, "MOLASSES", C_AMBER);
 	if (gPlaying) { for (int k = 0; k < 7; k++) rect(80 + k, 4 + k / 2, 1, 8 - (k / 2) * 2, C_AMBER); }
 	else rect(80, 4, 7, 7, C_DIM);
-	char b[32], n[8]; mm_itoa(gSong.curPat + 1, n); mm_str(b, 32, "PAT ", n, 0); text(94, 4, b, C_TEXT);
-	if (gQueuedPat >= 0) { mm_itoa(gQueuedPat + 1, n); mm_str(b, 32, ">", n, 0); text7(135, 4, b, C_AMBER); }
-	mm_itoa((int)engBpm(), n); mm_str(b, 32, n, " BPM", 0); text7(152, 4, b, C_TEXT);
+	char b[32], n[8]; mm_itoa(gSong.curPat + 1, n); mm_str(b, 32, "P", n, 0); text7(94, 4, b, C_TEXT);
+	if (gQueuedPat >= 0) { mm_itoa(gQueuedPat + 1, n); mm_str(b, 32, ">", n, 0); text7(110, 4, b, C_AMBER); }
+	mm_itoa((int)engBpm(), n); mm_str(b, 32, n, "BPM", 0); text7(128, 4, b, C_TEXT);
 	{ int x = 400 - 4; for (int p = NPG - 1; p >= 0; p--) { const char* nm = gEdit >= 0 && p == gPage ? "STEP" : PG_NAME[p]; int w = slen(nm) * 7; x -= w;
-		int on = p == gPage; if (on) rect(x - 3, 1, w + 5, 13, mix(C_BG, C_AMBER, gEdit >= 0 ? 0.6f : 0.35f)); text7(x, 4, nm, on ? C_WHITE : C_DIM); x -= 8; } }
+		int on = p == gPage; if (on) rect(x - 3, 1, w + 5, 13, mix(C_BG, C_AMBER, gEdit >= 0 ? 0.6f : 0.35f)); text7(x, 4, nm, on ? C_WHITE : C_DIM); x -= 6; } }
 	// the sequencer: every track, its own length and playhead
 	for (int t = 0; t < NTRK; t++) {
 		int y = ROW_Y + t * ROW_H, sel = t == gTrk, mut = (gSong.mute >> t) & 1, len = engTrackLen(t);

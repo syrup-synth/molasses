@@ -2,8 +2,8 @@
 # host tests: timing to the sample, every kit voice sane, screens rendered to build/tests/*.png
 set -e
 root=$(cd "$(dirname "$0")/.." && pwd); out=$root/build/tests; mkdir -p "$out"; cd "$root"
-cc -O2 -DMOL_TEST -o "$out/timing" tests/timing.c src/engine.c -lm && "$out/timing"
-cc -O2 -o "$out/solo" tests/solo.c src/engine.c -lm
+cc -O2 -DMOL_TEST -o "$out/timing" tests/timing.c src/engine.c src/fx3p.c -lm && "$out/timing"
+cc -O2 -o "$out/solo" tests/solo.c src/engine.c src/fx3p.c -lm
 for t in 0 1 2 3 4 5 6 7; do "$out/solo" $t "$out/s$t.raw"; done
 python3 - "$out" <<'PY'
 import sys, numpy as np
@@ -14,10 +14,10 @@ for t in range(8):
     print(f"voice {t}: peak {pk:.2f} {'ok' if ok else 'FAIL'}"); bad += not ok
 sys.exit(bad)
 PY
-cc -O2 -DMOL_TEST -o "$out/link" tests/link.c src/engine.c -lm && "$out/link"
-cc -O2 -o "$out/kits" tests/kits.c src/engine.c -lm && "$out/kits" > "$out/kits.txt" && echo "kits: every voice ok"
-cc -O2 -o "$out/fx" tests/fx.c src/engine.c -lm && "$out/fx"
-cc -O2 -o "$out/render" tests/render.c src/engine.c -lm && "$out/render" "$out/groove.wav"
-cc -O2 -o "$out/shots" tests/shots.c src/ui.c src/engine.c -lm
-for s in tone shape master fx step kits link; do "$out/shots" "$out/$s.ppm" $s; python3 -c "from PIL import Image; Image.open('$out/$s.ppm').save('$out/$s.png')"; done
+cc -O2 -DMOL_TEST -o "$out/link" tests/link.c src/engine.c src/fx3p.c -lm && "$out/link"
+cc -O2 -o "$out/kits" tests/kits.c src/engine.c src/fx3p.c -lm && "$out/kits" > "$out/kits.txt" && echo "kits: every voice ok"
+cc -O2 -o "$out/fx" tests/fx.c src/engine.c src/fx3p.c -lm && "$out/fx"
+cc -O2 -o "$out/render" tests/render.c src/engine.c src/fx3p.c -lm && "$out/render" "$out/groove.wav"
+cc -O2 -o "$out/shots" tests/shots.c src/ui.c src/engine.c src/fx3p.c -lm
+for s in tone shape master fx color step kits link; do "$out/shots" "$out/$s.ppm" $s; python3 -c "from PIL import Image; Image.open('$out/$s.ppm').save('$out/$s.png')"; done
 echo "all tests passed"

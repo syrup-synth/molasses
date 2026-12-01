@@ -52,10 +52,17 @@ typedef struct {
 	Pattern pat[NPAT];
 	int curPat;
 	u8 mute;           // bit per track
+	// MOL4: the COLOR page (added at the end so older saves still load)
+	float x[8];        // X_*
+	float dtype[NTRK]; // each track's drive: SOFT, OD, FOLD, TAPE
 } Song;
+enum { X_ENS, X_EDEPTH, X_TAPE, X_BITS, X_RATE, X_VTONE, X_VDIFF, X_DTONE, NX };
 
-#define SONG_MAGIC 0x4D4F4C33   // "MOL3" (MOL2 had 5 noise modes; engInit converts it)
-#define SONG_MAGIC_OLD 0x4D4F4C32
+
+#define SONG_MAGIC 0x4D4F4C34   // "MOL4" (engInit converts MOL2 / MOL3)
+#define SONG_MAGIC_OLD 0x4D4F4C32   // the oldest a save can be and still load
+#define SONG_MAGIC_MOL3 0x4D4F4C33
+#define SONG_SIZE_MOL3 ((int)((char*)&((Song*)0)->x - (char*)0))   // a MOL3 / MOL2 file stops where x[] starts
 
 typedef struct {
 	const char* name;   // shown under the slider
@@ -67,6 +74,9 @@ extern const ParamInfo PINFO[NP];
 extern const ParamInfo MINFO[NM];
 extern const ParamInfo LINFO[NL + 4];   // VEL NUDGE RATCH CHANCE, then the locks
 extern const char* TABLE_NAMES[NTAB];
+extern const ParamInfo XINFO[NX];
+void engFmtColor(int idx, float v, char* out, int n);
+void engFmtDrive(float v, char* out, int n);
 extern const char* TABLE_SHORT[NTAB];
 
 extern Song gSong;

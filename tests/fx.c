@@ -15,4 +15,14 @@ int main(void){ engInit(32728);
  engInit(32728); gSong.m[M_DFB]=1; gSong.m[M_DLY]=1; gSong.m[M_VERB]=1; gSong.m[M_VSIZE]=1; gSong.p[1][P_SEND]=1; engAudition(1,1);
  float pk=0; for(int k=0;k<10;k++){ engRenderF(L,R,32728); for(int i=0;i<32728;i++) if(fabsf(L[i])>pk) pk=fabsf(L[i]); }
  printf("max feedback 10 s: peak %.2f (stays bounded) nan %d\n", pk, isnan(L[100]));
+ // COLOR: each block maxed on the groove: finite, not clipping, level in reason
+ const char* XN[5] = {"none", "ensemble", "tape", "bits", "rate"}; int XI[5] = {-1, X_ENS, X_TAPE, X_BITS, X_RATE};
+ for (int k = 0; k < 5; k++) { gSong.magic = 0; engInit(32728); if (XI[k] >= 0) gSong.x[XI[k]] = 1.f; gSong.x[X_TAPE] = XI[k] == X_TAPE ? 1.f : 0.f; engTransport(1);
+  double e = 0; float p = 0; int bad = 0; for (int s = 0; s < 4; s++) { engRenderF(L, R, 32728); for (int i = 0; i < 32728; i++) { if (!isfinite(L[i]) || !isfinite(R[i])) bad++; e += L[i] * L[i]; if (fabsf(L[i]) > p) p = fabsf(L[i]); } }
+  printf("color %-8s peak %.2f rms %.3f bad %d\n", XN[k], p, sqrt(e / (4 * 32728.0)), bad); }
+ // drive types at full drive on the snare
+ const char* DN[4] = {"SOFT", "OD", "FOLD", "TAPE"};
+ for (int d = 0; d < 4; d++) { gSong.magic = 0; engInit(32728); gSong.m[M_DLY] = 0; gSong.m[M_VERB] = 0; gSong.p[1][P_DRIVE] = 1.f; gSong.dtype[1] = d / 3.f; engAudition(1, 1); engRenderF(L, R, 16000);
+  float p = 0; int bad = 0; for (int i = 0; i < 16000; i++) { if (!isfinite(L[i])) bad++; if (fabsf(L[i]) > p) p = fabsf(L[i]); }
+  printf("drive %-4s peak %.2f bad %d\n", DN[d], p, bad); }
 }

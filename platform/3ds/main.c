@@ -60,7 +60,9 @@ static void audioExit(void) {
 
 static int songLoad(void) {
 	FILE* f = fopen(SAVE_PATH, "rb"); if (!f) return 0;
-	static Song s; int ok = fread(&s, 1, sizeof(s), f) == sizeof(s) && (s.magic == SONG_MAGIC || s.magic == SONG_MAGIC_OLD); fclose(f);
+	static Song s; memset(&s, 0, sizeof(s));
+	int got = (int)fread(&s, 1, sizeof(s), f); fclose(f);
+	int ok = (s.magic == SONG_MAGIC && got == (int)sizeof(s)) || ((s.magic == SONG_MAGIC_OLD || s.magic == SONG_MAGIC_MOL3) && got >= SONG_SIZE_MOL3);   // older saves are shorter: engInit converts them
 	if (ok) gSong = s;
 	return ok;
 }

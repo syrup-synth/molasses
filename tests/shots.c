@@ -19,8 +19,9 @@ int main(int argc, char** argv) {
 	in.down = K_DUP; step(1); step(40);
 	if (!strcmp(sc, "shape")) { in.down = K_R; step(1); step(30); tap(60, 5, 2); drag(100, 200, 160); }
 	if (!strcmp(sc, "scroll")) { in.touch = 1; in.tx = 40; in.ty = 228; step(1); in.tx = 150; step(5); in.touch = 0; step(1); }
-	if (!strcmp(sc, "link")) { gLinkAvail = 1; for (int k = 0; k < 5; k++) { in.down = K_R; step(1); } drag(20, 140, 60); gLinkMsg = "JOINED - FOLLOWING SYRUP"; gLinkRx = 0.2f; }
-	if (!strcmp(sc, "kits")) { for (int k = 0; k < 4; k++) { in.down = K_R; step(1); } tap(100, 80, 2); tap(100, 150, 2); }
+	if (!strcmp(sc, "link")) { gLinkAvail = 1; for (int k = 0; k < 6; k++) { in.down = K_R; step(1); } drag(20, 140, 60); gLinkMsg = "JOINED - FOLLOWING SYRUP"; gLinkRx = 0.2f; }
+	if (!strcmp(sc, "kits")) { for (int k = 0; k < 5; k++) { in.down = K_R; step(1); } tap(100, 80, 2); tap(100, 150, 2); }
+	if (!strcmp(sc, "color")) { for (int k = 0; k < 4; k++) { in.down = K_R; step(1); } step(30); drag(20, 100, 70); }
 	if (!strcmp(sc, "fx")) { for (int k = 0; k < 3; k++) { in.down = K_R; step(1); } step(30); }
 	if (!strcmp(sc, "ramp")) { tap(130, 5, 2); in.touch = 1; in.tx = 5; in.ty = 35; step(1); for (int k = 1; k <= 16; k++) { in.tx = 5 + k * 19; in.ty = 35 - k * 5; step(1); } in.touch = 0; step(1);
 		const Step* r = gSong.pat[0].s[3]; for (int i = 0; i < 16; i++) printf("%d ", r[i].on ? r[i].vel : 0); printf("\n"); }

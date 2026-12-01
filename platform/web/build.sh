@@ -4,7 +4,7 @@ set -e
 root=$(cd "$(dirname "$0")/../.." && pwd); out=$root/build/web; mkdir -p "$out"
 clang --target=wasm32 -O2 -ffreestanding -nostdlib -fno-builtin -Wall -Wno-misleading-indentation \
   -Wl,--no-entry -Wl,--export-dynamic -Wl,--initial-memory=8388608 -Wl,-z,stack-size=262144 \
-  -o "$out/molasses.wasm" "$root/platform/web/web.c" "$root/src/engine.c" "$root/src/ui.c"
+  -o "$out/molasses.wasm" "$root/platform/web/web.c" "$root/src/engine.c" "$root/src/fx3p.c" "$root/src/ui.c"
 python3 - "$root/platform/web/shell.html" "$out/molasses.wasm" "$out/index.html" <<'PY'
 import sys, base64
 shell, wasm, out = sys.argv[1:]

@@ -61,7 +61,7 @@ async function boot() {
   const { instance } = await WebAssembly.instantiate(bin, {});
   M = instance.exports; mem = M.memory;
   let have = 0;
-  try { const s = localStorage.getItem(KEY); if (s) { const b = Uint8Array.from(atob(s), c => c.charCodeAt(0)); if (b.length === M.songSize()) { new Uint8Array(mem.buffer, M.songPtr(), b.length).set(b); have = 1; } } } catch (e) {}
+  try { const s = localStorage.getItem(KEY); if (s) { const b = Uint8Array.from(atob(s), c => c.charCodeAt(0)); if (b.length <= M.songSize()) {   // older saves are shorter: the engine converts them new Uint8Array(mem.buffer, M.songPtr(), b.length).set(b); have = 1; } } } catch (e) {}
   M.init(ctx.sampleRate, have);
   node = ctx.createScriptProcessor(1024, 0, 2);
   node.onaudioprocess = e => {

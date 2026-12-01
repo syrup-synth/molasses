@@ -14,14 +14,16 @@ Install: scan the QR code with FBI (Remote Install → Scan QR Code). Sound need
 - **Synth body**: sine → triangle → square, with a pitch drop (DROP / FALL) for kicks and toms, and FM that bends the wavetable.
 - **Noise**: LP / BP / HP filter with resonance, and BURST for claps.
 - **Click, drive, voice filter and crush.**
-- **Delay and reverb** on a shared send. The delay is tape-style ping-pong, synced to the steps: TIME glides without clicks, the repeats lose lows and highs and saturate (high FDBK runs away dub-style but never blows up), with a slow wow. The reverb is a plate (Dattorro's figure-eight tank, slowly moving allpasses): SIZE sets the decay and pre-delay. The returns duck a little under the drums, then a glue compressor and soft clipper on the master.
+- **Delay and reverb** on a shared send. The delay is tape-style ping-pong, synced to the steps: TIME glides without clicks, the repeats lose lows and highs and saturate (high FDBK runs away dub-style but never blows up), with a slow wow. The reverb is Mutable Instruments' Rings / Elements reverb after a short pre-delay: SIZE sets the decay and the pre-delay. The returns duck a little under the drums, then a glue compressor and soft clipper on the master.
 
 ## The screens
 
 - **Top**: the whole sequencer, always big. Every track shows its own length and playhead (polymeters).
 - **Bottom**: the track strip, the selected track's steps (tap = on / off, hold = step edit, drag across = turn them on with a velocity ramp: drag upward for rising velocity, downward for falling, flat to paint) and two rows of knobs (drag up / down). The TONE, SHAPE, MIX and FX pages sit side by side; the slider along the bottom slides between them (or L / R). MIX is a mixer: a tall fader per track with its hit light. FX: tempo, swing, delay, reverb and volume, and each track's send.
 
-Pages (L / R): **TONE** (wave + body), **SHAPE** (noise + out), **MIX** (track faders), **FX** (tempo, swing, delay, reverb, volume, sends), **KITS**, **LINK**.
+Pages (L / R): **TONE** (wave + body), **SHAPE** (noise + out), **MIX** (track faders), **FX** (tempo, swing, delay, reverb, volume, sends), **COLOR**, **KITS**, **LINK**.
+
+**COLOR** page: ENSEM / DEPTH (the Rings ensemble, on everything above the kick), TAPE (Airwindows TapeHack2 saturation on the mix), BITS / RATE (Airwindows DeRez lo-fi), VTONE / VDIFF (the reverb's tone and diffusion), DTONE (how dark the delay's repeats get). Row 2: each track's DRIVE kind: SOFT, OD (DaisySP overdrive), FOLD (DaisySP wavefolder), TAPE (Airwindows saturation).
 
 **KITS** page: tap a kit to load its 8 sounds (808, 909 and 606 built on the original circuits, CHIP, DUST, TRAP, WAVES, LATIN, ELECTRO, METAL, plus the starting kit), or a beat to load it into the pattern you're on with its tempo and swing (HOUSE, BOOM BAP, TRAP, ELECTRO, FUNK, BREAK, DNB, JUNGLE, DEMBOW, HALF TIME, TECHNO, LOFI, 2-STEP, MOTORIK, BOSSA, POLY). Every kit keeps the same track roles (kick, snare, clap, closed hat, open hat, tom, perc, FX), so any beat plays on any kit. UNDO takes back the last load. Kits and beats live in `tools/gen_presets.py`.
 
@@ -63,4 +65,4 @@ The song saves itself to `/3ds/molasses/song.bin`.
 - Web: `sh platform/web/build.sh` (clang with wasm32) → `build/web/index.html`, the same engine and screens in a browser.
 - Tests: `sh tests/run.sh` (hit timing to the sample, every voice, the screens as PNGs).
 
-GPL-3.0.
+GPL-3.0. Effects ported from Mutable Instruments (Emilie Gillet), Airwindows (Chris Johnson) and DaisySP (Electrosmith), all MIT: see THIRD_PARTY_NOTICES.md.
