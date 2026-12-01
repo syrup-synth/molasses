@@ -44,6 +44,19 @@ typedef struct {
 
 typedef struct { Step s[NTRK][NSTEP]; } Pattern;
 
+#define NLOCK 64      // parameter locks per pattern (Elektron-style lock pool)
+typedef struct { u8 trk, step, par, val; } Lock;   // val: 0..255 -> 0..1
+
+// trig conditions live in Step.chance: 0..100 = probability, 101 + COND_* = a condition (plays every time it's true)
+enum { COND_1_2, COND_2_2, COND_1_3, COND_2_3, COND_3_3, COND_1_4, COND_2_4, COND_3_4, COND_4_4, COND_1ST, COND_NOT1ST,
+	COND_FILL, COND_NOTFILL, COND_PRE, COND_NOTPRE, NCOND };
+extern const char* COND_NAMES[NCOND];
+extern volatile int gFill;   // FILL held
+
+// what the touch XY page (and the circle pad) moves
+enum { XYT_POS, XYT_TUNE, XYT_DECAY, XYT_FM, XYT_COLOR, XYT_FILTER, XYT_DRIVE, XYT_SEND, NXYT };
+extern const char* XYT_NAMES[NXYT];
+
 typedef struct {
 	u32 magic;
 	char name[NTRK][8];
@@ -55,11 +68,18 @@ typedef struct {
 	// MOL4: the COLOR page (added at the end so older saves still load)
 	float x[8];        // X_*
 	float dtype[NTRK]; // each track's drive: SOFT, OD, FOLD, TAPE
+	// MOL5: parameter locks (any TONE / SHAPE knob, per step) and the touch XY page's targets
+	Lock locks[NPAT][NLOCK];
+	u8 nlocks[NPAT];
+	u8 xyTarget[2];    // XYT_*
+	u8 spare[2];
 } Song;
 enum { X_ENS, X_EDEPTH, X_TAPE, X_BITS, X_RATE, X_VTONE, X_VDIFF, X_DTONE, NX };
 
 
-#define SONG_MAGIC 0x4D4F4C34   // "MOL4" (engInit converts MOL2 / MOL3)
+#define SONG_MAGIC 0x4D4F4C35   // "MOL5" (engInit converts MOL2 / MOL3 / MOL4)
+#define SONG_MAGIC_MOL4 0x4D4F4C34
+#define SONG_SIZE_MOL4 ((int)((char*)&((Song*)0)->locks - (char*)0))
 #define SONG_MAGIC_OLD 0x4D4F4C32   // the oldest a save can be and still load
 #define SONG_MAGIC_MOL3 0x4D4F4C33
 #define SONG_SIZE_MOL3 ((int)((char*)&((Song*)0)->x - (char*)0))   // a MOL3 / MOL2 file stops where x[] starts
@@ -102,6 +122,10 @@ int engTrackLen(int t);
 unsigned long long engSampleClock(void);
 void engSetBpm(int bpm);                             // 40..240
 int engStepNow(void);                                // the transport's 16th count mod 256, or -1 when stopped
+Lock* engLockFind(int pat, int trk, int step, int par);      // the lock, or 0
+int engLockSet(int pat, int trk, int step, int par, float v);   // 0 = the pool is full
+void engLockClear(int pat, int trk, int step, int par);      // par -1: every lock on the step
+int engStepHasLocks(int pat, int trk, int step);
 void engLinkFollow(int step, int mod, int bpm, double offset16);   // SYRUP LINK: follow a host's step / tempo
 
 // tiny helpers (no libc)

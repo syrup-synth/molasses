@@ -19,30 +19,36 @@ Install: scan the QR code with FBI (Remote Install → Scan QR Code). Sound need
 ## The screens
 
 - **Top**: the whole sequencer, always big. Every track shows its own length and playhead (polymeters).
-- **Bottom**: the track strip, the selected track's steps (tap = on / off, hold = step edit, drag across = turn them on with a velocity ramp: drag upward for rising velocity, downward for falling, flat to paint) and two rows of knobs (drag up / down). The TONE, SHAPE, MIX and FX pages sit side by side; the slider along the bottom slides between them (or L / R). MIX is a mixer: a tall fader per track with its hit light. FX: tempo, swing, delay, reverb and volume, and each track's send.
+- **Bottom**: the track strip, the selected track's 16 steps (a 1 / 2 tab for tracks longer than 16; tap = on / off, hold = step edit, drag across = turn them on with a velocity ramp: drag upward for rising velocity, downward for falling, flat to paint) and two rows of knobs (drag up / down). The TONE, SHAPE, MIX and FX pages sit side by side; the slider along the bottom slides between them (or L / R). MIX is a mixer: a tall fader per track with its hit light. FX: tempo, swing, delay, reverb and volume, and each track's send.
 
-Pages (L / R): **TONE** (wave + body), **SHAPE** (noise + out), **MIX** (track faders), **FX** (tempo, swing, delay, reverb, volume, sends), **COLOR**, **KITS**, **LINK**.
+Pages (L / R; in step edit L / R slide the strip): **TONE** (wave + body), **SHAPE** (noise + out), **MIX** (track faders), **FX** (tempo, swing, delay, reverb, volume, sends), **COLOR**, **KITS**, **LINK**.
 
 **COLOR** page: ENSEM / DEPTH (the Rings ensemble, on everything above the kick), TAPE (Airwindows TapeHack2 saturation on the mix), BITS / RATE (Airwindows DeRez lo-fi), VTONE / VDIFF (the reverb's tone and diffusion), DTONE (how dark the delay's repeats get). Row 2: each track's DRIVE kind: SOFT, OD (DaisySP overdrive), FOLD (DaisySP wavefolder), TAPE (Airwindows saturation).
 
 **KITS** page: tap a kit to load its 8 sounds (808, 909 and 606 built on the original circuits, CHIP, DUST, TRAP, WAVES, LATIN, ELECTRO, METAL, plus the starting kit), or a beat to load it into the pattern you're on with its tempo and swing (HOUSE, BOOM BAP, TRAP, ELECTRO, FUNK, BREAK, DNB, JUNGLE, DEMBOW, HALF TIME, TECHNO, LOFI, 2-STEP, MOTORIK, BOSSA, POLY). Every kit keeps the same track roles (kick, snare, clap, closed hat, open hat, tom, perc, FX), so any beat plays on any kit. UNDO takes back the last load. Kits and beats live in `tools/gen_presets.py`.
 
 The 808 kit uses the TR-808's own recipe: a bridged-T kick at 56 Hz, a snare from two skins at 238 / 476 Hz, hats from six square oscillators at 205 / 304 / 370 / 523 / 540 / 800 Hz (MODE = MTL), and the cowbell's two squares at 540 / 800 Hz (MODE = BELL). The 909 kit has the swept kick with its noise click and saturation, a two-oscillator snare, and 6-bit hats and ride like its sample ROM. The CHIP kit is Syrup's chip drums: Game Boy-style noise (MODE = GB / GB7), hard square bodies, and CRUSH's bottom notch (CHIP) for the 4-bit stepped volume.
-**Step edit** (hold a step): velocity, nudge, ratchet, chance, and locks for WT POS / TUNE / DECAY / FM.
+**Step edit** (hold a step, or hold A on the cursor): a STEP page slides in at the front of the strip (VEL, NUDGE, RATCH, PROB, COND; CLEAR / COPY / PASTE / DONE). Slide on to TONE or SHAPE and any knob you turn is locked to that step, Elektron-style: locked knobs turn white with their name inverted, locked steps get a white mark. Hold a locked knob to unlock it. Up to 64 locks a pattern.
+
+**Trig conditions** (COND): 1:2, 2:2, 1:3 ... 4:4 (which pass of every 2, 3, 4), 1ST, !1ST, FILL, !FILL, PRE, !PRE. Steps with a condition get an amber bar. Hold D-pad down for FILL.
+
+**XY** page: a big touch pad that moves the kit; tap X: / Y: to pick what each axis moves (POS, TUNE, DECAY, FM, COLOR, FILTER, DRIVE, SEND). Each track's XY knob sets how much it follows. It springs back when you let go; the circle pad does the same in XY mode.
+
+**UNDO**: SELECT undoes the last edit (12 deep), SELECT + R redoes; UNDO / REDO are also on the KITS page.
 
 | Control | Does |
 |---|---|
 | D-pad up / START | play / stop (one transport) |
-| D-pad down | stop |
+| D-pad down (hold) | FILL |
 | D-pad left / right | pattern (switches at the bar while playing); hold X to copy this pattern there |
 | L / R | page |
 | ZL / ZR, or B + L / R | track |
-| A | play the track |
+| A | play the track (SEQ pad mode: place / remove the step under the cursor, hold = edit it) |
 | B | leave step edit |
-| X | tap tempo |
+| X | circle pad mode: XY or SEQ (a cursor on the top screen's sequencer); B + X: tap tempo |
 | Y | mute the track (or hold its button on the strip) |
-| SELECT | give the track the next drum's sound |
-| Circle pad | XY over the kit: X moves WT POS, Y moves TUNE (each track's XY slider sets how much). In step edit: velocity / nudge |
+| SELECT | UNDO (SELECT + R: REDO) |
+| Circle pad | XY mode: moves the kit (the XY page's targets). SEQ mode: moves the cursor over the sequencer. In step edit: velocity / nudge |
 | C-stick | the knob you touched last |
 | SELECT + START | quit |
 

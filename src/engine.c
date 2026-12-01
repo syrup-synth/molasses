@@ -14,6 +14,10 @@ volatile float gXYx, gXYy;
 volatile int gHitFlash[NTRK];
 volatile int gPlayStep[NTRK];
 volatile int gQueuedPat = -1;
+volatile int gFill;
+const char* COND_NAMES[NCOND] = {"1:2", "2:2", "1:3", "2:3", "3:3", "1:4", "2:4", "3:4", "4:4", "1ST", "!1ST", "FILL", "!FILL", "PRE", "!PRE"};
+const char* XYT_NAMES[NXYT] = {"POS", "TUNE", "DECAY", "FM", "COLOR", "FILTER", "DRIVE", "SEND"};
+static const int XYT_P[NXYT] = {P_POS, P_TUNE, P_DECAY, P_FM, P_COLOR, P_FILTER, P_DRIVE, P_SEND};
 float gTables[NTAB][TFR][TLEN];
 
 static float SR = 32728.f;
@@ -198,6 +202,32 @@ void engSetBpm(int bpm) { if (bpm >= 40 && bpm <= 240) gSong.m[M_BPM] = (float)(
 int engTrackLen(int t) { return pstep(gSong.p[t][P_LEN], NSTEP) + 1; }
 unsigned long long engSampleClock(void) { return gClock; }
 
+// ---------------------------------------------------------------- parameter locks
+Lock* engLockFind(int pat, int trk, int step, int par) {
+	Lock* L = gSong.locks[pat]; int n = gSong.nlocks[pat];
+	for (int i = 0; i < n; i++) if (L[i].trk == trk && L[i].step == step && L[i].par == par) return &L[i];
+	return 0;
+}
+int engLockSet(int pat, int trk, int step, int par, float v) {
+	int iv = (int)(v * 255.f + 0.5f); iv = iv < 0 ? 0 : iv > 255 ? 255 : iv;
+	Lock* l = engLockFind(pat, trk, step, par);
+	if (l) { l->val = (u8)iv; return 1; }
+	if (gSong.nlocks[pat] >= NLOCK) return 0;
+	l = &gSong.locks[pat][gSong.nlocks[pat]]; l->trk = (u8)trk; l->step = (u8)step; l->par = (u8)par; l->val = (u8)iv;
+	__sync_synchronize(); gSong.nlocks[pat]++;
+	return 1;
+}
+void engLockClear(int pat, int trk, int step, int par) {
+	Lock* L = gSong.locks[pat]; int n = gSong.nlocks[pat], k = 0;
+	for (int i = 0; i < n; i++) if (!(L[i].trk == trk && L[i].step == step && (par < 0 || L[i].par == par))) L[k++] = L[i];
+	gSong.nlocks[pat] = (u8)k;
+}
+int engStepHasLocks(int pat, int trk, int step) {
+	const Lock* L = gSong.locks[pat]; int n = gSong.nlocks[pat];
+	for (int i = 0; i < n; i++) if (L[i].trk == trk && L[i].step == step) return 1;
+	return 0;
+}
+
 // ---------------------------------------------------------------- wavetables
 static void normFrame(float* f) {
 	float dc = 0, pk = 0; for (int i = 0; i < TLEN; i++) dc += f[i]; dc /= TLEN;
@@ -266,23 +296,32 @@ static void voiceCtrl(Voice* v) {
 	v->ep *= v->pc16; v->es *= v->sc16;
 }
 
-static void voiceStart(int t, float vel, const Step* st) {
-	float* P = gSong.p[t];
+static void voiceStart(int t, float vel, const Step* st, int si) {
+	float Pl[NP]; for (int k = 0; k < NP; k++) Pl[k] = gSong.p[t][k];
+	if (si >= 0) {   // this step's parameter locks
+		const Lock* L = gSong.locks[gSong.curPat]; int nl = gSong.nlocks[gSong.curPat];
+		for (int k = 0; k < nl; k++) if (L[k].trk == t && L[k].step == si && L[k].par < NP) Pl[L[k].par] = (float)L[k].val / 255.f;
+	}
+	{   // XY (touch page or circle pad): each axis moves its target, as much as the track's XY knob says
+		float xy = Pl[P_XY];
+		for (int a = 0; a < 2; a++) { float ax = a ? gXYy : gXYx; int tg = gSong.xyTarget[a] % NXYT; float span = tg == XYT_TUNE ? 0.17f : 0.5f;
+			int p = XYT_P[tg]; Pl[p] = clampf(Pl[p] + ax * span * xy, 0, 1); }
+	}
+	float* P = Pl;
 	Voice* old = &gV[t][0];
 	if (old->on) { gV[t][1] = *old; gV[t][1].dying = 1; gV[t][1].fadeC = coef60(0.004f, 1); }   // the last hit fades out under the new one (no click)
 	Voice* v = &gV[t][0]; mm_set(v, 0, sizeof(*v));
-	float pos = P[P_POS], tune = P[P_TUNE], dec = P[P_DECAY], fm = P[P_FM], xy = P[P_XY];
+	float pos = P[P_POS], tune = P[P_TUNE], dec = P[P_DECAY], fm = P[P_FM];
 	if (st) {
 		if (st->lock[L_POS]) pos = (float)(st->lock[L_POS] - 1) / 254.f;
 		if (st->lock[L_TUNE]) tune = (float)(st->lock[L_TUNE] - 1) / 254.f;
 		if (st->lock[L_DEC]) dec = (float)(st->lock[L_DEC] - 1) / 254.f;
 		if (st->lock[L_FM]) fm = (float)(st->lock[L_FM] - 1) / 254.f;
 	}
-	pos = clampf(pos + gXYx * 0.5f * xy, 0, 1);
 	v->on = 1; v->fade = 1; v->vel = 1.f - P[P_VEL] + P[P_VEL] * vel;
 	v->tab = (const float (*)[TLEN])gTables[pstep(P[P_TABLE], NTAB)];
 	v->pos = pos; v->scan = (P[P_SCAN] - 0.5f) * 2.f; v->es = 1; v->sc16 = coef60(tScan(P[P_STIME]), CTRL) ;
-	v->base = tuneHz(tuneMidi(tune) + gXYy * 12.f * xy); v->drop = P[P_DROP] * 48.f; v->ep = 1; v->pc16 = coef60(tPitch(P[P_PTIME]), CTRL);
+	v->base = tuneHz(tuneMidi(tune)); v->drop = P[P_DROP] * 48.f; v->ep = 1; v->pc16 = coef60(tPitch(P[P_PTIME]), CTRL);
 	v->woct = mm_exp2((float)(pstep(P[P_WOCT], 5) - 2));
 	float td = tDecay(dec);
 	v->aB = 1; v->cB = coef60(td, 1);
@@ -454,9 +493,32 @@ static void fxRun(float* l, float* r, int n, float sps) {
 }
 
 // ---------------------------------------------------------------- clock and sequencer
-typedef struct { int off, t; float vel; const Step* st; double at; } Ev;
+typedef struct { int off, t, si; float vel; const Step* st; double at; } Ev;
 
 static float stepsPerSample(void) { return engBpm() * 4.f / 60.f / SR; }
+
+// does step j of track t play this time round? probability, or a trig condition (Elektron's set)
+static int stepPlays(int t, long j, int len, const Pattern* pat, int depth) {
+	const Step* st = &pat->s[t][j % len]; int c = st->chance;
+	if (c == 100) return 1;
+	if (c < 100) return (int)(hash2((u32)j, (u32)t * 131u + gRunSeed) % 100u) < c;
+	c -= 101; long loop = j / len;
+	switch (c) {
+	case COND_1_2: return loop % 2 == 0; case COND_2_2: return loop % 2 == 1;
+	case COND_1_3: return loop % 3 == 0; case COND_2_3: return loop % 3 == 1; case COND_3_3: return loop % 3 == 2;
+	case COND_1_4: return loop % 4 == 0; case COND_2_4: return loop % 4 == 1; case COND_3_4: return loop % 4 == 2; case COND_4_4: return loop % 4 == 3;
+	case COND_1ST: return loop == 0; case COND_NOT1ST: return loop != 0;
+	case COND_FILL: return gFill; case COND_NOTFILL: return !gFill;
+	case COND_PRE: case COND_NOTPRE: {   // the last conditional step before this one on the track
+		int r = 1;
+		if (depth < 4) for (long k = j - 1; k >= 0 && k > j - len; k--) {
+			const Step* p = &pat->s[t][k % len];
+			if (p->on && p->chance != 100) { r = stepPlays(t, k, len, pat, depth + 1); break; }
+		}
+		return c == COND_PRE ? r : !r; }
+	}
+	return 1;
+}
 
 static int gatherEvents2(double from, double p0, double p1, float sps16, Ev* ev, int maxEv) {
 	int ne = 0;
@@ -475,9 +537,9 @@ static int gatherEvents2(double from, double p0, double p1, float sps16, Ev* ev,
 			for (int r = 0; r < R; r++) {
 				double e = tm + (double)r * rm / R;
 				if (e < from || e >= p1) continue;
-				if (st->chance < 100 && (int)(hash2((u32)j, (u32)t * 131u + gRunSeed) % 100u) >= st->chance) break;
+				if (st->chance != 100 && !stepPlays(t, j, len, pat, 0)) break;
 				if ((gSong.mute >> t) & 1) continue;
-				if (ne < maxEv) { ev[ne].off = (int)floorx((e - p0) / sps16 + 0.5); ev[ne].t = t; ev[ne].vel = (float)st->vel / 127.f * (r ? 0.85f : 1.f); ev[ne].st = st; ev[ne].at = e; ne++; }
+				if (ne < maxEv) { ev[ne].off = (int)floorx((e - p0) / sps16 + 0.5); ev[ne].t = t; ev[ne].vel = (float)st->vel / 127.f * (r ? 0.85f : 1.f); ev[ne].st = st; ev[ne].at = e; ev[ne].si = (int)(j % len); ne++; }
 			}
 		}
 	}
@@ -488,7 +550,7 @@ static int gatherEvents2(double from, double p0, double p1, float sps16, Ev* ev,
 
 static void renderChunk(float* l, float* r, int n) {
 	mm_set(gBusL, 0, sizeof(float) * n); mm_set(gBusR, 0, sizeof(float) * n); mm_set(gSend, 0, sizeof(float) * n);
-	for (int t = 0; t < NTRK; t++) if (gAud[t] > 0) { voiceStart(t, gAud[t], 0); gAud[t] = 0; }
+	for (int t = 0; t < NTRK; t++) if (gAud[t] > 0) { voiceStart(t, gAud[t], 0, -1); gAud[t] = 0; }
 	if (gLkCmd) {
 		int c = gLkCmd; double v = gLkPos; gLkCmd = 0;
 		if (c == 1) { gPos16 = v < 0 ? 0 : v; gDoneTo = gPos16; gRunSeed++; if (gQueuedPat >= 0) { gSong.curPat = gQueuedPat; gQueuedPat = -1; } gPlaying = 1; }
@@ -515,7 +577,7 @@ static void renderChunk(float* l, float* r, int n) {
 #ifdef MOL_TEST
 			if (gHitN < 256) gHitLog[gHitN++] = (long)gClock + at;
 #endif
-			voiceStart(ev[e].t, ev[e].vel, ev[e].st);
+			voiceStart(ev[e].t, ev[e].vel, ev[e].st, ev[e].si);
 		}
 	}
 	if (gPlaying) {
@@ -598,7 +660,7 @@ void engSongDefault(Song* s) {
 	for (int p = 0; p < NPAT; p++) for (int t = 0; t < NTRK; t++) for (int i = 0; i < NSTEP; i++) { Step* st = &s->pat[p].s[t][i]; st->vel = 100; st->ratchet = 1; st->chance = 100; }
 	s->m[M_BPM] = (92.f - 40.f) / 200.f; s->m[M_SWING] = 0.18f; s->m[M_DLY] = 0.32f; s->m[M_DTIME] = 0.4f; s->m[M_DFB] = 0.45f;
 	s->m[M_VERB] = 0.5f; s->m[M_VSIZE] = 0.55f; s->m[M_VOL] = 0.85f;
-	engColorDefault(s); s->x[X_TAPE] = 0.2f;
+	engColorDefault(s); s->x[X_TAPE] = 0.2f; s->xyTarget[0] = XYT_POS; s->xyTarget[1] = XYT_TUNE;
 	// pattern 1: a starting groove, so PLAY makes a beat
 	Pattern* p = &s->pat[0];
 	put(p, 0, 0, 120); put(p, 0, 7, 90); put(p, 0, 10, 110);
@@ -622,6 +684,10 @@ void engInit(float sampleRate) {
 		for (int t = 0; t < NTRK; t++) gSong.p[t][P_NMODE] = (float)pstep(gSong.p[t][P_NMODE], 5) / 6.f;
 		gSong.magic = SONG_MAGIC_MOL3;
 	}
-	if (gSong.magic == SONG_MAGIC_MOL3) { engColorDefault(&gSong); gSong.magic = SONG_MAGIC; }   // MOL3: no COLOR page yet
+	if (gSong.magic == SONG_MAGIC_MOL3) { engColorDefault(&gSong); gSong.magic = SONG_MAGIC_MOL4; }   // MOL3: no COLOR page yet
+	if (gSong.magic == SONG_MAGIC_MOL4) {   // MOL4: no lock pool or XY targets yet
+		mm_set(gSong.locks, 0, sizeof(gSong.locks)); mm_set(gSong.nlocks, 0, sizeof(gSong.nlocks));
+		gSong.xyTarget[0] = XYT_POS; gSong.xyTarget[1] = XYT_TUNE; gSong.magic = SONG_MAGIC;
+	}
 	if (gSong.magic != SONG_MAGIC) engSongDefault(&gSong);
 }

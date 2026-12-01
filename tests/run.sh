@@ -14,10 +14,11 @@ for t in range(8):
     print(f"voice {t}: peak {pk:.2f} {'ok' if ok else 'FAIL'}"); bad += not ok
 sys.exit(bad)
 PY
+cc -O2 -DMOL_TEST -o "$out/cond" tests/cond.c src/engine.c src/fx3p.c -lm && "$out/cond"
 cc -O2 -DMOL_TEST -o "$out/link" tests/link.c src/engine.c src/fx3p.c -lm && "$out/link"
 cc -O2 -o "$out/kits" tests/kits.c src/engine.c src/fx3p.c -lm && "$out/kits" > "$out/kits.txt" && echo "kits: every voice ok"
 cc -O2 -o "$out/fx" tests/fx.c src/engine.c src/fx3p.c -lm && "$out/fx"
 cc -O2 -o "$out/render" tests/render.c src/engine.c src/fx3p.c -lm && "$out/render" "$out/groove.wav"
 cc -O2 -o "$out/shots" tests/shots.c src/ui.c src/engine.c src/fx3p.c -lm
-for s in tone shape master fx color step kits link; do "$out/shots" "$out/$s.ppm" $s; python3 -c "from PIL import Image; Image.open('$out/$s.ppm').save('$out/$s.png')"; done
+for s in tone shape master fx color step lock xy seq kits link; do "$out/shots" "$out/$s.ppm" $s; python3 -c "from PIL import Image; Image.open('$out/$s.ppm').save('$out/$s.png')"; done
 echo "all tests passed"
