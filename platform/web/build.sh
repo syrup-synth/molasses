@@ -12,3 +12,8 @@ h = open(shell).read().replace("%WASM%", base64.b64encode(open(wasm, "rb").read(
 open(out, "w").write(h)
 PY
 echo "built $out/index.html ($(wc -c < "$out/index.html") bytes)"
+# the page's script must parse (one stray comment once blanked the whole page)
+if command -v node >/dev/null; then
+  python3 -c "import sys; h=open(sys.argv[1]).read(); open(sys.argv[2],'w').write(h.split('<script>')[1].split('</script>')[0])" "$out/index.html" "$out/page.js"
+  node --check "$out/page.js" && echo "page script ok"
+fi
