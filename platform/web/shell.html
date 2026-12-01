@@ -52,15 +52,14 @@
 <script>
 const WASM = "%WASM%";
 let M, mem, held = 0, keyHeld = 0, touch = 0, tx = 0, ty = 0, cx = 0, cy = 0, kx = 0, ky = 0, ctx, node, saveT = 0;
-const top = document.getElementById('top').getContext('2d'), bot = document.getElementById('bot').getContext('2d');
-const topImg = top.createImageData(400, 240), botImg = bot.createImageData(320, 240);
+const topCx = document.getElementById('top').getContext('2d'), botCx = document.getElementById('bot').getContext('2d');
+const topImg = topCx.createImageData(400, 240), botImg = botCx.createImageData(320, 240);
 const KEY = 'molasses-song-v1';
 
 async function boot() {
   const bin = Uint8Array.from(atob(WASM), c => c.charCodeAt(0));
   const { instance } = await WebAssembly.instantiate(bin, {});
   M = instance.exports; mem = M.memory;
-  ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
   let have = 0;
   try { const s = localStorage.getItem(KEY); if (s) { const b = Uint8Array.from(atob(s), c => c.charCodeAt(0)); if (b.length === M.songSize()) { new Uint8Array(mem.buffer, M.songPtr(), b.length).set(b); have = 1; } } } catch (e) {}
   M.init(ctx.sampleRate, have);
@@ -77,7 +76,7 @@ async function boot() {
     const ch = M.frame(held | keyHeld, touch, tx, ty, kx || cx, ky || cy, dt);
     if (ch) saveT = t + 1500;
     if (saveT && t > saveT) { saveT = 0; save(); }
-    blit(M.topPtr(), topImg, top, 400 * 240); blit(M.botPtr(), botImg, bot, 320 * 240);
+    blit(M.topPtr(), topImg, topCx, 400 * 240); blit(M.botPtr(), botImg, botCx, 320 * 240);
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
@@ -90,7 +89,11 @@ function blit(ptr, img, c, n) {
 function save() {
   try { const b = new Uint8Array(mem.buffer, M.songPtr(), M.songSize()); let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192)); localStorage.setItem(KEY, btoa(s)); } catch (e) {}
 }
-document.getElementById('gob').onclick = () => { document.getElementById('go').remove(); boot().then(() => ctx.resume()); };
+document.getElementById('gob').onclick = () => {
+  try { ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' }); ctx.resume(); } catch (e) {}
+  const go = document.getElementById('go');
+  boot().then(() => go.remove()).catch(e => { go.querySelector('p').textContent = 'could not start: ' + (e && e.message || e); });
+};
 document.addEventListener('visibilitychange', () => { if (document.hidden && M) save(); });
 
 // buttons
