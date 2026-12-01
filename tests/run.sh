@@ -18,5 +18,5 @@ cc -O2 -DMOL_TEST -o "$out/link" tests/link.c src/engine.c -lm && "$out/link"
 cc -O2 -o "$out/kits" tests/kits.c src/engine.c -lm && "$out/kits" > "$out/kits.txt" && echo "kits: every voice ok"
 cc -O2 -o "$out/render" tests/render.c src/engine.c -lm && "$out/render" "$out/groove.wav"
 cc -O2 -o "$out/shots" tests/shots.c src/ui.c src/engine.c -lm
-for s in tone shape master step kits link; do "$out/shots" "$out/$s.ppm" $s; python3 -c "from PIL import Image; Image.open('$out/$s.ppm').save('$out/$s.png')"; done
+for s in tone shape master fx step kits link; do "$out/shots" "$out/$s.ppm" $s; python3 -c "from PIL import Image; Image.open('$out/$s.ppm').save('$out/$s.png')"; done
 echo "all tests passed"

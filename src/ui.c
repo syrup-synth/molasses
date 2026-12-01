@@ -17,8 +17,9 @@
 #define C_WHITE 0xFFF4E0
 static const u32 TCOL[NTRK] = {0xFF5A36, 0xFFA62B, 0xFFD23F, 0x9BE564, 0x3FD2C7, 0x4F8CFF, 0xB06CFF, 0xFF5FA8};
 
-enum { PG_TONE, PG_SHAPE, PG_MASTER, PG_KITS, PG_LINK, NPG };
-static const char* PG_NAME[NPG] = {"TONE", "SHAPE", "MIX", "KITS", "LINK"};
+enum { PG_TONE, PG_SHAPE, PG_MASTER, PG_FX, PG_KITS, PG_LINK, NPG };
+#define NSTRIP 4   // TONE, SHAPE, MIX, FX: the knob strip
+static const char* PG_NAME[NPG] = {"TONE", "SHAPE", "MIX", "FX", "KITS", "LINK"};
 
 // SYRUP LINK settings (the platform does the radio work; see platform/3ds/link.c)
 int gLinkMode, gLinkAvail; float gLinkOffsetMs = -25.f, gLinkRx = 99.f; int gLinkPeers; const char* gLinkMsg = "";
@@ -99,9 +100,13 @@ static Slot slotP(int pg, int i) {
 		if (i == 1) { s.v = &gLinkV[1]; s.name = "DELAY"; s.help = "LINK DELAY: + PLAYS LATER, - SOONER"; s.kind = 5; s.idx = 1; }
 		return s;
 	}
-	if (pg == PG_MASTER) {
-		if (i < 8) { s.v = &gSong.p[i][P_LEVEL]; s.name = gSong.name[i]; s.help = "LEVEL of each track"; s.kind = 3; s.idx = i; }
-		else { s.v = &gSong.m[i - 8]; s.name = MINFO[i - 8].name; s.help = MINFO[i - 8].help; s.steps = MINFO[i - 8].steps; s.kind = 1; s.idx = i - 8; }
+	if (pg == PG_MASTER) {   // the mixer: one tall fader per track
+		if (i < 8) { s.v = &gSong.p[i][P_LEVEL]; s.name = gSong.name[i]; s.help = "LEVEL (HOLD THE TRACK BUTTON = MUTE)"; s.kind = 3; s.idx = i; }
+		return s;
+	}
+	if (pg == PG_FX) {   // tempo, swing, delay, reverb, volume; and each track's send to the delay and reverb
+		if (i < 8) { s.v = &gSong.m[i]; s.name = MINFO[i].name; s.help = MINFO[i].help; s.steps = MINFO[i].steps; s.kind = 1; s.idx = i; }
+		else { s.v = &gSong.p[i - 8][P_SEND]; s.name = gSong.name[i - 8]; s.help = "SEND: this track to the delay and reverb"; s.kind = 6; s.idx = i - 8; }
 		return s;
 	}
 	int p = pg * 16 + i;
@@ -115,7 +120,7 @@ static Slot selSlot(void) { return slotP(gSelPage, gSel); }
 static void slotFmt(const Slot* s, char* o) {
 	o[0] = 0;
 	if (!s->v) return;
-	if (s->kind == 0 || s->kind == 3) engFmtParam(s->kind == 3 ? P_LEVEL : s->idx, *s->v, o, 12);
+	if (s->kind == 0 || s->kind == 3 || s->kind == 6) engFmtParam(s->kind == 3 ? P_LEVEL : s->kind == 6 ? P_SEND : s->idx, *s->v, o, 12);
 	else if (s->kind == 1) engFmtMaster(s->idx, *s->v, o, 12);
 	else if (s->kind == 5) { if (s->idx == 0) mm_str(o, 12, LINK_N[gLinkMode], 0, 0); else { int ms = (int)(gLinkV[1] * 200.f + 0.5f) - 100; int k = 0; if (ms > 0) o[k++] = '+'; k += mm_itoa(ms, o + k); o[k++] = 'M'; o[k++] = 'S'; o[k] = 0; } }
 	else if (s->kind == 2) {
@@ -154,7 +159,7 @@ static int stepAt(int x, int y) { if (y < STEP_Y || y >= STEP_Y + 2 * STEP_H + 1
 #define KN_Y 62
 #define KN_H 77
 #define SC_Y 217
-#define NCOL 24   // the knob strip: TONE, SHAPE, MIX side by side, 8 columns each
+#define NCOL (NSTRIP * 8)   // the strip: TONE, SHAPE, MIX, FX side by side, 8 columns each
 static float gScroll, gScrollT;   // the strip's position in columns (0..16): the slider at the bottom slides it
 static signed char gKA[33][33];   // angle along the sweep (0..100, -1 = the gap at the bottom) for each pixel near a knob
 static void knobTable(void) {
@@ -169,7 +174,7 @@ static void knobTable(void) {
 	}
 }
 static void drawKnob(const Slot* s, int x, int y, int sel) {
-	u32 col = s->kind == 1 ? C_AMBER : s->kind == 3 ? TCOL[s->idx] : s->kind == 2 ? C_WHITE : s->kind == 5 ? 0x3FD2C7 : TCOL[gTrk];
+	u32 col = s->kind == 1 ? C_AMBER : s->kind == 3 || s->kind == 6 ? TCOL[s->idx] : s->kind == 2 ? C_WHITE : s->kind == 5 ? 0x3FD2C7 : TCOL[gTrk];
 	rect(x, y, 40, KN_H - 1, sel ? 0x2A1C12 : C_PANEL);
 	if (!s->v) return;
 	char val[16]; slotFmt(s, val);
@@ -188,19 +193,34 @@ static void drawKnob(const Slot* s, int x, int y, int sel) {
 	char nm[8]; int k = 0; for (; s->name[k] && k < 5; k++) nm[k] = s->name[k]; nm[k] = 0;
 	text7C(x + 20, y + KN_H - 13, nm, sel ? C_AMBER : C_DIM);
 }
-static int stripPage(void) { return gPage <= PG_MASTER; }
+static int stripPage(void) { return gPage < NSTRIP; }
+static void drawFader(int t, int x, int y, int sel) {   // MIX: a tall thick fader per track, with its hit light
+	Slot s = slotP(PG_MASTER, t); int h = 2 * KN_H - 1, mut = (gSong.mute >> t) & 1; u32 c = mut ? C_DIM : TCOL[t];
+	rect(x, y, 40, h, sel ? 0x2A1C12 : C_PANEL);
+	char val[16]; slotFmt(&s, val); text7C(x + 20, y + 3, val, sel ? C_WHITE : C_TEXT);
+	int ty = y + 14, th = h - 30, tx = x + 9, tw = 22;
+	rect(tx, ty, tw, th, 0x0C0805);
+	for (int k = 0; k <= 4; k++) { int yy = ty + th - 3 - k * (th - 6) / 4; rect(tx - 5, yy, 4, 1, C_DIM); }
+	int fh = (int)(*s.v * (float)(th - 6));
+	rect(tx + 3, ty + th - 3 - fh, tw - 6, fh, mix(C_BG, c, 0.5f));
+	rect(tx - 2, ty + th - 7 - fh, tw + 4, 7, c); rect(tx - 2, ty + th - 4 - fh, tw + 4, 1, C_BG);   // the cap
+	rect(x + 35, ty + th - (int)(gFlash[t] * (float)th), 3, (int)(gFlash[t] * (float)th), c);   // hit light
+	char nm[8]; int k = 0; for (; s.name[k] && k < 5; k++) nm[k] = s.name[k]; nm[k] = 0;
+	text7C(x + 20, y + h - 12, nm, mut ? C_DIM : sel ? C_AMBER : C_DIM);
+}
 static void drawStrip(void) {   // the three knob pages side by side, slid by the bar at the bottom
 	for (int c = 0; c < NCOL; c++) {
 		int x = (int)((float)c * 40.f - gScroll * 40.f + (gScroll >= 0 ? 0.f : 0.f));
 		if (x <= -40 || x >= BOTW) continue;
 		int pg = c / 8, i = c % 8;
-		for (int r = 0; r < 2; r++) { Slot sl = slotP(pg, r * 8 + i); drawKnob(&sl, x, KN_Y + r * KN_H, gSel == r * 8 + i && gSelPage == pg); }
+		if (pg == PG_MASTER) drawFader(i, x, KN_Y, gSel == i && gSelPage == pg);
+		else for (int r = 0; r < 2; r++) { Slot sl = slotP(pg, r * 8 + i); drawKnob(&sl, x, KN_Y + r * KN_H, gSel == r * 8 + i && gSelPage == pg); }
 		if (i == 0 && c) rect(x, KN_Y, 1, 2 * KN_H - 1, C_AMBER);
 	}
 	// the bar: the three pages' names, and the window you're looking at
 	int y = SC_Y, h = SCRH - SC_Y, tw = BOTW * 8 / NCOL;
 	rect(0, y, BOTW, h, 0x0C0805);
-	for (int p = 0; p < 3; p++) { int x0 = p * BOTW / 3; if (p) rect(x0, y + 3, 1, h - 6, C_LINE); text7C(x0 + BOTW / 6, y + 8, PG_NAME[p], C_DIM); }
+	for (int p = 0; p < NSTRIP; p++) { int x0 = p * BOTW / NSTRIP; if (p) rect(x0, y + 3, 1, h - 6, C_LINE); text7C(x0 + BOTW / NSTRIP / 2, y + 8, PG_NAME[p], C_DIM); }
 	int tx = (int)(gScroll / (float)(NCOL - 8) * (float)(BOTW - tw));
 	rect(tx, y + 1, tw, h - 2, 0x2A1C12);
 	rect(tx, y + 1, tw, 2, C_AMBER); rect(tx, y + h - 3, tw, 2, C_AMBER); rect(tx, y + 1, 2, h - 2, C_AMBER); rect(tx + tw - 2, y + 1, 2, h - 2, C_AMBER);
@@ -286,8 +306,8 @@ static void drawTop(u32* top) {
 	if (gPlaying) { for (int k = 0; k < 7; k++) rect(80 + k, 4 + k / 2, 1, 8 - (k / 2) * 2, C_AMBER); }
 	else rect(80, 4, 7, 7, C_DIM);
 	char b[32], n[8]; mm_itoa(gSong.curPat + 1, n); mm_str(b, 32, "PAT ", n, 0); text(94, 4, b, C_TEXT);
-	if (gQueuedPat >= 0) { mm_itoa(gQueuedPat + 1, n); mm_str(b, 32, ">", n, 0); text(142, 4, b, C_AMBER); }
-	mm_itoa((int)engBpm(), n); mm_str(b, 32, n, " BPM", 0); text(166, 4, b, C_TEXT);
+	if (gQueuedPat >= 0) { mm_itoa(gQueuedPat + 1, n); mm_str(b, 32, ">", n, 0); text7(135, 4, b, C_AMBER); }
+	mm_itoa((int)engBpm(), n); mm_str(b, 32, n, " BPM", 0); text7(152, 4, b, C_TEXT);
 	{ int x = 400 - 4; for (int p = NPG - 1; p >= 0; p--) { const char* nm = gEdit >= 0 && p == gPage ? "STEP" : PG_NAME[p]; int w = slen(nm) * 7; x -= w;
 		int on = p == gPage; if (on) rect(x - 3, 1, w + 5, 13, mix(C_BG, C_AMBER, gEdit >= 0 ? 0.6f : 0.35f)); text7(x, 4, nm, on ? C_WHITE : C_DIM); x -= 8; } }
 	// the sequencer: every track, its own length and playhead
@@ -432,7 +452,7 @@ static void touchDown(int x, int y) {
 		if (stripPage()) {
 			if (y >= SC_Y) { gTouchKind = 8; touchScroll(x); return; }
 			int c = (int)(((float)x + gScroll * 40.f) / 40.f); if (c < 0) c = 0; if (c >= NCOL) c = NCOL - 1;
-			int r = (y - KN_Y) / KN_H; if (r > 1) r = 1;
+			int r = (y - KN_Y) / KN_H; if (r > 1) r = 1; if (c / 8 == PG_MASTER) r = 0;
 			Slot s = slotP(c / 8, r * 8 + c % 8); if (!s.v) return;
 			gTouchKind = 3; gTouchIdx = r * 8 + c % 8; gTouchPage = c / 8; gSel = gTouchIdx; gSelPage = gTouchPage; return;
 		}
@@ -445,7 +465,7 @@ static void touchHeld(int x, int y, float dt) {
 	gTouchT += dt;
 	int dx = x - gTouchX0, dy = y - gTouchY0; if (dx * dx + dy * dy > 36) gTouchMoved = 1;
 	if (gTouchKind == 3) {   // relative drag: no jumps
-		Slot s = slotP(gTouchPage, gTouchIdx); float d = (float)(gTouchLastY - y) / 90.f;
+		Slot s = slotP(gTouchPage, gTouchIdx); float d = (float)(gTouchLastY - y) / (gTouchPage == PG_MASTER ? 124.f : 90.f);
 		if (d != 0 && s.v) {
 			static float acc[16]; float nv;
 			if (s.steps > 1) { acc[gTouchIdx] += d; float stp = 1.f / (float)(s.steps - 1); float need = s.steps > 40 ? stp : stp < 0.25f ? 0.25f : stp;
