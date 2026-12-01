@@ -1,0 +1,30 @@
+// Molasses UI: drawn in software into two 0xRRGGBB buffers (top 400x240, bottom 320x240), so the 3DS and the
+// web page show exactly the same screens. Key bits match libctru's KEY_* values.
+#ifndef MOLASSES_UI_H
+#define MOLASSES_UI_H
+#include "engine.h"
+
+enum {
+	K_A = 1 << 0, K_B = 1 << 1, K_SELECT = 1 << 2, K_START = 1 << 3, K_DRIGHT = 1 << 4, K_DLEFT = 1 << 5,
+	K_DUP = 1 << 6, K_DDOWN = 1 << 7, K_R = 1 << 8, K_L = 1 << 9, K_X = 1 << 10, K_Y = 1 << 11,
+	K_ZL = 1 << 14, K_ZR = 1 << 15
+};
+
+typedef struct {
+	u32 down, held, up;      // buttons
+	int touch, tx, ty;       // bottom screen touch (touch = 1 while held)
+	float cx, cy;            // circle pad, -1..1 (up = +)
+	float sx, sy;            // C-stick, -1..1
+	float dt;                // seconds since the last update
+} UiIn;
+
+#define TOPW 400
+#define BOTW 320
+#define SCRH 240
+
+void uiInit(void);
+int uiUpdate(const UiIn* in);   // returns 1 when the song changed (time to save)
+void uiDraw(u32* top, u32* bot);
+void uiNotice(const char* line1, const char* line2);   // a message that stays on the top screen
+
+#endif

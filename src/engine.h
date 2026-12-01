@@ -1,0 +1,101 @@
+// Molasses: wavetable + synthesis drum machine. The engine is plain C with no libc, shared by the 3DS build,
+// the web build and the host tests. One shared clock; every hit is placed on its exact sample.
+#ifndef MOLASSES_ENGINE_H
+#define MOLASSES_ENGINE_H
+
+#include <stdint.h>   // compiler-provided (no libc needed)
+typedef uint8_t u8;
+typedef int8_t s8;
+typedef uint32_t u32;
+
+#define NTRK 8        // tracks (one drum voice each)
+#define NSTEP 32      // steps per track per pattern
+#define NPAT 8        // patterns
+#define NTAB 8        // built-in wavetables
+#define TFR 16        // frames per table
+#define TLEN 256      // samples per frame
+
+// per-track sound parameters, all stored 0..1. Four rows of eight = the two sound pages.
+enum {
+	// TONE, row 1: the wavetable oscillator
+	P_TABLE, P_POS, P_SCAN, P_STIME, P_FM, P_WAVE, P_WOCT, P_WDEC,
+	// TONE, row 2: the synth body (pitch drop, shape) and the shared amp
+	P_TUNE, P_DROP, P_PTIME, P_SHAPE, P_BODY, P_DECAY, P_CLICK, P_DRIVE,
+	// SHAPE, row 1: noise and filter
+	P_NOISE, P_NDEC, P_COLOR, P_RES, P_NMODE, P_BURST, P_FILTER, P_CRUSH,
+	// SHAPE, row 2: out
+	P_LEVEL, P_PAN, P_SEND, P_CHOKE, P_VEL, P_LEN, P_RATE, P_XY,
+	NP
+};
+
+// master parameters (MASTER page, row 2)
+enum { M_BPM, M_SWING, M_DLY, M_DTIME, M_DFB, M_VERB, M_VSIZE, M_VOL, NM };
+
+// per-step locks (STEP edit). 0 = no lock; otherwise value = (lock - 1) / 254
+enum { L_POS, L_TUNE, L_DEC, L_FM, NL };
+
+typedef struct {
+	u8 on, vel;        // vel 1..127
+	s8 nudge;          // -60..60: percent of a step / 1.33 (±45%)
+	u8 ratchet;        // 1..4
+	u8 chance;         // 0..100 (100 = always)
+	u8 lock[NL];
+} Step;
+
+typedef struct { Step s[NTRK][NSTEP]; } Pattern;
+
+typedef struct {
+	u32 magic;
+	char name[NTRK][8];
+	float p[NTRK][NP];
+	float m[NM];
+	Pattern pat[NPAT];
+	int curPat;
+	u8 mute;           // bit per track
+} Song;
+
+#define SONG_MAGIC 0x4D4F4C31   // "MOL1"
+
+typedef struct {
+	const char* name;   // shown under the slider
+	const char* help;   // shown on the top screen
+	int steps;          // 0 = continuous; otherwise number of positions
+} ParamInfo;
+
+extern const ParamInfo PINFO[NP];
+extern const ParamInfo MINFO[NM];
+extern const ParamInfo LINFO[NL + 4];   // VEL NUDGE RATCH CHANCE, then the locks
+extern const char* TABLE_NAMES[NTAB];
+extern const char* TABLE_SHORT[NTAB];
+
+extern Song gSong;
+extern volatile int gPlaying;
+extern volatile float gXYx, gXYy;        // circle pad, -1..1
+extern volatile int gHitFlash[NTRK];     // set when a track sounds (UI fades it)
+extern volatile int gPlayStep[NTRK];     // each track's current step (for the playhead)
+extern volatile int gQueuedPat;          // -1 = none; else switches at the next bar
+extern float gTables[NTAB][TFR][TLEN];
+
+void engInit(float sampleRate);
+void engSongDefault(Song* s);
+void engKitPreset(Song* s, int t, int kind);
+void engRender(short* outLR, int frames);           // interleaved stereo 16-bit
+void engRenderF(float* l, float* r, int frames);    // float, non-interleaved (web, tests)
+void engAudition(int t, float vel);
+void engTransport(int play);                         // 1 = play from the top, 0 = stop
+void engPatternQueue(int p);
+void engFmtParam(int idx, float v, char* out, int n);
+void engFmtMaster(int idx, float v, char* out, int n);
+float engBpm(void);
+int engTrackLen(int t);
+unsigned long long engSampleClock(void);
+
+// tiny helpers (no libc)
+void mm_set(void* d, int c, int n);
+void mm_cpy(void* d, const void* s, int n);
+int mm_itoa(int v, char* o);
+void mm_str(char* o, int n, const char* a, const char* b, const char* c);
+float mm_sin(float x);
+float mm_exp2(float x);
+
+#endif

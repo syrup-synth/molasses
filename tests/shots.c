@@ -1,0 +1,24 @@
+// renders the screens to PPM for checking the layout: shots <name> <scenario>
+#include <stdio.h>
+#include <string.h>
+#include "../src/ui.h"
+static u32 top[TOPW * SCRH], bot[BOTW * SCRH];
+static void save(const char* fn) {
+	FILE* f = fopen(fn, "wb"); int W = TOPW, H = SCRH * 2 + 8; fprintf(f, "P6 %d %d 255\n", W, H);
+	for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { u32 c = 0;
+		if (y < SCRH) c = top[y * TOPW + x]; else if (y >= SCRH + 8) { int bx = x - 40; if (bx >= 0 && bx < BOTW) c = bot[(y - SCRH - 8) * BOTW + bx]; }
+		unsigned char p[3] = {c >> 16, c >> 8, c}; fwrite(p, 1, 3, f); }
+	fclose(f);
+}
+static UiIn in;
+static void step(int frames) { static float l[2048], r[2048]; for (int i = 0; i < frames; i++) { in.dt = 1.f / 60; uiUpdate(&in); engRenderF(l, r, 545); in.down = 0; } }
+static void tap(int x, int y, int hold) { in.touch = 1; in.tx = x; in.ty = y; step(hold); in.touch = 0; step(1); }
+static void drag(int x, int y0, int y1) { in.touch = 1; in.tx = x; in.ty = y0; step(1); for (int k = 1; k <= 10; k++) { in.ty = y0 + (y1 - y0) * k / 10; step(1); } in.touch = 0; step(1); }
+int main(int argc, char** argv) {
+	engInit(32728); uiInit(); const char* sc = argv[2];
+	in.down = K_DUP; step(1); step(40);
+	if (!strcmp(sc, "shape")) { in.down = K_R; step(1); tap(60, 5, 2); drag(100, 200, 160); }
+	if (!strcmp(sc, "master")) { in.down = K_R; step(1); in.down = K_R; step(1); }
+	if (!strcmp(sc, "step")) { tap(130, 5, 2); tap(130, 30, 30); drag(220, 120, 80); in.cx = 0.8f; step(10); in.cx = 0; }
+	uiDraw(top, bot); save(argv[1]); return 0;
+}

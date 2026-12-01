@@ -1,0 +1,51 @@
+# Molasses
+
+A wavetable + synth drum machine for the 3DS / 2DS. Syrup's companion.
+
+![install](install-qr.png)
+
+Install: scan the QR code with FBI (Remote Install → Scan QR Code). Sound needs `/3ds/dspfirm.cdc`: open Syrup once (it sets it up) or run DSP1.
+
+## The sound
+
+8 tracks. Every track is the same voice, so any track can be any drum:
+
+- **Wavetable oscillator**: 8 tables (BASIC, METAL, FORMANT, HARMONIC, FOLD, PULSE, BITS, GRIT), 16 frames each. Each hit can start partway up the table and sweep back to POS (SCAN / SWEEP).
+- **Synth body**: sine → triangle → square, with a pitch drop (DROP / FALL) for kicks and toms, and FM that bends the wavetable.
+- **Noise**: LP / BP / HP filter with resonance, and BURST for claps.
+- **Click, drive, voice filter and crush.**
+- **Delay and reverb** on a shared send. The delay ping-pongs and syncs to the steps.
+
+## The screens
+
+- **Top**: the whole sequencer, always big. Every track shows its own length and playhead (polymeters).
+- **Bottom**: the track strip, the selected track's steps (tap = on / off, hold = step edit) and two rows of thick vertical sliders.
+
+Pages (L / R): **TONE** (wave + body), **SHAPE** (noise + out), **MASTER** (levels, tempo, swing, delay, reverb).
+**Step edit** (hold a step): velocity, nudge, ratchet, chance, and locks for WT POS / TUNE / DECAY / FM.
+
+| Control | Does |
+|---|---|
+| D-pad up / START | play / stop (one transport) |
+| D-pad down | stop |
+| D-pad left / right | pattern (switches at the bar while playing); hold X to copy this pattern there |
+| L / R | page |
+| ZL / ZR, or B + L / R | track |
+| A | play the track |
+| B | leave step edit |
+| X | tap tempo |
+| Y | mute the track (or hold its button on the strip) |
+| SELECT | give the track the next drum's sound |
+| Circle pad | XY over the kit: X moves WT POS, Y moves TUNE (each track's XY slider sets how much). In step edit: velocity / nudge |
+| C-stick | the slider you touched last |
+| SELECT + START | quit |
+
+The song saves itself to `/3ds/molasses/song.bin`.
+
+## Building
+
+- 3DS: `make` with devkitARM (CI builds the .3dsx and .cia on every push; `latest` release = the QR).
+- Web: `sh platform/web/build.sh` (clang with wasm32) → `build/web/index.html`, the same engine and screens in a browser.
+- Tests: `sh tests/run.sh` (hit timing to the sample, every voice, the screens as PNGs).
+
+GPL-3.0.

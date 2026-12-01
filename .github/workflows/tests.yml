@@ -1,0 +1,22 @@
+name: Molasses tests
+
+# The engine and UI on a normal computer: hit timing to the sample (swing, nudge, ratchets), every kit voice
+# for silence / NaN / clipping, and the screens rendered as PNGs (attached to the run).
+on:
+  push:
+    paths: ['src/**', 'tests/**', '.github/workflows/tests.yml']
+  workflow_dispatch:
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install --quiet pillow numpy
+      - run: sh tests/run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: build/tests/*.png

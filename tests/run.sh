@@ -1,0 +1,20 @@
+#!/bin/sh
+# host tests: timing to the sample, every kit voice sane, screens rendered to build/tests/*.png
+set -e
+root=$(cd "$(dirname "$0")/.." && pwd); out=$root/build/tests; mkdir -p "$out"; cd "$root"
+cc -O2 -DMOL_TEST -o "$out/timing" tests/timing.c src/engine.c -lm && "$out/timing"
+cc -O2 -o "$out/solo" tests/solo.c src/engine.c -lm
+for t in 0 1 2 3 4 5 6 7; do "$out/solo" $t "$out/s$t.raw"; done
+python3 - "$out" <<'PY'
+import sys, numpy as np
+out = sys.argv[1]; bad = 0
+for t in range(8):
+    x = np.fromfile(f"{out}/s{t}.raw", dtype=np.float32); pk = np.abs(x).max()
+    ok = np.isfinite(x).all() and 0.1 < pk < 0.99 and abs(x.mean()) < 0.01 and np.abs(x[-2000:]).max() < 1e-3
+    print(f"voice {t}: peak {pk:.2f} {'ok' if ok else 'FAIL'}"); bad += not ok
+sys.exit(bad)
+PY
+cc -O2 -o "$out/render" tests/render.c src/engine.c -lm && "$out/render" "$out/groove.wav"
+cc -O2 -o "$out/shots" tests/shots.c src/ui.c src/engine.c -lm
+for s in tone shape master step; do "$out/shots" "$out/$s.ppm" $s; python3 -c "from PIL import Image; Image.open('$out/$s.ppm').save('$out/$s.png')"; done
+echo "all tests passed"

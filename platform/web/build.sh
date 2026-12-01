@@ -1,0 +1,14 @@
+#!/bin/sh
+# Build the web version: one self-contained page (build/web/index.html). Needs clang with the wasm32 target.
+set -e
+root=$(cd "$(dirname "$0")/../.." && pwd); out=$root/build/web; mkdir -p "$out"
+clang --target=wasm32 -O2 -ffreestanding -nostdlib -fno-builtin -Wall -Wno-misleading-indentation \
+  -Wl,--no-entry -Wl,--export-dynamic -Wl,--initial-memory=8388608 -Wl,-z,stack-size=262144 \
+  -o "$out/molasses.wasm" "$root/platform/web/web.c" "$root/src/engine.c" "$root/src/ui.c"
+python3 - "$root/platform/web/shell.html" "$out/molasses.wasm" "$out/index.html" <<'PY'
+import sys, base64
+shell, wasm, out = sys.argv[1:]
+h = open(shell).read().replace("%WASM%", base64.b64encode(open(wasm, "rb").read()).decode())
+open(out, "w").write(h)
+PY
+echo "built $out/index.html ($(wc -c < "$out/index.html") bytes)"

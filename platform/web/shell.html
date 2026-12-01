@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Molasses</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
+  html, body { margin: 0; background: #0b0704; color: #f2dcc0; font: 12px/1.2 ui-monospace, Menlo, monospace; touch-action: none; overscroll-behavior: none; }
+  #wrap { max-width: 520px; margin: 0 auto; padding: 6px 6px 18px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  canvas { image-rendering: pixelated; image-rendering: crisp-edges; display: block; background: #140d08; border-radius: 4px; }
+  #top { width: 100%; aspect-ratio: 400 / 240; }
+  #bot { width: 80%; aspect-ratio: 320 / 240; touch-action: none; }
+  #pad { display: grid; width: 100%; grid-template-columns: 1fr 1.25fr 1fr; gap: 6px; align-items: center; }
+  .cluster { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); gap: 3px; aspect-ratio: 1; }
+  .b { background: #2a1c12; border: 1px solid #4a3322; color: #f2dcc0; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; touch-action: none; }
+  .b.on { background: #ffa62b; color: #140d08; border-color: #ffa62b; }
+  .round { border-radius: 50%; }
+  #stick { position: relative; aspect-ratio: 1; border-radius: 50%; background: #1d140d; border: 1px solid #4a3322; touch-action: none; }
+  #knob { position: absolute; width: 38%; height: 38%; left: 31%; top: 31%; border-radius: 50%; background: #3a2819; border: 2px solid #ffa62b; pointer-events: none; }
+  #shoulders { display: flex; width: 100%; gap: 6px; }
+  #shoulders .b { flex: 1; height: 34px; }
+  #go { position: fixed; inset: 0; background: rgba(11,7,4,.92); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; z-index: 9; }
+  #go h1 { color: #ffa62b; letter-spacing: 3px; margin: 0; font-size: 28px; }
+  #go p { margin: 0; color: #8a6f55; }
+  #go .b { padding: 14px 28px; font-size: 16px; }
+  #keys { color: #8a6f55; text-align: center; font-size: 10px; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="top" width="400" height="240"></canvas>
+  <div id="shoulders"><div class="b" data-k="512">L</div><div class="b" data-k="4">SELECT</div><div class="b" data-k="8">START</div><div class="b" data-k="256">R</div></div>
+  <canvas id="bot" width="320" height="240"></canvas>
+  <div id="pad">
+    <div class="cluster">
+      <div></div><div class="b" data-k="64">&#9650;</div><div></div>
+      <div class="b" data-k="32">&#9664;</div><div></div><div class="b" data-k="16">&#9654;</div>
+      <div></div><div class="b" data-k="128">&#9660;</div><div></div>
+    </div>
+    <div id="stick"><div id="knob"></div></div>
+    <div class="cluster">
+      <div></div><div class="b round" data-k="1024">X</div><div></div>
+      <div class="b round" data-k="2048">Y</div><div></div><div class="b round" data-k="1">A</div>
+      <div></div><div class="b round" data-k="2">B</div><div></div>
+    </div>
+  </div>
+  <div id="keys">keys: arrows = D-pad, K = A, J = B, I = X, U = Y, Q / E = L / R, Enter = START, Shift = SELECT, WASD = circle pad</div>
+</div>
+<div id="go"><h1>MOLASSES</h1><p>wavetable + synth drum machine</p><div class="b" id="gob">TAP TO START</div></div>
+<script>
+const WASM = "%WASM%";
+let M, mem, held = 0, keyHeld = 0, touch = 0, tx = 0, ty = 0, cx = 0, cy = 0, kx = 0, ky = 0, ctx, node, saveT = 0;
+const top = document.getElementById('top').getContext('2d'), bot = document.getElementById('bot').getContext('2d');
+const topImg = top.createImageData(400, 240), botImg = bot.createImageData(320, 240);
+const KEY = 'molasses-song-v1';
+
+async function boot() {
+  const bin = Uint8Array.from(atob(WASM), c => c.charCodeAt(0));
+  const { instance } = await WebAssembly.instantiate(bin, {});
+  M = instance.exports; mem = M.memory;
+  ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+  let have = 0;
+  try { const s = localStorage.getItem(KEY); if (s) { const b = Uint8Array.from(atob(s), c => c.charCodeAt(0)); if (b.length === M.songSize()) { new Uint8Array(mem.buffer, M.songPtr(), b.length).set(b); have = 1; } } } catch (e) {}
+  M.init(ctx.sampleRate, have);
+  node = ctx.createScriptProcessor(1024, 0, 2);
+  node.onaudioprocess = e => {
+    const L = e.outputBuffer.getChannelData(0), R = e.outputBuffer.getChannelData(1), n = L.length;
+    M.render(n);
+    L.set(new Float32Array(mem.buffer, M.lPtr(), n)); R.set(new Float32Array(mem.buffer, M.rPtr(), n));
+  };
+  node.connect(ctx.destination);
+  let last = performance.now();
+  const loop = t => {
+    const dt = Math.min(0.1, (t - last) / 1000); last = t;
+    const ch = M.frame(held | keyHeld, touch, tx, ty, kx || cx, ky || cy, dt);
+    if (ch) saveT = t + 1500;
+    if (saveT && t > saveT) { saveT = 0; save(); }
+    blit(M.topPtr(), topImg, top, 400 * 240); blit(M.botPtr(), botImg, bot, 320 * 240);
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+}
+function blit(ptr, img, c, n) {
+  const src = new Uint32Array(mem.buffer, ptr, n), d = img.data;
+  for (let i = 0, j = 0; i < n; i++, j += 4) { const v = src[i]; d[j] = v >>> 16 & 255; d[j + 1] = v >>> 8 & 255; d[j + 2] = v & 255; d[j + 3] = 255; }
+  c.putImageData(img, 0, 0);
+}
+function save() {
+  try { const b = new Uint8Array(mem.buffer, M.songPtr(), M.songSize()); let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192)); localStorage.setItem(KEY, btoa(s)); } catch (e) {}
+}
+document.getElementById('gob').onclick = () => { document.getElementById('go').remove(); boot().then(() => ctx.resume()); };
+document.addEventListener('visibilitychange', () => { if (document.hidden && M) save(); });
+
+// buttons
+document.querySelectorAll('[data-k]').forEach(el => {
+  const k = +el.dataset.k;
+  el.addEventListener('pointerdown', e => { e.preventDefault(); el.setPointerCapture(e.pointerId); held |= k; el.classList.add('on'); if (ctx) ctx.resume(); });
+  const up = () => { held &= ~k; el.classList.remove('on'); };
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+});
+// bottom screen touch
+const bc = document.getElementById('bot');
+const tpos = e => { const r = bc.getBoundingClientRect(); tx = Math.max(0, Math.min(319, Math.floor((e.clientX - r.left) / r.width * 320))); ty = Math.max(0, Math.min(239, Math.floor((e.clientY - r.top) / r.height * 240))); };
+bc.addEventListener('pointerdown', e => { e.preventDefault(); bc.setPointerCapture(e.pointerId); tpos(e); touch = 1; });
+bc.addEventListener('pointermove', e => { if (touch) tpos(e); });
+const tend = () => { touch = 0; }; bc.addEventListener('pointerup', tend); bc.addEventListener('pointercancel', tend);
+// circle pad
+const st = document.getElementById('stick'), kn = document.getElementById('knob');
+const spos = e => { const r = st.getBoundingClientRect(); let x = (e.clientX - r.left) / r.width * 2 - 1, y = -((e.clientY - r.top) / r.height * 2 - 1); const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; } cx = x; cy = y; kn.style.left = (31 + x * 31) + '%'; kn.style.top = (31 - y * 31) + '%'; };
+st.addEventListener('pointerdown', e => { e.preventDefault(); st.setPointerCapture(e.pointerId); spos(e); });
+st.addEventListener('pointermove', e => { if (e.buttons || e.pointerType === 'touch') spos(e); });
+const send = () => { cx = cy = 0; kn.style.left = kn.style.top = '31%'; }; st.addEventListener('pointerup', send); st.addEventListener('pointercancel', send);
+// keyboard
+const KM = { ArrowUp: 64, ArrowDown: 128, ArrowLeft: 32, ArrowRight: 16, k: 1, j: 2, i: 1024, u: 2048, q: 512, e: 256, Enter: 8, Shift: 4 };
+const AX = { w: [0, 1], s: [0, -1], a: [-1, 0], d: [1, 0] }, axd = new Set();
+const axUpd = () => { kx = 0; ky = 0; axd.forEach(k => { kx += AX[k][0]; ky += AX[k][1]; }); };
+addEventListener('keydown', e => { const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (KM[k]) { keyHeld |= KM[k]; e.preventDefault(); } if (AX[k]) { axd.add(k); axUpd(); } });
+addEventListener('keyup', e => { const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (KM[k]) keyHeld &= ~KM[k]; if (AX[k]) { axd.delete(k); axUpd(); } });
+</script>
+</body>
+</html>
