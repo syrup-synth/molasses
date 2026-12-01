@@ -14,7 +14,7 @@ Install: scan the QR code with FBI (Remote Install → Scan QR Code). Sound need
 - **Synth body**: sine → triangle → square, with a pitch drop (DROP / FALL) for kicks and toms, and FM that bends the wavetable.
 - **Noise**: LP / BP / HP filter with resonance, and BURST for claps.
 - **Click, drive, voice filter and crush.**
-- **Delay and reverb** on a shared send. The delay ping-pongs and syncs to the steps.
+- **Delay and reverb** on a shared send. The delay is tape-style ping-pong, synced to the steps: TIME glides without clicks, the repeats lose lows and highs and saturate (high FDBK runs away dub-style but never blows up), with a slow wow. The reverb is a plate (Dattorro's figure-eight tank, slowly moving allpasses): SIZE sets the decay and pre-delay. The returns duck a little under the drums, then a glue compressor and soft clipper on the master.
 
 ## The screens
 

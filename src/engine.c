@@ -363,49 +363,100 @@ static void voiceRun(Voice* v, int off, int n) {
 }
 
 // ---------------------------------------------------------------- effects
+// DELAY: a tape-style ping-pong. TIME glides (no clicks when it changes), the repeats are filtered (lows and highs
+// fall away) and saturate instead of clipping, so high FDBK can run away dub-style without blowing up, and a slow
+// wow keeps them from sounding sterile.
+// REVERB: a plate (Dattorro's figure-eight tank): four input diffusers, then two cross-fed halves with slowly
+// moving allpasses, damping and decay. SIZE sets the decay and the pre-delay.
+// MASTER: the returns duck a little under the drums, then a glue compressor and a soft clipper.
 #define DLMAX 106000
-static float gDlL[DLMAX], gDlR[DLMAX]; static int gDlW; static float gDlLp[2];
-static const int CMB[8] = {1116, 1277, 1422, 1557, 1188, 1356, 1491, 1617};
-static const int APS[4] = {556, 441, 579, 464};
-static float gDcX[2], gDcY[2];
-static float gCb[8][1800], gCbS[8]; static int gCbN[8], gCbI[8];
-static float gAp[4][700]; static int gApN[4], gApI[4];
+static float gDlL[DLMAX], gDlR[DLMAX]; static int gDlW; static float gDlT = -1, gDlLp[2], gDlHp[2], gWow;
+typedef struct { float* b; int n, i; } Line;
+static float gRvMem[60000]; static int gRvUsed;
+static void lineInit(Line* d, int n) { if (n < 2) n = 2; if (gRvUsed + n > (int)(sizeof(gRvMem) / sizeof(float))) n = 2; d->b = gRvMem + gRvUsed; d->n = n; d->i = 0; gRvUsed += n; mm_set(d->b, 0, n * 4); }
+static inline float lineTap(const Line* d, int k) { int j = d->i - k; if (j < 0) j += d->n; return d->b[j]; }   // k samples ago
+static inline void linePush(Line* d, float x) { d->b[d->i] = x; if (++d->i >= d->n) d->i = 0; }
+static inline float ap(Line* d, float x, float g) { float z = lineTap(d, d->n - 1); float v = x + g * z; linePush(d, v); return z - g * v; }
+static inline float apMod(Line* d, float x, float g, float dly) {   // allpass whose delay moves (fractional read)
+	int k = (int)dly; float f = dly - (float)k; float z = lineTap(d, k) + (lineTap(d, k + 1) - lineTap(d, k)) * f;
+	float v = x + g * z; linePush(d, v); return z - g * v;
+}
+static Line gPre, gIn[4], gTA1[2], gTD1[2], gTA2[2], gTD2[2];
+static float gTankLp[2], gBw, gRvFb[2], gRvPh, gTankK[2];
+static int gTap[14];
+static float gDuck, gComp = 1.f, gDcX[2], gDcY[2];
 
 static void fxInit(void) {
-	mm_set(gDlL, 0, sizeof(gDlL)); mm_set(gDlR, 0, sizeof(gDlR)); mm_set(gCb, 0, sizeof(gCb)); mm_set(gAp, 0, sizeof(gAp));
-	for (int i = 0; i < 8; i++) { gCbN[i] = (int)((float)CMB[i] * SR / 44100.f); if (gCbN[i] > 1799) gCbN[i] = 1799; gCbI[i] = 0; gCbS[i] = 0; }
-	for (int i = 0; i < 4; i++) { gApN[i] = (int)((float)APS[i] * SR / 44100.f); if (gApN[i] > 699) gApN[i] = 699; gApI[i] = 0; }
+	mm_set(gDlL, 0, sizeof(gDlL)); mm_set(gDlR, 0, sizeof(gDlR)); gDlW = 0; gDlT = -1;
+	float k = SR / 29761.f; gRvUsed = 0;   // Dattorro's lengths are for 29761 Hz
+	lineInit(&gPre, (int)(0.1f * SR) + 2);
+	static const int IN[4] = {142, 107, 379, 277};
+	for (int i = 0; i < 4; i++) lineInit(&gIn[i], (int)((float)IN[i] * k) + 1);
+	static const int A1[2] = {672, 908}, D1[2] = {4453, 4217}, A2[2] = {1800, 2656}, D2[2] = {3720, 3163};
+	for (int c = 0; c < 2; c++) { lineInit(&gTA1[c], (int)((float)A1[c] * k) + 40); gTankK[c] = (float)A1[c] * k; lineInit(&gTD1[c], (int)((float)D1[c] * k) + 1);
+		lineInit(&gTA2[c], (int)((float)A2[c] * k) + 1); lineInit(&gTD2[c], (int)((float)D2[c] * k) + 1); gTankLp[c] = 0; gRvFb[c] = 0; }
+	static const int T[14] = {266, 2974, 1913, 1996, 1990, 187, 1066, 353, 3627, 1228, 2673, 2111, 335, 121};
+	for (int i = 0; i < 14; i++) gTap[i] = (int)((float)T[i] * k);
+	gBw = 0;
 }
 
 static void fxRun(float* l, float* r, int n, float sps) {
-	float dly = gSong.m[M_DLY], fb = gSong.m[M_DFB] * 0.92f, verb = gSong.m[M_VERB];
-	int dt = (int)((float)DTIME_S[pstep(gSong.m[M_DTIME], 6)] * sps); if (dt > DLMAX - 2) dt = DLMAX - 2; if (dt < 1) dt = 1;
-	float room = 0.72f + gSong.m[M_VSIZE] * 0.26f, damp = 0.35f - gSong.m[M_VSIZE] * 0.15f;
+	float dly = gSong.m[M_DLY], fbk = gSong.m[M_DFB] * 1.05f, verb = gSong.m[M_VERB] * 1.2f, size = gSong.m[M_VSIZE];
+	float want = (float)DTIME_S[pstep(gSong.m[M_DTIME], 6)] * sps; if (want > DLMAX - 8) want = DLMAX - 8; if (want < 4) want = 4;
+	if (gDlT < 0) gDlT = want;
+	float decay = 0.3f + size * 0.58f, damp = 0.45f - size * 0.3f, pre = (0.004f + size * 0.04f) * SR;
 	float vol = gSong.m[M_VOL];
+	float glide = 1.f - mm_exp2(-1.f / (0.06f * SR));   // TIME glides over ~60 ms
+	float lpk = 1.f - mm_exp2(-6.283f * 4200.f / SR * 1.4427f), hpk = 1.f - mm_exp2(-6.283f * 140.f / SR * 1.4427f);
+	float rel = mm_exp2(-1.4427f / (0.12f * SR)), att = mm_exp2(-1.4427f / (0.004f * SR)), crel = mm_exp2(-1.4427f / (0.15f * SR)), catt = mm_exp2(-1.4427f / (0.003f * SR));
+	// slow modulation, once a chunk: the plate's moving allpasses and the tape's wow
+	gRvPh += (float)n * 0.9f / SR; if (gRvPh > 1.f) gRvPh -= 1.f;
+	float m1 = mm_sin(gRvPh * 6.2832f) * 8.f * SR / 29761.f, m2 = mm_sin(gRvPh * 6.2832f + 1.7f) * 8.f * SR / 29761.f;
+	gWow = mm_sin(gRvPh * 6.2832f * 0.55f) * 0.0012f;
 	for (int i = 0; i < n; i++) {
 		float in = gSend[i];
-		// ping-pong delay with a darkening loop
-		int rd = gDlW - dt; if (rd < 0) rd += DLMAX;
-		float dL = gDlL[rd], dR = gDlR[rd];
-		gDlLp[0] += (dR - gDlLp[0]) * 0.55f; gDlLp[1] += (dL - gDlLp[1]) * 0.55f;
-		gDlL[gDlW] = in + gDlLp[0] * fb; gDlR[gDlW] = gDlLp[1] * fb;
+		// ---- tape delay
+		gDlT += (want * (1.f + gWow) - gDlT) * glide;
+		float rp = (float)gDlW - gDlT; while (rp < 0) rp += DLMAX;
+		int r0 = (int)rp; float fr = rp - (float)r0; int r1 = r0 + 1 >= DLMAX ? 0 : r0 + 1;
+		float dL = gDlL[r0] + (gDlL[r1] - gDlL[r0]) * fr, dR = gDlR[r0] + (gDlR[r1] - gDlR[r0]) * fr;
+		for (int c = 0; c < 2; c++) {   // the repeats: high-cut, low-cut
+			float x = c ? dL : dR;
+			gDlLp[c] += (x - gDlLp[c]) * lpk; gDlHp[c] += (gDlLp[c] - gDlHp[c]) * hpk;
+		}
+		float fL = mtanh((gDlLp[0] - gDlHp[0]) * fbk * 1.1f) * 0.92f, fR = mtanh((gDlLp[1] - gDlHp[1]) * fbk * 1.1f) * 0.92f;   // saturates, never explodes
+		gDlL[gDlW] = in + fL; gDlR[gDlW] = fR;   // ping-pong: in on the left, crossing over each repeat
 		if (++gDlW >= DLMAX) gDlW = 0;
-		// reverb: 4 combs a side, 2 allpasses a side
-		float vin = (in + (dL + dR) * 0.25f * dly) * 0.2f, oL = 0, oR = 0;
-		for (int c = 0; c < 8; c++) {
-			float o = gCb[c][gCbI[c]]; gCbS[c] = o * (1.f - damp) + gCbS[c] * damp;
-			gCb[c][gCbI[c]] = vin + gCbS[c] * room; if (++gCbI[c] >= gCbN[c]) gCbI[c] = 0;
-			if (c < 4) oL += o; else oR += o;
+		// ---- plate
+		float x = in + (dL + dR) * 0.2f * dly;
+		linePush(&gPre, x); x = lineTap(&gPre, (int)pre);
+		gBw += (x - gBw) * 0.7f; x = gBw;
+		x = ap(&gIn[0], x, 0.75f); x = ap(&gIn[1], x, 0.75f); x = ap(&gIn[2], x, 0.625f); x = ap(&gIn[3], x, 0.625f);
+		for (int c = 0; c < 2; c++) {
+			float t = x + gRvFb[c] * decay;
+			t = apMod(&gTA1[c], t, -0.7f, gTankK[c] + (c ? m2 : m1) + 12.f);
+			linePush(&gTD1[c], t); t = lineTap(&gTD1[c], gTD1[c].n - 1);
+			gTankLp[c] += (t - gTankLp[c]) * (1.f - damp); t = gTankLp[c] * decay;
+			t = ap(&gTA2[c], t, 0.5f);
+			linePush(&gTD2[c], t);
 		}
-		for (int a = 0; a < 4; a++) {
-			float* io = a < 2 ? &oL : &oR; float bo = gAp[a][gApI[a]];
-			float x = *io; gAp[a][gApI[a]] = x + bo * 0.5f; *io = bo - x;
-			if (++gApI[a] >= gApN[a]) gApI[a] = 0;
-		}
-		float L = l[i] + dL * dly + oL * verb, R = r[i] + dR * dly + oR * verb;
+		gRvFb[0] = lineTap(&gTD2[1], gTD2[1].n - 1); gRvFb[1] = lineTap(&gTD2[0], gTD2[0].n - 1);   // the figure eight
+		float oL = lineTap(&gTD1[1], gTap[0]) + lineTap(&gTD1[1], gTap[1]) - lineTap(&gTA2[1], gTap[2]) + lineTap(&gTD2[1], gTap[3])
+			- lineTap(&gTD1[0], gTap[4]) - lineTap(&gTA2[0], gTap[5]) - lineTap(&gTD2[0], gTap[6]);
+		float oR = lineTap(&gTD1[0], gTap[7]) + lineTap(&gTD1[0], gTap[8]) - lineTap(&gTA2[0], gTap[9]) + lineTap(&gTD2[0], gTap[10])
+			- lineTap(&gTD1[1], gTap[11]) - lineTap(&gTA2[1], gTap[12]) - lineTap(&gTD2[1], gTap[13]);
+		// ---- master: returns duck a little under the drums, glue compression, soft clip
+		float dry = fabsf_(l[i]) + fabsf_(r[i]);
+		gDuck = dry > gDuck ? dry + (gDuck - dry) * att : dry + (gDuck - dry) * rel;
+		float dk = 1.f / (1.f + gDuck * 0.6f);
+		float L = l[i] + (dL * dly + oL * 0.3f * verb) * dk, R = r[i] + (dR * dly + oR * 0.3f * verb) * dk;
 		float yl = L - gDcX[0] + 0.9985f * gDcY[0]; gDcX[0] = L; gDcY[0] = yl;   // DC blocker
 		float yr = R - gDcX[1] + 0.9985f * gDcY[1]; gDcX[1] = R; gDcY[1] = yr;
-		l[i] = mtanh(yl * 0.9f) * vol; r[i] = mtanh(yr * 0.9f) * vol;
+		float pk = fabsf_(yl) > fabsf_(yr) ? fabsf_(yl) : fabsf_(yr);
+		float g = pk > 0.5f ? 0.5f / pk + (1.f - 0.5f / pk) * 0.4f : 1.f;   // 2.5:1 over -6 dB
+		gComp = g < gComp ? g + (gComp - g) * catt : g + (gComp - g) * crel;
+		float mk = 1.15f;
+		l[i] = mtanh(yl * gComp * mk) * vol; r[i] = mtanh(yr * gComp * mk) * vol;
 	}
 }
 
