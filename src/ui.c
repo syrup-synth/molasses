@@ -4,6 +4,7 @@
 // last touched, circle pad = XY (wavetable POS and TUNE of the whole kit), or velocity / nudge while editing a step.
 #include "ui.h"
 #include "font8.h"
+#include "presets.h"
 
 // ---------------------------------------------------------------- look
 #define C_BG 0x140D08
@@ -16,8 +17,8 @@
 #define C_WHITE 0xFFF4E0
 static const u32 TCOL[NTRK] = {0xFF5A36, 0xFFA62B, 0xFFD23F, 0x9BE564, 0x3FD2C7, 0x4F8CFF, 0xB06CFF, 0xFF5FA8};
 
-enum { PG_TONE, PG_SHAPE, PG_MASTER, PG_LINK, NPG };
-static const char* PG_NAME[NPG] = {"TONE", "SHAPE", "MIX", "LINK"};
+enum { PG_TONE, PG_SHAPE, PG_MASTER, PG_KITS, PG_LINK, NPG };
+static const char* PG_NAME[NPG] = {"TONE", "SHAPE", "MIX", "KITS", "LINK"};
 
 // SYRUP LINK settings (the platform does the radio work; see platform/3ds/link.c)
 int gLinkMode, gLinkAvail; float gLinkOffsetMs = -25.f, gLinkRx = 99.f; int gLinkPeers; const char* gLinkMsg = "";
@@ -92,6 +93,7 @@ static Slot slot(int i) {
 		else { s.kind = 4; s.idx = (i - 8) / 2; s.name = BTN[(i - 8) / 2]; }
 		return s;
 	}
+	if (gPage == PG_KITS) return s;
 	if (gPage == PG_LINK) {
 		if (i == 0) { s.v = &gLinkV[0]; s.name = "LINK"; s.help = "HOST: SYRUP FOLLOWS  JOIN: FOLLOW SYRUP"; s.steps = 5; s.kind = 5; s.idx = 0; }
 		if (i == 1) { s.v = &gLinkV[1]; s.name = "DELAY"; s.help = "LINK DELAY: + PLAYS LATER, - SOONER"; s.kind = 5; s.idx = 1; }
@@ -141,6 +143,7 @@ static void slotSet(const Slot* s, float v) {
 #define SL_Y 62
 #define SL_H 89
 
+static void drawKits(void);
 static int stepAt(int x, int y) { if (y < STEP_Y || y >= STEP_Y + 2 * STEP_H + 1) return -1; int row = (y - STEP_Y) / (STEP_H + 1); if (row > 1) row = 1; return row * 16 + x / 20; }
 
 static void drawSlider(int i) {
@@ -201,6 +204,7 @@ static void drawBottom(u32* bot) {
 	rect(0, SL_Y - 2, BOTW, 1, C_LINE);
 	for (int i = 0; i < 16; i++) drawSlider(i);
 	rect(160, SL_Y, 1, 2 * SL_H - 2, C_LINE);
+	if (gPage == PG_KITS && gEdit < 0) drawKits();
 	if (gPage == PG_LINK && gEdit < 0) {
 		rect(81, SL_Y, BOTW - 81, 2 * SL_H - 2, C_BG); rect(0, SL_Y + SL_H, 80, SL_H - 2, C_BG);
 		int x = 92, y = SL_Y + 8; u32 st = C_DIM; const char* l1 = gLinkMsg && gLinkMsg[0] ? gLinkMsg : "LINK OFF";
@@ -241,8 +245,8 @@ static void drawTop(u32* top) {
 	char b[32], n[8]; mm_itoa(gSong.curPat + 1, n); mm_str(b, 32, "PAT ", n, 0); text(94, 4, b, C_TEXT);
 	if (gQueuedPat >= 0) { mm_itoa(gQueuedPat + 1, n); mm_str(b, 32, ">", n, 0); text(142, 4, b, C_AMBER); }
 	mm_itoa((int)engBpm(), n); mm_str(b, 32, n, " BPM", 0); text(166, 4, b, C_TEXT);
-	{ int x = 400 - 4; for (int p = NPG - 1; p >= 0; p--) { const char* nm = gEdit >= 0 && p == gPage ? "STEP" : PG_NAME[p]; int w = slen(nm) * 8; x -= w;
-		int on = p == gPage; if (on) rect(x - 3, 1, w + 6, 13, mix(C_BG, C_AMBER, gEdit >= 0 ? 0.6f : 0.35f)); text(x, 4, nm, on ? C_WHITE : C_DIM); x -= 9; } }
+	{ int x = 400 - 4; for (int p = NPG - 1; p >= 0; p--) { const char* nm = gEdit >= 0 && p == gPage ? "STEP" : PG_NAME[p]; int w = slen(nm) * 7; x -= w;
+		int on = p == gPage; if (on) rect(x - 3, 1, w + 5, 13, mix(C_BG, C_AMBER, gEdit >= 0 ? 0.6f : 0.35f)); text7(x, 4, nm, on ? C_WHITE : C_DIM); x -= 8; } }
 	// the sequencer: every track, its own length and playhead
 	for (int t = 0; t < NTRK; t++) {
 		int y = ROW_Y + t * ROW_H, sel = t == gTrk, mut = (gSong.mute >> t) & 1, len = engTrackLen(t);
@@ -295,6 +299,64 @@ static void drawTop(u32* top) {
 	drawWaveMini(330, fy + 1, 66, 20, gTrk);
 }
 
+// ---------------------------------------------------------------- kits and beats (KITS page)
+static Song gUndo; static int gUndoOk, gKitSel = 0, gBeatSel = -1;
+static void snapshot(void) { gUndo = gSong; gUndoOk = 1; }
+static void kitLoad(int k) {   // the sounds change; the steps, lengths and rates stay
+	snapshot();
+	for (int t = 0; t < NTRK; t++) {
+		float len = gSong.p[t][P_LEN], rate = gSong.p[t][P_RATE];
+		if (k == 0) engKitPreset(&gSong, t, t);
+		else { for (int i = 0; i < NP; i++) gSong.p[t][i] = KIT_P[k - 1][t][i]; mm_str(gSong.name[t], 8, KIT_TRACK[k - 1][t], 0, 0); }
+		gSong.p[t][P_LEN] = len; gSong.p[t][P_RATE] = rate;
+	}
+	gKitSel = k; toast("KIT: ", k ? KIT_NAMES[k - 1] : "MOLASSES"); gChanged = 1;
+}
+static void beatLoad(int b) {   // into the pattern you're on, with its tempo and swing (the sounds stay)
+	snapshot();
+	const BeatDef* d = &BEATS[b]; Pattern* p = &gSong.pat[gSong.curPat];
+	for (int t = 0; t < NTRK; t++) {
+		int len = d->len[t]; gSong.p[t][P_LEN] = (float)(len - 1) / (NSTEP - 1);
+		gSong.p[t][P_RATE] = d->rate[t] == 0.5f ? 0 : d->rate[t] == 2.f ? 1 : 0.5f;
+		for (int i = 0; i < NSTEP; i++) {
+			Step* st = &p->s[t][i]; mm_set(st, 0, sizeof(*st)); st->vel = 100; st->ratchet = 1; st->chance = 100;
+			char c = i < len ? d->row[t][i] : '.';
+			if (c == '.' || !c) continue;
+			st->on = 1;
+			switch (c) { case 'X': st->vel = 127; break; case 'o': st->vel = 78; break; case 'g': st->vel = 46; break;
+				case '2': case '3': case '4': st->ratchet = (u8)(c - '0'); st->vel = 96; break; case '?': st->chance = 50; st->vel = 96; break; default: st->vel = 108; }
+		}
+	}
+	engSetBpm(d->bpm); gSong.m[M_SWING] = d->swing;
+	gBeatSel = b; char n[4]; mm_itoa(gSong.curPat + 1, n); toast(d->name, " > PAT "); { int k = slen(gToast); mm_str(gToast + k, 8, n, 0, 0); }
+	gChanged = 1;
+}
+static void undoLoad(void) { if (!gUndoOk) return; Song t = gSong; gSong = gUndo; gUndo = t; toast("UNDONE (TAP AGAIN TO REDO)", 0); gChanged = 1; }
+#define KB_Y (SL_Y + 11)
+#define BB_Y (SL_Y + 70)
+static int kitsHit(int x, int y, int* kind) {   // which KITS page button is at x, y
+	if (y >= SL_Y && y < SL_Y + 11 && x >= 256) { *kind = 7; return 0; }
+	if (y >= KB_Y && y < KB_Y + 44) { int i = ((y - KB_Y) / 22) * 5 + x / 64; if (i <= NKIT) { *kind = 5; return i; } }
+	if (y >= BB_Y && y < BB_Y + 88) { int i = ((y - BB_Y) / 22) * 4 + x / 80; if (i < NBEAT) { *kind = 6; return i; } }
+	return -1;
+}
+static void drawKits(void) {
+	rect(0, SL_Y, BOTW, SCRH - SL_Y, C_BG);
+	text7(4, SL_Y + 2, "KITS: TAP TO LOAD THE SOUNDS", C_DIM);
+	frame(256, SL_Y, 62, 10, gUndoOk ? C_AMBER : C_LINE); text7(266, SL_Y + 1, "UNDO", gUndoOk ? C_TEXT : C_DIM);
+	for (int i = 0; i <= NKIT && i < 10; i++) {
+		int x = (i % 5) * 64 + 1, y = KB_Y + (i / 5) * 22, on = i == gKitSel;
+		rect(x, y, 62, 20, on ? mix(C_BG, C_AMBER, 0.45f) : C_PANEL); frame(x, y, 62, 20, on ? C_AMBER : C_LINE);
+		text7C(x + 31, y + 6, i ? KIT_NAMES[i - 1] : "MOLAS", on ? C_WHITE : C_TEXT);
+	}
+	text7(4, BB_Y - 11, "BEATS: TAP TO LOAD INTO THIS PATTERN", C_DIM);
+	for (int i = 0; i < NBEAT; i++) {
+		int x = (i % 4) * 80 + 1, y = BB_Y + (i / 4) * 22, on = i == gBeatSel;
+		rect(x, y, 78, 20, on ? mix(C_BG, C_AMBER, 0.45f) : C_PANEL); frame(x, y, 78, 20, on ? C_AMBER : C_LINE);
+		text7C(x + 39, y + 6, BEATS[i].name, on ? C_WHITE : C_TEXT);
+	}
+}
+
 // ---------------------------------------------------------------- input
 static void selectTrack(int t) { gTrk = (t + NTRK) % NTRK; if (gEdit >= 0) { gEdit = -1; } }
 static void openStep(int i) { Step* s = &gSong.pat[gSong.curPat].s[gTrk][i]; if (!s->on) { s->on = 1; if (!s->vel) s->vel = 100; if (!s->ratchet) s->ratchet = 1; } gEdit = i; gSel = -1; stepToVals(); gChanged = 1; }
@@ -313,6 +375,7 @@ static void touchDown(int x, int y) {
 	if (y < STRIP_H) { gTouchKind = 1; gTouchIdx = x / 40; return; }
 	int si = stepAt(x, y);
 	if (si >= 0) { gTouchKind = 2; gTouchIdx = si; return; }
+	if (y >= SL_Y && gPage == PG_KITS && gEdit < 0) { int k = 0, i = kitsHit(x, y, &k); if (i >= 0) { gTouchKind = k; gTouchIdx = i; } return; }
 	if (y >= SL_Y) {
 		int i = ((y - SL_Y) / SL_H) * 8 + x / 40; if (i > 15) i = 15;
 		Slot s = slot(i);
@@ -348,6 +411,9 @@ static void touchUp(void) {
 			else { Step* s = &gSong.pat[gSong.curPat].s[gTrk][i]; s->on ^= 1; if (s->on) { if (!s->vel) s->vel = 100; if (!s->ratchet) s->ratchet = 1; if (!gPlaying) engAudition(gTrk, (float)s->vel / 127.f); } gChanged = 1; }
 		}
 	}
+	else if (gTouchKind == 5) kitLoad(gTouchIdx);
+	else if (gTouchKind == 6) beatLoad(gTouchIdx);
+	else if (gTouchKind == 7) undoLoad();
 	else if (gTouchKind == 4) {
 		int bx = gTouchX0 / 80; buttonPress(bx);
 	}

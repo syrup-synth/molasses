@@ -92,10 +92,10 @@ const ParamInfo PINFO[NP] = {
 	{"N.DEC", "NOISE DECAY: length of the noise", 0},
 	{"COLOR", "COLOR: the noise filter's frequency", 0},
 	{"RES", "RES: the noise filter's resonance", 0},
-	{"MODE", "NOISE FILTER: low pass, band pass, high pass", 3},
+	{"MODE", "NOISE: LP / BP / HP filter, or GB (chip noise) / GB7 (metallic chip noise)", 5},
 	{"BURST", "BURST: re-hits the noise like a clap", 5},
 	{"FILT", "FILTER: low pass on the whole voice (top = open)", 0},
-	{"CRUSH", "CRUSH: bit reduction", 0},
+	{"CRUSH", "CRUSH: bottom notch = CHIP (4-bit stepped volume), higher = bit crush", 0},
 	{"LEVEL", "LEVEL: track volume", 0},
 	{"PAN", "PAN", 0},
 	{"SEND", "SEND: to the delay and reverb", 0},
@@ -127,7 +127,7 @@ const ParamInfo LINFO[NL + 4] = {
 };
 const char* TABLE_NAMES[NTAB] = {"BASIC", "METAL", "FORMANT", "HARMONIC", "FOLD", "PULSE", "BITS", "GRIT"};
 const char* TABLE_SHORT[NTAB] = {"BASIC", "METAL", "FORMT", "HARMO", "FOLD", "PULSE", "BITS", "GRIT"};
-static const char* NMODE_N[3] = {"LP", "BP", "HP"};
+static const char* NMODE_N[5] = {"LP", "BP", "HP", "GB", "GB7"};
 static const char* RATE_N[5] = {"1/32", "1/16T", "1/16", "1/8T", "1/8"};
 static const float RATE_M[5] = {0.5f, 2.f / 3.f, 1.f, 4.f / 3.f, 2.f};
 static const int DTIME_S[6] = {1, 2, 3, 4, 6, 8};
@@ -161,10 +161,10 @@ void engFmtParam(int idx, float v, char* o, int n) {
 	case P_DECAY: fmtMs(tDecay(v), o); return;
 	case P_NDEC: fmtMs(tNoise(v), o); return;
 	case P_COLOR: { float hz = colorHz(v); if (hz >= 1000.f) { int k = mm_itoa((int)(hz / 1000.f), o); o[k++] = '.'; o[k++] = (char)('0' + ((int)(hz / 100.f)) % 10); o[k++] = 'K'; o[k] = 0; } else mm_itoa((int)hz, o); return; }
-	case P_NMODE: mm_str(o, n, NMODE_N[pstep(v, 3)], 0, 0); return;
+	case P_NMODE: mm_str(o, n, NMODE_N[pstep(v, 5)], 0, 0); return;
 	case P_BURST: { int b = pstep(v, 5); if (!b) mm_str(o, n, "OFF", 0, 0); else { int k = mm_itoa(b + 1, o); o[k++] = 'X'; o[k] = 0; } return; }
 	case P_FILTER: if (v > 0.985f) { mm_str(o, n, "OPEN", 0, 0); return; } { float hz = colorHz(v); int k = mm_itoa(hz >= 1000.f ? (int)(hz / 1000.f) : (int)hz, o); if (hz >= 1000.f) o[k++] = 'K'; o[k] = 0; } return;
-	case P_CRUSH: if (v < 0.01f) { mm_str(o, n, "OFF", 0, 0); return; } { int k = mm_itoa(12 - (int)(v * 10.f), o); o[k++] = 'B'; o[k] = 0; } return;
+	case P_CRUSH: if (v < 0.01f) { mm_str(o, n, "OFF", 0, 0); return; } if (v < 0.1f) { mm_str(o, n, "CHIP", 0, 0); return; } { int k = mm_itoa(12 - (int)(v * 10.f), o); o[k++] = 'B'; o[k] = 0; } return;
 	case P_CHOKE: { static const char* C[4] = {"OFF", "A", "B", "C"}; mm_str(o, n, C[pstep(v, 4)], 0, 0); return; }
 	case P_LEN: mm_itoa(pstep(v, NSTEP) + 1, o); return;
 	case P_RATE: mm_str(o, n, RATE_N[pstep(v, 5)], 0, 0); return;
@@ -232,6 +232,7 @@ typedef struct {
 	int burst, burstLeft; unsigned burstGap, burstAt;
 	float fm, lW, lB, lN, lC, shape, drv, drvG, crushL;
 	int nmode; float nf, nq, nlo, nbd;
+	u32 lfsr; float lph, linc; int stepEnv;   // chip noise (Game Boy style register) and the 4-bit stepped volume
 	float filt, ff, flo, fbd;
 	float gl, gr, send, fade, fadeC;
 	float incB, incW, fpos;
@@ -279,8 +280,10 @@ static void voiceStart(int t, float vel, const Step* st) {
 	v->lW = P[P_WAVE] * P[P_WAVE]; v->lB = P[P_BODY] * P[P_BODY]; v->lN = P[P_NOISE] * P[P_NOISE]; v->lC = P[P_CLICK] * 0.8f;
 	v->shape = P[P_SHAPE];
 	v->drv = P[P_DRIVE]; v->drvG = 1.f + v->drv * v->drv * 14.f;
-	v->crushL = P[P_CRUSH] > 0.01f ? mm_exp2(11.f - P[P_CRUSH] * 10.f) : 0;
-	v->nmode = pstep(P[P_NMODE], 3);
+	v->crushL = P[P_CRUSH] >= 0.1f ? mm_exp2(11.f - P[P_CRUSH] * 10.f) : 0;
+	v->nmode = pstep(P[P_NMODE], 5);
+	v->lfsr = 0x7FFF; v->lph = 0; v->linc = colorHz(P[P_COLOR]) * 2.f / SR;   // GB noise: COLOR is the register's clock (120 Hz .. 30 kHz)
+	v->stepEnv = P[P_CRUSH] > 0.01f && P[P_CRUSH] < 0.1f;   // CHIP
 	{ float fc = colorHz(P[P_COLOR]); if (fc > SR * 0.3f) fc = SR * 0.3f; v->nf = 2.f * mm_sin(PI * fc / (2.f * SR)); v->nq = 1.9f - P[P_RES] * 1.82f; if (v->nq > 1.95f - v->nf) v->nq = 1.95f - v->nf; }
 	v->filt = P[P_FILTER] < 0.985f;
 	{ float fc = colorHz(P[P_FILTER]); if (fc > SR * 0.22f) fc = SR * 0.22f; v->ff = 2.f * mm_sin(PI * fc / (2.f * SR)); }
@@ -303,7 +306,7 @@ static void voiceRun(Voice* v, int off, int n) {
 		// synth body: sine > triangle > square
 		float pb = v->phB, s = sinT(pb), b;
 		if (v->shape < 0.5f) { float tri = pb < 0.25f ? 4.f * pb : pb < 0.75f ? 2.f - 4.f * pb : 4.f * pb - 4.f; b = s + (tri - s) * v->shape * 2.f; }
-		else { float tri = pb < 0.25f ? 4.f * pb : pb < 0.75f ? 2.f - 4.f * pb : 4.f * pb - 4.f; float q = mtanh(s * 8.f); b = tri + (q - tri) * (v->shape - 0.5f) * 2.f; }
+		else { float tri = pb < 0.25f ? 4.f * pb : pb < 0.75f ? 2.f - 4.f * pb : 4.f * pb - 4.f; float q = pb < 0.5f ? 1.f : -1.f; b = tri + (q - tri) * (v->shape - 0.5f) * 2.f; }
 		v->phB += v->incB; if (v->phB >= 1.f) v->phB -= 1.f;
 		// wavetable, phase bent by the body (FM)
 		float pw = v->phW + b * v->fm; pw -= (float)mfloor(pw);
@@ -313,10 +316,17 @@ static void voiceRun(Voice* v, int off, int n) {
 		float wa = A[ix] + (A[ix1] - A[ix]) * fx, wb = B[ix] + (B[ix1] - B[ix]) * fx, w = wa + (wb - wa) * ff;
 		v->phW += v->incW; if (v->phW >= 1.f) v->phW -= 1.f;
 		// noise through its filter
-		float hi = 0;
-		for (int o = 0; o < 2; o++) { hi = nz - v->nlo - v->nq * v->nbd; v->nbd += v->nf * hi; v->nlo += v->nf * v->nbd; }   // 2x oversampled: stays stable up top
-		if (v->nbd > 8.f) v->nbd = 8.f; else if (v->nbd < -8.f) v->nbd = -8.f;
-		float nOut = v->nmode == 0 ? v->nlo : v->nmode == 1 ? v->nbd * 0.8f : hi;
+		float nOut;
+		if (v->nmode >= 3) {   // chip noise: a 15-bit LFSR (GB7: the short 7-bit loop, metallic), clocked by COLOR
+			v->lph += v->linc;
+			while (v->lph >= 1.f) { v->lph -= 1.f; u32 bt = (v->lfsr ^ (v->lfsr >> 1)) & 1; v->lfsr = (v->lfsr >> 1) | (bt << 14); if (v->nmode == 4) v->lfsr = (v->lfsr & ~0x40u) | (bt << 6); }
+			nOut = (v->lfsr & 1) ? 0.6f : -0.6f;
+		} else {
+			float hi = 0;
+			for (int o = 0; o < 2; o++) { hi = nz - v->nlo - v->nq * v->nbd; v->nbd += v->nf * hi; v->nlo += v->nf * v->nbd; }   // 2x oversampled: stays stable up top
+			if (v->nbd > 8.f) v->nbd = 8.f; else if (v->nbd < -8.f) v->nbd = -8.f;
+			nOut = v->nmode == 0 ? v->nlo : v->nmode == 1 ? v->nbd * 0.8f : hi;
+		}
 		// clap bursts: the noise re-hits a few times before its real decay
 		if (v->burstLeft) {
 			v->aN *= v->cNb;
@@ -324,7 +334,9 @@ static void voiceRun(Voice* v, int off, int n) {
 		} else v->aN *= v->cN;
 		v->aW *= v->cW; v->aB *= v->cB; v->aC *= v->cC;
 		float att = v->t < 24 ? (float)(v->t + 1) * (1.f / 24.f) : 1.f;
-		float y = (w * v->lW * v->aW + b * v->lB * v->aB) * att + nOut * v->lN * v->aN + nz * v->lC * v->aC;
+		float aW = v->aW, aB = v->aB, aN = v->aN;
+		if (v->stepEnv) { aW = (float)(int)(aW * 15.f) * (1.f / 15.f); aB = (float)(int)(aB * 15.f) * (1.f / 15.f); aN = (float)(int)(aN * 15.f) * (1.f / 15.f); }   // 4-bit volume, like the old chips
+		float y = (w * v->lW * aW + b * v->lB * aB) * att + nOut * v->lN * aN + nz * v->lC * v->aC;
 		if (v->filt) for (int o = 0; o < 2; o++) { float h2 = y - v->flo - 1.1f * v->fbd; v->fbd += v->ff * h2; v->flo += v->ff * v->fbd; }
 		if (v->filt) y = v->flo;
 		y = mtanh(y * v->drvG) * (1.f / (1.f + v->drv * 0.6f));
@@ -504,10 +516,10 @@ void engPatternQueue(int p) { if (p < 0 || p >= NPAT) return; if (gPlaying) gQue
 //          NOISE N.DEC COLOR RES N.MODE BURST FILTER CRUSH | LEVEL PAN SEND CHOKE VEL LEN RATE XY
 static const float KIT[8][NP] = {
 	/* KICK  */ {0.00f, 0.05f, 0.80f, 0.30f, 0.10f, 0.45f, 0.50f, 0.35f,  0.10f, 0.62f, 0.42f, 0.00f, 0.95f, 0.66f, 0.55f, 0.30f,  0.00f, 0.20f, 0.50f, 0.00f, 0.00f, 0.00f, 1.00f, 0.00f,  0.86f, 0.50f, 0.04f, 0.00f, 0.50f, 15.f / 31, 0.50f, 0.25f},
-	/* SNARE */ {0.43f, 0.20f, 0.70f, 0.20f, 0.25f, 0.45f, 0.50f, 0.30f,  0.40f, 0.30f, 0.25f, 0.20f, 0.55f, 0.38f, 0.25f, 0.25f,  0.85f, 0.58f, 0.68f, 0.30f, 0.50f, 0.00f, 1.00f, 0.00f,  0.74f, 0.48f, 0.40f, 0.00f, 0.60f, 15.f / 31, 0.50f, 0.40f},
-	/* CLAP  */ {0.00f, 0.00f, 0.50f, 0.20f, 0.00f, 0.00f, 0.50f, 0.30f,  0.50f, 0.00f, 0.20f, 0.00f, 0.00f, 0.20f, 0.10f, 0.20f,  1.00f, 0.45f, 0.66f, 0.45f, 0.50f, 0.75f, 1.00f, 0.00f,  0.80f, 0.55f, 0.50f, 0.00f, 0.60f, 15.f / 31, 0.50f, 0.30f},
-	/* CL HAT*/ {0.14f, 0.40f, 0.85f, 0.15f, 0.30f, 0.55f, 0.75f, 0.70f,  0.62f, 0.05f, 0.10f, 0.80f, 0.00f, 0.30f, 0.10f, 0.10f,  0.80f, 0.33f, 0.88f, 0.20f, 1.00f, 0.00f, 1.00f, 0.00f,  0.70f, 0.58f, 0.25f, 1.f / 3, 0.70f, 15.f / 31, 0.50f, 0.50f},
-	/* OP HAT*/ {0.14f, 0.55f, 0.80f, 0.40f, 0.30f, 0.55f, 0.75f, 0.80f,  0.62f, 0.05f, 0.10f, 0.80f, 0.00f, 0.58f, 0.10f, 0.10f,  0.75f, 0.62f, 0.90f, 0.20f, 1.00f, 0.00f, 1.00f, 0.00f,  0.65f, 0.42f, 0.38f, 1.f / 3, 0.60f, 15.f / 31, 0.50f, 0.50f},
+	/* SNARE */ {0.43f, 0.20f, 0.70f, 0.20f, 0.25f, 0.45f, 0.50f, 0.30f,  0.40f, 0.30f, 0.25f, 0.20f, 0.55f, 0.38f, 0.25f, 0.25f,  0.85f, 0.58f, 0.68f, 0.30f, 0.25f, 0.00f, 1.00f, 0.00f,  0.74f, 0.48f, 0.40f, 0.00f, 0.60f, 15.f / 31, 0.50f, 0.40f},
+	/* CLAP  */ {0.00f, 0.00f, 0.50f, 0.20f, 0.00f, 0.00f, 0.50f, 0.30f,  0.50f, 0.00f, 0.20f, 0.00f, 0.00f, 0.20f, 0.10f, 0.20f,  1.00f, 0.45f, 0.66f, 0.45f, 0.25f, 0.75f, 1.00f, 0.00f,  0.80f, 0.55f, 0.50f, 0.00f, 0.60f, 15.f / 31, 0.50f, 0.30f},
+	/* CL HAT*/ {0.14f, 0.40f, 0.85f, 0.15f, 0.30f, 0.55f, 0.75f, 0.70f,  0.62f, 0.05f, 0.10f, 0.80f, 0.00f, 0.30f, 0.10f, 0.10f,  0.80f, 0.33f, 0.88f, 0.20f, 0.50f, 0.00f, 1.00f, 0.00f,  0.70f, 0.58f, 0.25f, 1.f / 3, 0.70f, 15.f / 31, 0.50f, 0.50f},
+	/* OP HAT*/ {0.14f, 0.55f, 0.80f, 0.40f, 0.30f, 0.55f, 0.75f, 0.80f,  0.62f, 0.05f, 0.10f, 0.80f, 0.00f, 0.58f, 0.10f, 0.10f,  0.75f, 0.62f, 0.90f, 0.20f, 0.50f, 0.00f, 1.00f, 0.00f,  0.65f, 0.42f, 0.38f, 1.f / 3, 0.60f, 15.f / 31, 0.50f, 0.50f},
 	/* TOM   */ {0.57f, 0.30f, 0.75f, 0.30f, 0.15f, 0.40f, 0.50f, 0.50f,  0.33f, 0.30f, 0.45f, 0.10f, 0.85f, 0.55f, 0.25f, 0.30f,  0.10f, 0.10f, 0.40f, 0.00f, 0.00f, 0.00f, 1.00f, 0.00f,  0.70f, 0.35f, 0.38f, 0.00f, 0.60f, 15.f / 31, 0.50f, 0.40f},
 	/* PERC  */ {0.28f, 0.50f, 0.80f, 0.25f, 0.45f, 0.75f, 0.75f, 0.55f,  0.55f, 0.15f, 0.15f, 0.50f, 0.30f, 0.30f, 0.30f, 0.20f,  0.00f, 0.10f, 0.50f, 0.00f, 0.00f, 0.00f, 1.00f, 0.00f,  0.70f, 0.68f, 0.45f, 0.00f, 0.60f, 15.f / 31, 0.50f, 0.60f},
 	/* ZAP   */ {0.71f, 0.60f, 0.90f, 0.55f, 0.50f, 0.80f, 0.50f, 0.80f,  0.45f, 0.85f, 0.55f, 0.70f, 0.50f, 0.50f, 0.00f, 0.40f,  0.00f, 0.10f, 0.50f, 0.00f, 0.00f, 0.00f, 0.75f, 0.30f,  0.75f, 0.50f, 0.50f, 0.00f, 0.60f, 15.f / 31, 0.50f, 0.70f},

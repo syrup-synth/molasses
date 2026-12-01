@@ -21,7 +21,11 @@ Install: scan the QR code with FBI (Remote Install → Scan QR Code). Sound need
 - **Top**: the whole sequencer, always big. Every track shows its own length and playhead (polymeters).
 - **Bottom**: the track strip, the selected track's steps (tap = on / off, hold = step edit) and two rows of thick vertical sliders.
 
-Pages (L / R): **TONE** (wave + body), **SHAPE** (noise + out), **MIX** (levels, tempo, swing, delay, reverb), **LINK**.
+Pages (L / R): **TONE** (wave + body), **SHAPE** (noise + out), **MIX** (levels, tempo, swing, delay, reverb), **KITS**, **LINK**.
+
+**KITS** page: tap a kit to load its 8 sounds (808, 909, CHIP, DUST, TRAP, WAVES, LATIN, ELECTRO, METAL, plus the starting kit), or a beat to load it into the pattern you're on with its tempo and swing (HOUSE, BOOM BAP, TRAP, ELECTRO, FUNK, BREAK, DNB, JUNGLE, DEMBOW, HALF TIME, TECHNO, LOFI, 2-STEP, MOTORIK, BOSSA, POLY). Every kit keeps the same track roles (kick, snare, clap, closed hat, open hat, tom, perc, FX), so any beat plays on any kit. UNDO takes back the last load. Kits and beats live in `tools/gen_presets.py`.
+
+The CHIP kit is Syrup's chip drums: Game Boy-style noise (MODE = GB / GB7), hard square bodies, and CRUSH's bottom notch (CHIP) for the 4-bit stepped volume.
 **Step edit** (hold a step): velocity, nudge, ratchet, chance, and locks for WT POS / TUNE / DECAY / FM.
 
 | Control | Does |

@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+# Writes src/presets.h: the kits (8 sounds each, in human units here) and the preset beats.
+# Every kit keeps the same track roles so every beat plays on every kit:
+#   1 KICK  2 SNARE  3 CLAP  4 CLOSED HAT  5 OPEN HAT  6 TOM / LOW  7 PERC  8 FX
+import math, os
+
+NP = 32
+P = dict(TABLE=0, POS=1, SCAN=2, STIME=3, FM=4, WAVE=5, WOCT=6, WDEC=7, TUNE=8, DROP=9, PTIME=10, SHAPE=11, BODY=12,
+         DECAY=13, CLICK=14, DRIVE=15, NOISE=16, NDEC=17, COLOR=18, RES=19, NMODE=20, BURST=21, FILTER=22, CRUSH=23,
+         LEVEL=24, PAN=25, SEND=26, CHOKE=27, VEL=28, LEN=29, RATE=30, XY=31)
+TABLES = ["BASIC", "METAL", "FORMANT", "HARMONIC", "FOLD", "PULSE", "BITS", "GRIT"]
+lg = math.log2
+cl = lambda v: max(0.0, min(1.0, v))
+
+def voice(name, table="BASIC", pos=0.0, scan=0.0, sweep=0.03, fm=0.0, wave=0.0, oct=0, wdec=1.0,
+          note=40, drop=0, fall=0.03, shape=0.0, body=0.0, decay=0.2, click=0.0, drive=0.0,
+          noise=0.0, ndec=0.1, color=4000, res=0.2, mode="HP", burst=0, filt=None, crush=0.0,
+          level=0.75, pan=0.0, send=0.3, choke=0, vel=0.6, xy=0.4):
+    p = [0.0] * NP
+    p[P["TABLE"]] = TABLES.index(table) / 7
+    p[P["POS"]] = pos; p[P["SCAN"]] = cl(0.5 + scan / 2); p[P["STIME"]] = cl(lg(sweep / 0.004) / 8)
+    p[P["FM"]] = fm; p[P["WAVE"]] = wave; p[P["WOCT"]] = (oct + 2) / 4; p[P["WDEC"]] = cl(lg(wdec / 0.05) / 5.32)
+    p[P["TUNE"]] = cl((note - 24) / 72); p[P["DROP"]] = cl(drop / 48); p[P["PTIME"]] = cl(lg(fall / 0.004) / 6.6)
+    p[P["SHAPE"]] = shape; p[P["BODY"]] = body; p[P["DECAY"]] = cl(lg(decay / 0.015) / 7.4)
+    p[P["CLICK"]] = click; p[P["DRIVE"]] = drive
+    p[P["NOISE"]] = noise; p[P["NDEC"]] = cl(lg(ndec / 0.008) / 7.5); p[P["COLOR"]] = cl(lg(color / 60) / 8)
+    p[P["RES"]] = res; p[P["NMODE"]] = {"LP": 0, "BP": 0.25, "HP": 0.5, "GB": 0.75, "GB7": 1.0}[mode]; p[P["BURST"]] = burst / 4
+    p[P["FILTER"]] = 1.0 if filt is None else cl(lg(filt / 60) / 8); p[P["CRUSH"]] = crush
+    if mode.startswith("GB"): p[P["COLOR"]] = cl(lg(color / 2 / 60) / 8)   # GB: color = the register clock
+    p[P["LEVEL"]] = level; p[P["PAN"]] = cl(0.5 + pan / 2); p[P["SEND"]] = send; p[P["CHOKE"]] = choke / 3
+    p[P["VEL"]] = vel; p[P["LEN"]] = 15 / 31; p[P["RATE"]] = 0.5; p[P["XY"]] = xy
+    return (name[:5], p)
+
+V = voice
+KITS = [
+ ("808", [
+   V("KICK", note=29, drop=26, fall=0.05, body=0.95, decay=1.1, click=0.25, drive=0.2, wave=0.3, scan=0.5, sweep=0.02, send=0.05, level=0.88),
+   V("SNARE", table="BASIC", pos=0.3, wave=0.35, note=50, drop=5, fall=0.02, shape=0.25, body=0.6, decay=0.16, noise=0.85, ndec=0.2, color=5500, mode="HP", send=0.35),
+   V("CLAP", noise=1.0, ndec=0.22, color=1200, res=0.45, mode="BP", burst=3, send=0.45, level=0.8),
+   V("CHAT", table="METAL", pos=0.3, scan=0.4, wave=0.6, oct=1, wdec=0.6, note=67, shape=0.8, decay=0.05, noise=0.6, ndec=0.04, color=7500, mode="HP", choke=1, pan=0.15, send=0.2, level=0.68),
+   V("OHAT", table="METAL", pos=0.4, scan=0.3, sweep=0.1, wave=0.6, oct=1, wdec=0.8, note=67, decay=0.45, noise=0.55, ndec=0.4, color=7800, mode="HP", choke=1, pan=-0.15, send=0.35, level=0.6),
+   V("TOM", note=43, drop=9, fall=0.08, body=0.9, decay=0.45, click=0.1, wave=0.2, pan=-0.3, send=0.35),
+   V("COWBL", table="PULSE", pos=0.0, wave=0.7, oct=0, wdec=1, note=76, body=0.5, shape=1.0, decay=0.22, filt=3500, pan=0.25, send=0.35, level=0.55),
+   V("CONGA", note=60, drop=4, fall=0.02, body=0.85, decay=0.25, click=0.15, pan=0.35, send=0.3, level=0.65)]),
+ ("909", [
+   V("KICK", note=33, drop=30, fall=0.03, body=0.95, decay=0.45, click=0.6, drive=0.45, wave=0.4, table="BASIC", pos=0.1, scan=0.8, sweep=0.01, send=0.05, level=0.88),
+   V("SNARE", table="FOLD", pos=0.2, wave=0.4, note=52, drop=7, fall=0.02, shape=0.4, body=0.5, decay=0.14, noise=0.95, ndec=0.24, color=3500, mode="HP", res=0.1, drive=0.2, send=0.35),
+   V("CLAP", noise=1.0, ndec=0.3, color=1500, res=0.5, mode="BP", burst=3, send=0.5, level=0.8),
+   V("CHAT", table="METAL", pos=0.7, wave=0.4, oct=2, wdec=0.5, note=60, decay=0.06, noise=0.8, ndec=0.05, color=9500, mode="HP", choke=1, pan=0.15, send=0.15, level=0.65),
+   V("OHAT", table="METAL", pos=0.75, wave=0.4, oct=2, wdec=0.8, note=60, decay=0.5, noise=0.75, ndec=0.45, color=9000, mode="HP", choke=1, pan=-0.15, send=0.3, level=0.58),
+   V("TOM", note=45, drop=12, fall=0.06, body=0.9, decay=0.38, click=0.3, noise=0.15, ndec=0.05, color=1500, mode="BP", pan=-0.3, send=0.35),
+   V("RIM", note=72, drop=3, fall=0.005, shape=0.6, body=0.8, decay=0.04, click=0.5, noise=0.3, ndec=0.015, color=3000, mode="BP", pan=0.3, send=0.4, level=0.6),
+   V("RIDE", table="METAL", pos=0.55, scan=0.2, sweep=0.3, wave=0.7, oct=1, wdec=1, note=64, decay=1.2, noise=0.3, ndec=0.6, color=6000, mode="HP", pan=0.3, send=0.35, level=0.45)]),
+ ("CHIP", [   # Syrup's chip kit recipe: Game Boy noise register, hard squares, 4-bit stepped volume (CRUSH on)
+   V("KICK", note=29.5, drop=37.8, fall=0.2, shape=1.0, body=0.9, decay=0.9, crush=0.05, send=0.05, level=0.78),
+   V("SNARE", note=57, shape=1.0, body=0.45, decay=0.07, noise=0.95, ndec=0.45, color=9000, mode="GB", crush=0.05, send=0.3, level=0.72),
+   V("CLAP", noise=1.0, ndec=0.25, color=12000, mode="GB", burst=3, crush=0.05, send=0.4, level=0.7),
+   V("CHAT", noise=0.8, ndec=0.06, color=30000, mode="GB7", crush=0.05, choke=1, pan=0.2, send=0.15, level=0.55),
+   V("OHAT", noise=0.75, ndec=0.7, color=30000, mode="GB7", crush=0.05, choke=1, pan=-0.2, send=0.25, level=0.48),
+   V("TOM", note=45, drop=14, fall=0.15, shape=1.0, body=0.85, decay=0.35, crush=0.05, pan=-0.25, send=0.3, level=0.7),
+   V("BLIP", table="PULSE", pos=0.5, wave=0.8, oct=1, note=79, drop=-12, fall=0.02, decay=0.1, crush=0.05, pan=0.3, send=0.45, level=0.5),
+   V("ZAP", table="PULSE", pos=0.0, wave=0.8, note=84, drop=36, fall=0.15, decay=0.3, crush=0.05, send=0.5, level=0.55)]),
+ ("DUST", [
+   V("KICK", note=31, drop=20, fall=0.04, body=0.95, decay=0.38, click=0.3, drive=0.5, filt=1800, crush=0.25, send=0.08, level=0.88),
+   V("SNARE", table="GRIT", pos=0.3, wave=0.3, note=48, drop=6, shape=0.3, body=0.5, decay=0.15, noise=0.9, ndec=0.22, color=2200, res=0.3, mode="BP", filt=6000, crush=0.3, drive=0.3, send=0.4),
+   V("SNAP", noise=1.0, ndec=0.07, color=2600, res=0.5, mode="BP", burst=1, filt=7000, crush=0.25, send=0.45, level=0.7),
+   V("CHAT", noise=0.8, ndec=0.035, color=7000, mode="HP", filt=9000, crush=0.35, choke=1, pan=0.2, send=0.2, level=0.55),
+   V("SHAKR", noise=0.9, ndec=0.09, color=6000, res=0.3, mode="BP", crush=0.3, pan=-0.2, send=0.25, level=0.45),
+   V("TOM", note=41, drop=8, fall=0.06, body=0.9, decay=0.4, filt=2500, crush=0.3, pan=-0.3, send=0.4),
+   V("RIM", note=70, shape=0.7, body=0.7, decay=0.035, click=0.6, noise=0.2, ndec=0.01, color=2500, mode="BP", crush=0.3, pan=0.3, send=0.45, level=0.55),
+   V("VINYL", table="GRIT", pos=1.0, wave=0.45, note=30, decay=1.6, noise=0.85, ndec=1.3, color=900, res=0.6, mode="BP", crush=0.5, filt=4000, send=0.2, level=0.6)]),
+ ("TRAP", [
+   V("808", note=31, drop=14, fall=0.06, body=1.0, decay=2.0, click=0.2, drive=0.55, wave=0.2, send=0.05, level=0.85, xy=0.6),
+   V("SNARE", table="FOLD", pos=0.4, wave=0.3, note=55, drop=8, fall=0.015, shape=0.3, body=0.45, decay=0.12, noise=0.95, ndec=0.18, color=4500, mode="HP", res=0.15, send=0.35),
+   V("CLAP", noise=1.0, ndec=0.35, color=1400, res=0.5, mode="BP", burst=2, drive=0.3, send=0.55, level=0.82),
+   V("CHAT", table="METAL", pos=0.6, wave=0.3, oct=2, wdec=0.4, note=64, decay=0.04, noise=0.9, ndec=0.03, color=10000, mode="HP", choke=1, pan=0.1, send=0.15, level=0.6),
+   V("OHAT", table="METAL", pos=0.6, wave=0.3, oct=2, note=64, decay=0.35, noise=0.85, ndec=0.3, color=9500, mode="HP", choke=1, pan=-0.1, send=0.3, level=0.52),
+   V("KICK2", note=36, drop=24, fall=0.02, body=0.9, decay=0.25, click=0.7, drive=0.5, send=0.05, level=0.8),
+   V("PERC", table="HARMONIC", pos=0.5, wave=0.8, oct=1, note=67, drop=5, fall=0.01, decay=0.1, pan=0.35, send=0.45, level=0.5),
+   V("LASER", table="FORMANT", pos=0.2, scan=0.8, sweep=0.2, wave=0.8, note=88, drop=40, fall=0.25, decay=0.4, fm=0.3, send=0.6, level=0.5)]),
+ ("WAVES", [
+   V("KICK", table="FORMANT", pos=0.0, scan=0.9, sweep=0.04, wave=0.6, fm=0.2, note=30, drop=28, fall=0.04, body=0.8, decay=0.5, click=0.2, drive=0.3, send=0.06, level=0.86, xy=0.5),
+   V("SNARE", table="FOLD", pos=0.5, scan=0.5, sweep=0.06, wave=0.7, fm=0.4, note=53, drop=10, fall=0.02, body=0.3, decay=0.18, noise=0.7, ndec=0.18, color=3800, res=0.3, mode="BP", send=0.4, xy=0.7),
+   V("VOX", table="FORMANT", pos=0.7, scan=-0.6, sweep=0.12, wave=0.9, note=55, drop=3, decay=0.22, noise=0.3, ndec=0.05, color=2000, mode="BP", send=0.5, level=0.6, xy=0.8),
+   V("CHAT", table="METAL", pos=0.9, scan=-0.5, sweep=0.02, wave=0.8, oct=2, wdec=0.6, note=62, decay=0.06, noise=0.45, ndec=0.04, color=8000, mode="HP", choke=1, pan=0.2, send=0.2, level=0.6, xy=0.7),
+   V("OHAT", table="METAL", pos=1.0, scan=-0.8, sweep=0.3, wave=0.8, oct=2, note=62, decay=0.6, noise=0.4, ndec=0.45, color=8000, mode="HP", choke=1, pan=-0.2, send=0.4, level=0.52, xy=0.7),
+   V("BELL", table="HARMONIC", pos=0.6, scan=0.4, sweep=0.2, wave=0.85, fm=0.35, note=67, decay=0.9, oct=0, pan=-0.35, send=0.55, level=0.5, xy=0.8),
+   V("GRIT", table="GRIT", pos=0.5, scan=0.5, sweep=0.05, wave=0.8, fm=0.5, note=58, drop=12, fall=0.03, decay=0.12, crush=0.2, pan=0.35, send=0.4, level=0.55, xy=0.9),
+   V("SWEEP", table="HARMONIC", pos=0.0, scan=1.0, sweep=0.5, wave=0.8, fm=0.25, note=48, drop=-12, fall=0.4, decay=0.7, noise=0.3, ndec=0.6, color=3000, res=0.7, mode="BP", send=0.7, level=0.45, xy=1.0)]),
+ ("LATIN", [
+   V("KICK", note=33, drop=16, fall=0.04, body=0.95, decay=0.35, click=0.2, send=0.08, level=0.82),
+   V("RIM", note=74, shape=0.6, body=0.8, decay=0.04, click=0.5, noise=0.25, ndec=0.012, color=3200, mode="BP", send=0.4, level=0.62),
+   V("CLAP", noise=1.0, ndec=0.2, color=1300, res=0.45, mode="BP", burst=3, send=0.5, level=0.72),
+   V("SHAKR", noise=0.95, ndec=0.07, color=6500, res=0.3, mode="BP", pan=0.25, send=0.25, level=0.5),
+   V("GUIRO", table="GRIT", pos=0.2, wave=0.4, note=70, noise=0.8, ndec=0.18, color=4000, res=0.6, mode="BP", burst=4, decay=0.15, pan=-0.25, send=0.35, level=0.48),
+   V("CONGA", note=55, drop=5, fall=0.015, body=0.9, decay=0.28, click=0.2, wave=0.2, table="FORMANT", pos=0.3, pan=-0.35, send=0.3, level=0.68),
+   V("BONGO", note=66, drop=5, fall=0.01, body=0.9, decay=0.15, click=0.25, pan=0.35, send=0.3, level=0.62),
+   V("CLAVE", note=88, shape=0.2, body=0.9, decay=0.06, click=0.2, pan=0.15, send=0.45, level=0.5)]),
+ ("ELECTRO", [
+   V("KICK", note=28, drop=34, fall=0.07, body=1.0, decay=0.8, click=0.4, drive=0.35, send=0.05, level=0.88),
+   V("SNARE", note=50, drop=10, fall=0.02, shape=0.15, body=0.5, decay=0.12, noise=0.9, ndec=0.16, color=2800, res=0.4, mode="BP", send=0.45),
+   V("CLAP", noise=1.0, ndec=0.25, color=1100, res=0.55, mode="BP", burst=3, send=0.55, level=0.78),
+   V("CHAT", table="METAL", pos=0.4, wave=0.5, oct=1, wdec=0.5, note=66, decay=0.05, noise=0.6, ndec=0.035, color=8500, mode="HP", choke=1, pan=0.2, send=0.2, level=0.62),
+   V("OHAT", table="METAL", pos=0.4, wave=0.5, oct=1, note=66, decay=0.4, noise=0.55, ndec=0.35, color=8500, mode="HP", choke=1, pan=-0.2, send=0.35, level=0.55),
+   V("TOM", note=40, drop=24, fall=0.12, body=0.95, decay=0.5, click=0.2, drive=0.2, pan=-0.3, send=0.4),
+   V("COWBL", table="PULSE", pos=0.1, wave=0.7, note=77, body=0.5, shape=1.0, decay=0.18, filt=4000, pan=0.3, send=0.4, level=0.5),
+   V("ZAP", table="BASIC", pos=0.9, scan=-0.9, sweep=0.06, wave=0.7, fm=0.6, note=84, drop=44, fall=0.08, body=0.3, decay=0.2, send=0.55, level=0.55)]),
+ ("METAL", [
+   V("KICK", table="FOLD", pos=0.2, scan=0.8, sweep=0.02, wave=0.5, fm=0.3, note=31, drop=30, fall=0.035, body=0.8, decay=0.45, click=0.5, drive=0.8, crush=0.15, send=0.08, level=0.82),
+   V("SNARE", table="METAL", pos=0.3, scan=0.7, sweep=0.03, wave=0.6, fm=0.5, note=50, drop=12, fall=0.02, body=0.3, decay=0.2, noise=0.85, ndec=0.25, color=2500, res=0.5, mode="BP", drive=0.6, send=0.45),
+   V("CLANG", table="METAL", pos=0.8, scan=-0.4, sweep=0.1, wave=0.9, fm=0.6, oct=0, note=58, decay=0.6, noise=0.3, ndec=0.1, color=4000, mode="HP", drive=0.4, pan=0.3, send=0.6, level=0.5),
+   V("CHAT", table="GRIT", pos=0.9, wave=0.5, oct=2, note=60, decay=0.04, noise=0.8, ndec=0.03, color=7000, mode="HP", crush=0.4, choke=1, pan=0.2, send=0.2, level=0.58),
+   V("OHAT", table="GRIT", pos=0.9, wave=0.5, oct=2, note=60, decay=0.4, noise=0.75, ndec=0.35, color=6500, mode="HP", crush=0.4, choke=1, pan=-0.2, send=0.35, level=0.5),
+   V("TOM", table="FOLD", pos=0.5, wave=0.5, fm=0.4, note=42, drop=14, fall=0.05, body=0.8, decay=0.4, drive=0.5, pan=-0.3, send=0.4),
+   V("ANVIL", table="HARMONIC", pos=0.9, wave=0.8, fm=0.7, note=72, drop=2, decay=0.5, drive=0.3, pan=-0.35, send=0.5, level=0.5),
+   V("NOISE", table="GRIT", pos=1.0, scan=-1.0, sweep=0.2, wave=0.6, note=40, drop=-24, fall=0.3, decay=0.6, noise=0.8, ndec=0.5, color=1500, res=0.8, mode="BP", crush=0.5, drive=0.6, send=0.5, level=0.5)]),
+]
+
+def beat(name, bpm, swing, rows, lens=None, rates=None):
+    return (name, bpm, swing, rows, lens or [16] * 8, rates or [1.0] * 8)
+
+# x hit  X accent  o soft  g ghost  2 3 4 ratchets  ? half the time  . rest
+BEATS = [
+ beat("HOUSE", 124, 0.10, ["x...x...x...x...", "................", "....x.......x...", "o.oo.oo.o.oo.oo.", "..x...x...x...x.", "................", "......o.......o.", "..............x."]),
+ beat("BOOM BAP", 90, 0.40, ["x......xx.....x.", "....X.......X...", "................", "x.o.x.o.x.oxx.o.", "..............x.", "................", "...g......g.....", "x..............."]),
+ beat("TRAP", 140, 0.0, ["x......x..x.....", "........X.......", "........x.......", "x.x.x.x.2.x.x3x.", "..............o.", "...........x..x.", "......o.........", "............x..."]),
+ beat("ELECTRO", 118, 0.05, ["x......x..x.....", "....X.......X...", "....x.......x...", "x.xxx.xxx.xxx.xx", "................", "......x....x....", "..x.....x.x.....", ".......x........"]),
+ beat("FUNK", 100, 0.18, ["x.x...x...x..x..", "....X..g.g..X..g", "................", "x.x.x.x.x.x.x.x.", "......x.........", "................", ".o.....o.....o..", "................"]),
+ beat("BREAK", 96, 0.12, ["x.x.......xx....", "....X..g.g..X..g", "................", "x.x.x.x.x.x.x.x.", ".............x..", "................", "..g.......g.....", "................"]),
+ beat("DNB", 174, 0.0, ["x.........x.....", "....X.......X...", "................", "x.x.x.x.x.x.x.x.", "......o.........", "................", "g...g.g.g...g.g.", "................"]),
+ beat("JUNGLE", 165, 0.05, ["x.x.......x..x..", "....X..g.gx.X..g", "................", "x.xox.xox.xox.xo", "..............o.", "...........o....", "................", "x..............."]),
+ beat("DEMBOW", 96, 0.0, ["x...x...x...x...", "...x..x....x..x.", "................", "x.x.x.x.x.x.x.x.", "................", "......o.......o.", "..o...o...o...o.", "................"]),
+ beat("HALF TIME", 140, 0.0, ["x.........x.....", "........X.......", "........x.......", "x...x...x...x...", "..x.......x.....", ".............x.x", "......?.........", ".......x........"]),
+ beat("TECHNO", 130, 0.0, ["x...x...x...x...", "................", "....x.......x...", "..x...x...x...x.", "................", "x....x....", "x..x.x..x.x.", "..............o."], lens=[16, 16, 16, 16, 16, 10, 12, 16]),
+ beat("LOFI", 82, 0.50, ["x.......x.x.....", "....X.......X...", "................", "x.xox.xox.xox.xo", "................", "................", "......g.....g...", "x..............."]),
+ beat("2-STEP", 132, 0.25, ["x......x..x.....", "....X.......X...", "....o.......o...", "..x...x...x...x.", "................", "................", ".o....o..o......", "................"]),
+ beat("MOTORIK", 120, 0.0, ["x.x...x.x.x...x.", "....X.......X...", "................", "x.x.x.x.x.x.x.x.", "................", "................", "....o.......o...", "................"]),
+ beat("BOSSA", 118, 0.08, ["x..xx..xx..xx..x", "................", "................", "x.x.x.x.x.x.x.x.", "................", "................", "x..x..x...x..x..", "................"]),
+ beat("POLY", 110, 0.0, ["x...x...x...x...", "....x.......x...", "................", "x..x..x...x..x..", "................", "x..x..x..x..", "x.x.x..", "x...."], lens=[16, 16, 16, 16, 16, 12, 7, 5]),
+]
+STEPCODE = {".": (0, 0, 1, 100), "x": (1, 108, 1, 100), "X": (1, 127, 1, 100), "o": (1, 78, 1, 100), "g": (1, 46, 1, 100),
+            "2": (1, 100, 2, 100), "3": (1, 96, 3, 100), "4": (1, 92, 4, 100), "?": (1, 96, 1, 50)}
+
+out = ["// generated by tools/gen_presets.py: edit there", "#define NKIT %d" % len(KITS), "#define NBEAT %d" % len(BEATS),
+       "static const char* KIT_NAMES[NKIT] = {%s};" % ", ".join('"%s"' % k[0] for k in KITS),
+       "static const char* KIT_TRACK[NKIT][8] = {%s};" % ", ".join("{" + ", ".join('"%s"' % v[0] for v in k[1]) + "}" for k in KITS),
+       "static const float KIT_P[NKIT][8][%d] = {" % NP]
+for _, vs in KITS:
+    assert len(vs) == 8
+    out.append("\t{" + ", ".join("{" + ", ".join("%.4ff" % x for x in v[1]) + "}" for v in vs) + "},")
+out.append("};")
+out.append("typedef struct { const char* name; int bpm; float swing; u8 len[8]; float rate[8]; const char* row[8]; } BeatDef;")
+out.append("static const BeatDef BEATS[NBEAT] = {")
+for name, bpm, sw, rows, lens, rates in BEATS:
+    assert len(rows) == 8, name
+    for r, l in zip(rows, lens): assert len(r) == l and all(c in STEPCODE for c in r), (name, r)
+    out.append('\t{"%s", %d, %.2ff, {%s}, {%s}, {%s}},' % (name, bpm, sw, ", ".join(map(str, lens)), ", ".join("%.2ff" % x for x in rates), ", ".join('"%s"' % r for r in rows)))
+out.append("};")
+open(os.path.join(os.path.dirname(__file__), "..", "src", "presets.h"), "w").write("\n".join(out) + "\n")
+print("kits", len(KITS), "beats", len(BEATS))
