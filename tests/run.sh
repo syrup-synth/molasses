@@ -14,6 +14,7 @@ for t in range(8):
     print(f"voice {t}: peak {pk:.2f} {'ok' if ok else 'FAIL'}"); bad += not ok
 sys.exit(bad)
 PY
+cc -O2 -DMOL_TEST -o "$out/link" tests/link.c src/engine.c -lm && "$out/link"
 cc -O2 -o "$out/render" tests/render.c src/engine.c -lm && "$out/render" "$out/groove.wav"
 cc -O2 -o "$out/shots" tests/shots.c src/ui.c src/engine.c -lm
 for s in tone shape master step; do "$out/shots" "$out/$s.ppm" $s; python3 -c "from PIL import Image; Image.open('$out/$s.ppm').save('$out/$s.png')"; done

@@ -17,9 +17,12 @@ float gTables[NTAB][TFR][TLEN];
 
 static float SR = 32728.f;
 static double gPos16;                 // transport position in 16ths
+static double gDoneTo;                // events before here have played (a LINK nudge back can't fire them twice, a nudge forward can't skip them)
 static unsigned long long gClock;     // samples since start
 static u32 gSeed = 0x1234567, gRunSeed = 1;
-static volatile float gAud[NTRK];     // audition requests (velocity, 0 = none)
+static volatile float gAud[NTRK];
+static volatile int gLkCmd;            // LINK: 1 = start at gLkPos, 2 = stop, 3 = move by gLkPos
+static volatile double gLkPos;     // audition requests (velocity, 0 = none)
 #define SINN 4096
 static float gSin[SINN + 1];
 
@@ -38,6 +41,7 @@ void mm_str(char* o, int n, const char* a, const char* b, const char* c) {
 	for (int i = 0; i < 3; i++) if (s[i]) for (const char* p = s[i]; *p && k < n - 1; p++) o[k++] = *p;
 	o[k] = 0;
 }
+static inline double floorx(double x) { long i = (long)x; return (double)i > x ? (double)(i - 1) : (double)i; }
 static inline int mfloor(float x) { int i = (int)x; return (float)i > x ? i - 1 : i; }
 float mm_sin(float x) {   // parabolic approximation, error < 0.001
 	x *= 1.f / (2 * PI); x -= (float)mfloor(x + 0.5f);   // -0.5..0.5 turns
@@ -102,7 +106,7 @@ const ParamInfo PINFO[NP] = {
 	{"XY", "XY: how much the circle pad moves this track (X = POS, Y = TUNE)", 0},
 };
 const ParamInfo MINFO[NM] = {
-	{"BPM", "TEMPO", 141},
+	{"BPM", "TEMPO", 201},
 	{"SWING", "SWING: delays every second step", 0},
 	{"DELAY", "DELAY: return level", 0},
 	{"TIME", "DELAY TIME, in steps", 6},
@@ -169,13 +173,14 @@ void engFmtParam(int idx, float v, char* o, int n) {
 }
 void engFmtMaster(int idx, float v, char* o, int n) {
 	switch (idx) {
-	case M_BPM: mm_itoa(60 + pstep(v, 141), o); return;
+	case M_BPM: mm_itoa(40 + pstep(v, 201), o); return;
 	case M_SWING: { int k = mm_itoa(50 + (int)(v * 25.f + 0.5f), o); o[k++] = '%'; o[k] = 0; return; }
 	case M_DTIME: { int s = DTIME_S[pstep(v, 6)]; int k = mm_itoa(s, o); o[k++] = '/'; o[k++] = '1'; o[k++] = '6'; o[k] = 0; return; }
 	default: fmtPct(v, o); (void)n; return;
 	}
 }
-float engBpm(void) { return (float)(60 + pstep(gSong.m[M_BPM], 141)); }
+float engBpm(void) { return (float)(40 + pstep(gSong.m[M_BPM], 201)); }
+void engSetBpm(int bpm) { if (bpm >= 40 && bpm <= 240) gSong.m[M_BPM] = (float)(bpm - 40) / 200.f; }
 int engTrackLen(int t) { return pstep(gSong.p[t][P_LEN], NSTEP) + 1; }
 unsigned long long engSampleClock(void) { return gClock; }
 
@@ -381,17 +386,17 @@ static void fxRun(float* l, float* r, int n, float sps) {
 }
 
 // ---------------------------------------------------------------- clock and sequencer
-typedef struct { int off, t; float vel; const Step* st; } Ev;
+typedef struct { int off, t; float vel; const Step* st; double at; } Ev;
 
 static float stepsPerSample(void) { return engBpm() * 4.f / 60.f / SR; }
 
-static int gatherEvents(double p0, double p1, float sps16, Ev* ev, int maxEv) {
+static int gatherEvents2(double from, double p0, double p1, float sps16, Ev* ev, int maxEv) {
 	int ne = 0;
 	if (!gPlaying) return 0;
 	float swing = gSong.m[M_SWING] * 0.5f;
 	for (int t = 0; t < NTRK; t++) {
 		float rm = RATE_M[pstep(gSong.p[t][P_RATE], 5)]; int len = engTrackLen(t);
-		long j0 = (long)(p0 / rm) - 2, j1 = (long)(p1 / rm) + 2; if (j0 < 0) j0 = 0;
+		long j0 = (long)(from / rm) - 2, j1 = (long)(p1 / rm) + 2; if (j0 < 0) j0 = 0;
 		for (long j = j0; j <= j1; j++) {
 			// the pattern playing at this step's bar
 			const Pattern* pat = &gSong.pat[gSong.curPat];
@@ -401,10 +406,10 @@ static int gatherEvents(double p0, double p1, float sps16, Ev* ev, int maxEv) {
 			int R = st->ratchet < 1 ? 1 : st->ratchet > 4 ? 4 : st->ratchet;
 			for (int r = 0; r < R; r++) {
 				double e = tm + (double)r * rm / R;
-				if (e < p0 || e >= p1) continue;
+				if (e < from || e >= p1) continue;
 				if (st->chance < 100 && (int)(hash2((u32)j, (u32)t * 131u + gRunSeed) % 100u) >= st->chance) break;
 				if ((gSong.mute >> t) & 1) continue;
-				if (ne < maxEv) { ev[ne].off = (int)((e - p0) / sps16 + 0.5); ev[ne].t = t; ev[ne].vel = (float)st->vel / 127.f * (r ? 0.85f : 1.f); ev[ne].st = st; ne++; }
+				if (ne < maxEv) { ev[ne].off = (int)floorx((e - p0) / sps16 + 0.5); ev[ne].t = t; ev[ne].vel = (float)st->vel / 127.f * (r ? 0.85f : 1.f); ev[ne].st = st; ev[ne].at = e; ne++; }
 			}
 		}
 	}
@@ -416,10 +421,23 @@ static int gatherEvents(double p0, double p1, float sps16, Ev* ev, int maxEv) {
 static void renderChunk(float* l, float* r, int n) {
 	mm_set(gBusL, 0, sizeof(float) * n); mm_set(gBusR, 0, sizeof(float) * n); mm_set(gSend, 0, sizeof(float) * n);
 	for (int t = 0; t < NTRK; t++) if (gAud[t] > 0) { voiceStart(t, gAud[t], 0); gAud[t] = 0; }
+	if (gLkCmd) {
+		int c = gLkCmd; double v = gLkPos; gLkCmd = 0;
+		if (c == 1) { gPos16 = v < 0 ? 0 : v; gDoneTo = gPos16; gRunSeed++; if (gQueuedPat >= 0) { gSong.curPat = gQueuedPat; gQueuedPat = -1; } gPlaying = 1; }
+		else if (c == 2) gPlaying = 0;
+		else if (c == 3 && gPlaying) { gPos16 += v; if (gPos16 < 0) gPos16 = 0; }
+	}
 	float sps16 = stepsPerSample();
 	double p0 = gPos16, p1 = gPos16 + (double)sps16 * n;
 	if (gPlaying && gQueuedPat >= 0 && (long)(p1 / 16.0) > (long)(p0 / 16.0)) { gSong.curPat = gQueuedPat; gQueuedPat = -1; }
-	Ev ev[48]; int ne = gatherEvents(p0, p1, sps16, ev, 48);
+	if (gDoneTo < p0 - 0.5 || gDoneTo > p1 + 2.0 || !gPlaying) gDoneTo = p0;   // a real jump: start clean from here
+	Ev ev[48]; int ne = gatherEvents2(gDoneTo < p0 ? gDoneTo : p0, p0, p1, sps16, ev, 48), keep = 0;
+	for (int e = 0; e < ne; e++) {   // drop what already played; what a forward nudge stepped over plays now
+		if (ev[e].at < gDoneTo) continue;
+		if (ev[e].off < 0) ev[e].off = 0;
+		ev[keep++] = ev[e];
+	}
+	ne = keep; if (p1 > gDoneTo) gDoneTo = p1;
 	int at = 0;
 	for (int e = 0; e <= ne; e++) {
 		int upto = e < ne ? ev[e].off : n; if (upto > n) upto = n; if (upto < at) upto = at;
@@ -453,9 +471,30 @@ void engRender(short* out, int frames) {
 	}
 }
 
+// SYRUP LINK, the follower's side (the same rule as Syrup's): the host sends its step count (mod 256 on local
+// wireless, mod 8 over IR) when each step starts, and a heartbeat with the same step twice a second. Take the tempo,
+// follow PLAY / STOP, and pull the transport onto the host's a little at each new step (no jumps, no double hits),
+// or jump there when it's more than a step and a half out. offset16: the link's delay, in steps, added on.
+void engLinkFollow(int step, int mod, int bpm, double offset16) {
+	static int last = -2;
+	engSetBpm(bpm);
+	if (step < 0) { if (gPlaying) gLkCmd = 2; last = -1; return; }
+	if (!gPlaying) { gLkPos = (double)step + offset16; gLkCmd = 1; last = step; return; }   // the host started: start on its step
+	if (step == last) return;   // heartbeat
+	last = step;
+	double mine = gPos16 - (double)((long)(gPos16 / mod) * mod), d = (double)step + offset16 - mine;
+	while (d >= mod * 0.5) d -= mod;
+	while (d < -mod * 0.5) d += mod;
+	if (d > 1.5 || d < -1.5) { gLkPos = d; gLkCmd = 3;
+		return; }
+	double c = d * 0.3; if (c > 0.08) c = 0.08; if (c < -0.08) c = -0.08;
+	gLkPos = c; gLkCmd = 3;
+}
+int engStepNow(void) { return gPlaying ? (int)((long)gPos16 & 255) : -1; }
+
 void engAudition(int t, float vel) { if (t >= 0 && t < NTRK) gAud[t] = vel; }
 void engTransport(int play) {
-	if (play) { gPos16 = 0; gRunSeed++; if (gQueuedPat >= 0) { gSong.curPat = gQueuedPat; gQueuedPat = -1; } gPlaying = 1; }
+	if (play) { gPos16 = 0; gDoneTo = 0; gRunSeed++; if (gQueuedPat >= 0) { gSong.curPat = gQueuedPat; gQueuedPat = -1; } gPlaying = 1; }
 	else gPlaying = 0;
 }
 void engPatternQueue(int p) { if (p < 0 || p >= NPAT) return; if (gPlaying) gQueuedPat = p; else gSong.curPat = p; }
@@ -485,7 +524,7 @@ void engSongDefault(Song* s) {
 	mm_set(s, 0, sizeof(*s)); s->magic = SONG_MAGIC;
 	for (int t = 0; t < NTRK; t++) engKitPreset(s, t, t);
 	for (int p = 0; p < NPAT; p++) for (int t = 0; t < NTRK; t++) for (int i = 0; i < NSTEP; i++) { Step* st = &s->pat[p].s[t][i]; st->vel = 100; st->ratchet = 1; st->chance = 100; }
-	s->m[M_BPM] = (92.f - 60.f) / 140.f; s->m[M_SWING] = 0.18f; s->m[M_DLY] = 0.32f; s->m[M_DTIME] = 0.4f; s->m[M_DFB] = 0.45f;
+	s->m[M_BPM] = (92.f - 40.f) / 200.f; s->m[M_SWING] = 0.18f; s->m[M_DLY] = 0.32f; s->m[M_DTIME] = 0.4f; s->m[M_DFB] = 0.45f;
 	s->m[M_VERB] = 0.5f; s->m[M_VSIZE] = 0.55f; s->m[M_VOL] = 0.85f;
 	// pattern 1: a starting groove, so PLAY makes a beat
 	Pattern* p = &s->pat[0];

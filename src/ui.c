@@ -16,8 +16,13 @@
 #define C_WHITE 0xFFF4E0
 static const u32 TCOL[NTRK] = {0xFF5A36, 0xFFA62B, 0xFFD23F, 0x9BE564, 0x3FD2C7, 0x4F8CFF, 0xB06CFF, 0xFF5FA8};
 
-enum { PG_TONE, PG_SHAPE, PG_MASTER, NPG };
-static const char* PG_NAME[NPG] = {"TONE", "SHAPE", "MASTER"};
+enum { PG_TONE, PG_SHAPE, PG_MASTER, PG_LINK, NPG };
+static const char* PG_NAME[NPG] = {"TONE", "SHAPE", "MIX", "LINK"};
+
+// SYRUP LINK settings (the platform does the radio work; see platform/3ds/link.c)
+int gLinkMode, gLinkAvail; float gLinkOffsetMs = -25.f, gLinkRx = 99.f; int gLinkPeers; const char* gLinkMsg = "";
+static float gLinkV[2] = {0, 0.375f};   // the sliders: mode, delay (-100..+100 ms; starts at -25: Molasses buffers a little more audio than Syrup)
+static const char* LINK_N[5] = {"OFF", "HOST", "JOIN", "IR OUT", "IR IN"};
 
 static int gTrk, gPage, gEdit = -1, gSel = -1;   // selected track, page, step being edited, last slider touched
 static int gTouchKind, gTouchIdx; static float gTouchT; static int gTouchX0, gTouchY0, gTouchLastY, gTouchMoved;
@@ -87,6 +92,11 @@ static Slot slot(int i) {
 		else { s.kind = 4; s.idx = (i - 8) / 2; s.name = BTN[(i - 8) / 2]; }
 		return s;
 	}
+	if (gPage == PG_LINK) {
+		if (i == 0) { s.v = &gLinkV[0]; s.name = "LINK"; s.help = "HOST: SYRUP FOLLOWS  JOIN: FOLLOW SYRUP"; s.steps = 5; s.kind = 5; s.idx = 0; }
+		if (i == 1) { s.v = &gLinkV[1]; s.name = "DELAY"; s.help = "LINK DELAY: + PLAYS LATER, - SOONER"; s.kind = 5; s.idx = 1; }
+		return s;
+	}
 	if (gPage == PG_MASTER) {
 		if (i < 8) { s.v = &gSong.p[i][P_LEVEL]; s.name = gSong.name[i]; s.help = "LEVEL of each track"; s.kind = 3; s.idx = i; }
 		else { s.v = &gSong.m[i - 8]; s.name = MINFO[i - 8].name; s.help = MINFO[i - 8].help; s.steps = MINFO[i - 8].steps; s.kind = 1; s.idx = i - 8; }
@@ -101,6 +111,7 @@ static void slotFmt(const Slot* s, char* o) {
 	if (!s->v) return;
 	if (s->kind == 0 || s->kind == 3) engFmtParam(s->kind == 3 ? P_LEVEL : s->idx, *s->v, o, 12);
 	else if (s->kind == 1) engFmtMaster(s->idx, *s->v, o, 12);
+	else if (s->kind == 5) { if (s->idx == 0) mm_str(o, 12, LINK_N[gLinkMode], 0, 0); else { int ms = (int)(gLinkV[1] * 200.f + 0.5f) - 100; int k = 0; if (ms > 0) o[k++] = '+'; k += mm_itoa(ms, o + k); o[k++] = 'M'; o[k++] = 'S'; o[k] = 0; } }
 	else if (s->kind == 2) {
 		Step* st = editStep(); if (!st) return;
 		switch (s->idx) {
@@ -119,6 +130,7 @@ static void slotSet(const Slot* s, float v) {
 	v = v < 0 ? 0 : v > 1 ? 1 : v;
 	*s->v = v;
 	if (s->kind == 2) valsToStep();
+	if (s->kind == 5) { if (s->idx == 0) { int m = (int)(gLinkV[0] * 4.f + 0.5f); if (!gLinkAvail && m) { m = 0; *s->v = 0; toast("LINK NEEDS A 3DS / 2DS", 0); } gLinkMode = m; } else gLinkOffsetMs = gLinkV[1] * 200.f - 100.f; return; }
 	gChanged = 1;
 }
 
@@ -189,6 +201,16 @@ static void drawBottom(u32* bot) {
 	rect(0, SL_Y - 2, BOTW, 1, C_LINE);
 	for (int i = 0; i < 16; i++) drawSlider(i);
 	rect(160, SL_Y, 1, 2 * SL_H - 2, C_LINE);
+	if (gPage == PG_LINK && gEdit < 0) {
+		rect(81, SL_Y, BOTW - 81, 2 * SL_H - 2, C_BG); rect(0, SL_Y + SL_H, 80, SL_H - 2, C_BG);
+		int x = 92, y = SL_Y + 8; u32 st = C_DIM; const char* l1 = gLinkMsg && gLinkMsg[0] ? gLinkMsg : "LINK OFF";
+		if (gLinkMode) { int ok = gLinkMode == 1 || gLinkMode == 3 ? 1 : gLinkRx < 1.5f; st = ok ? 0x9BE564 : C_AMBER; l1 = gLinkMsg && gLinkMsg[0] ? gLinkMsg : LINK_N[gLinkMode]; }
+		rect(x, y + 1, 6, 6, st); textN(x + 12, y, l1, 26, C_TEXT);
+		if (gLinkMode == 1) { char n[24], k[6]; mm_itoa(gLinkPeers, k); mm_str(n, 24, "FOLLOWERS: ", k, 0); text(x + 12, y + 14, n, C_DIM); }
+		if (gLinkMode == 2 || gLinkMode == 4) text(x + 12, y + 14, gLinkRx < 1.5f ? "SYNCED TO THE HOST" : "WAITING FOR THE HOST", C_DIM);
+		static const char* H[] = {"SYNC WITH SYRUP ON ANOTHER 3DS", "", "JOIN: SYRUP'S LINK = WIFI HOST", "  MOLASSES FOLLOWS ITS PLAY,", "  TEMPO AND STEP", "HOST: SYRUP'S LINK = WIFI JOIN", "IR: THE SAME OVER INFRARED,", "  CONSOLES FACING EACH OTHER", "", "NO ROUTER NEEDED. IF THE TWO", "FLAM, MOVE DELAY."};
+		for (int i = 0; i < 11; i++) text7(92, y + 34 + i * 11, H[i], i ? C_DIM : C_TEXT);
+	}
 }
 
 // ---------------------------------------------------------------- top screen
@@ -220,7 +242,7 @@ static void drawTop(u32* top) {
 	if (gQueuedPat >= 0) { mm_itoa(gQueuedPat + 1, n); mm_str(b, 32, ">", n, 0); text(142, 4, b, C_AMBER); }
 	mm_itoa((int)engBpm(), n); mm_str(b, 32, n, " BPM", 0); text(166, 4, b, C_TEXT);
 	{ int x = 400 - 4; for (int p = NPG - 1; p >= 0; p--) { const char* nm = gEdit >= 0 && p == gPage ? "STEP" : PG_NAME[p]; int w = slen(nm) * 8; x -= w;
-		int on = p == gPage; if (on) rect(x - 3, 1, w + 6, 13, mix(C_BG, C_AMBER, gEdit >= 0 ? 0.6f : 0.35f)); text(x, 4, nm, on ? C_WHITE : C_DIM); x -= 10; } }
+		int on = p == gPage; if (on) rect(x - 3, 1, w + 6, 13, mix(C_BG, C_AMBER, gEdit >= 0 ? 0.6f : 0.35f)); text(x, 4, nm, on ? C_WHITE : C_DIM); x -= 9; } }
 	// the sequencer: every track, its own length and playhead
 	for (int t = 0; t < NTRK; t++) {
 		int y = ROW_Y + t * ROW_H, sel = t == gTrk, mut = (gSong.mute >> t) & 1, len = engTrackLen(t);
@@ -336,6 +358,7 @@ void uiInit(void) { gTrk = 0; gPage = 0; gEdit = -1; gSel = -1; }
 
 int uiUpdate(const UiIn* in) {
 	float dt = in->dt; gTime += dt; gChanged = 0;
+	gLinkV[0] = (float)gLinkMode / 4.f;   // the platform can turn LINK off (no host found)
 	u32 d = in->down, h = in->held;
 	// transport (D-pad up, START): one PLAY for everything
 	if (d & (K_DUP | K_START)) engTransport(!gPlaying);

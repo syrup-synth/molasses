@@ -6,10 +6,11 @@
 #include <sys/stat.h>
 #include "../../src/engine.h"
 #include "../../src/ui.h"
+#include "link.h"
 
 #define DSPRATE 32728.f
-#define NBUF 4
-#define BUFN 320                 // frames per wave buffer (~9.8 ms): ~40 ms of audio in flight
+#define NBUF 3
+#define BUFN 256                 // frames per wave buffer (~7.8 ms): ~23 ms of audio in flight
 #define SAVE_PATH "sdmc:/3ds/molasses/song.bin"
 
 static ndspWaveBuf gWb[NBUF];
@@ -88,6 +89,7 @@ int main(void) {
 	songLoad();
 	engInit(DSPRATE);
 	uiInit();
+	linkInit();
 	gAudioOK = audioInit();
 	if (!gAudioOK) uiNotice("NO SOUND: NEEDS /3DS/DSPFIRM.CDC", "OPEN SYRUP ONCE, OR RUN DSP1");
 	bool isNew = false; APT_CheckNew3DS(&isNew);
@@ -106,6 +108,7 @@ int main(void) {
 		in.cy = in.cy > 1 ? 1 : in.cy < -1 ? -1 : in.cy;
 		u64 now = osGetTime(); in.dt = (float)(now - last) / 1000.f; if (in.dt > 0.1f) in.dt = 0.1f; last = now;
 		if (uiUpdate(&in)) { dirty = 1; lastChange = now; }
+		linkTick(in.dt);
 		if (dirty && now - lastChange > 2500 && !(kh & KEY_TOUCH)) { songSave(); dirty = 0; }   // saves a moment after you stop editing
 		if (isNew || (frameN++ & 1) == 0) {
 			uiDraw(gTop, gBot);
@@ -114,6 +117,7 @@ int main(void) {
 		}
 		gspWaitForVBlank();
 	}
+	linkExit();
 	if (dirty) songSave();
 	if (gAudioOK) audioExit();
 	gfxExit();

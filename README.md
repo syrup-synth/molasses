@@ -21,7 +21,7 @@ Install: scan the QR code with FBI (Remote Install → Scan QR Code). Sound need
 - **Top**: the whole sequencer, always big. Every track shows its own length and playhead (polymeters).
 - **Bottom**: the track strip, the selected track's steps (tap = on / off, hold = step edit) and two rows of thick vertical sliders.
 
-Pages (L / R): **TONE** (wave + body), **SHAPE** (noise + out), **MASTER** (levels, tempo, swing, delay, reverb).
+Pages (L / R): **TONE** (wave + body), **SHAPE** (noise + out), **MIX** (levels, tempo, swing, delay, reverb), **LINK**.
 **Step edit** (hold a step): velocity, nudge, ratchet, chance, and locks for WT POS / TUNE / DECAY / FM.
 
 | Control | Does |
@@ -39,6 +39,17 @@ Pages (L / R): **TONE** (wave + body), **SHAPE** (noise + out), **MASTER** (leve
 | Circle pad | XY over the kit: X moves WT POS, Y moves TUNE (each track's XY slider sets how much). In step edit: velocity / nudge |
 | C-stick | the slider you touched last |
 | SELECT + START | quit |
+
+## Syncing with Syrup (LINK page)
+
+Two consoles, no router: Molasses speaks Syrup's own LINK.
+
+- **Molasses follows Syrup**: Syrup's LINK = WIFI HOST, Molasses' LINK = JOIN. Syrup's PLAY, STOP, tempo and step drive Molasses.
+- **Syrup follows Molasses**: Molasses = HOST, Syrup = WIFI JOIN.
+- **Infrared**: IR OUT / IR IN, the same with the consoles facing each other.
+- **DELAY**: if the two flam, slide it (− = Molasses plays sooner). It starts at −25 ms.
+
+The follower locks onto the host's steps a little at a time, without skipping or doubling a hit.
 
 The song saves itself to `/3ds/molasses/song.bin`.
 

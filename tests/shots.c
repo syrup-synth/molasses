@@ -18,6 +18,7 @@ int main(int argc, char** argv) {
 	engInit(32728); uiInit(); const char* sc = argv[2];
 	in.down = K_DUP; step(1); step(40);
 	if (!strcmp(sc, "shape")) { in.down = K_R; step(1); tap(60, 5, 2); drag(100, 200, 160); }
+	if (!strcmp(sc, "link")) { gLinkAvail = 1; for (int k = 0; k < 3; k++) { in.down = K_R; step(1); } drag(20, 140, 60); gLinkMsg = "JOINED - FOLLOWING SYRUP"; gLinkRx = 0.2f; }
 	if (!strcmp(sc, "master")) { in.down = K_R; step(1); in.down = K_R; step(1); }
 	if (!strcmp(sc, "step")) { tap(130, 5, 2); tap(130, 30, 30); drag(220, 120, 80); in.cx = 0.8f; step(10); in.cx = 0; }
 	uiDraw(top, bot); save(argv[1]); return 0;

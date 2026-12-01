@@ -11,7 +11,7 @@ int main(void) {
 	float SR = 32728; engInit(SR);
 	mm_set(&gSong.pat[0], 0, sizeof(Pattern)); gSong.m[M_DLY] = 0; gSong.m[M_VERB] = 0;
 	for (int t = 0; t < NTRK; t++) { gSong.p[t][P_DECAY] = 0.0f; gSong.p[t][P_NDEC] = 0; gSong.p[t][P_WDEC] = 0; gSong.p[t][P_CLICK] = 0; gSong.p[t][P_BURST] = 0; }
-	gSong.m[M_BPM] = 60.f / 140.f; // 120 bpm
+	engSetBpm(120);
 	double sps = SR * 60.0 / 120.0 / 4.0;
 	Step* s = gSong.pat[0].s[0];
 	#define ON(i) (s[i].on = 1, s[i].vel = 127, s[i].ratchet = 1, s[i].chance = 100)

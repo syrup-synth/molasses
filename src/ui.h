@@ -25,6 +25,9 @@ typedef struct {
 void uiInit(void);
 int uiUpdate(const UiIn* in);   // returns 1 when the song changed (time to save)
 void uiDraw(u32* top, u32* bot);
+// SYRUP LINK: the UI sets gLinkMode (0 OFF, 1 HOST, 2 JOIN, 3 IR SEND, 4 IR RECEIVE) and gLinkOffsetMs; the platform
+// does the radio and fills in the status. gLinkAvail = 0 where there's no radio (the web).
+extern int gLinkMode, gLinkAvail, gLinkPeers; extern float gLinkOffsetMs, gLinkRx; extern const char* gLinkMsg;
 void uiNotice(const char* line1, const char* line2);   // a message that stays on the top screen
 
 #endif

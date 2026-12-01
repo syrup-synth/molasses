@@ -89,6 +89,9 @@ void engFmtMaster(int idx, float v, char* out, int n);
 float engBpm(void);
 int engTrackLen(int t);
 unsigned long long engSampleClock(void);
+void engSetBpm(int bpm);                             // 40..240
+int engStepNow(void);                                // the transport's 16th count mod 256, or -1 when stopped
+void engLinkFollow(int step, int mod, int bpm, double offset16);   // SYRUP LINK: follow a host's step / tempo
 
 // tiny helpers (no libc)
 void mm_set(void* d, int c, int n);
