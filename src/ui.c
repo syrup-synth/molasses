@@ -341,7 +341,7 @@ static void drawTop(u32* top) {
 			if (sel && si == gEdit) frame(x, y + 1, CELL_W, ROW_H - 3, C_AMBER);
 		}
 		if (len > 16) { char pg[4] = {(char)('1' + base / 16), '/', (char)('0' + (len + 15) / 16), 0}; text(GRID_X + 16 * CELL_W + 4, y + 8, pg, C_DIM); }
-		else rect(GRID_X + 16 * CELL_W + 6, y + 4, 4, (int)(gFlash[t] * (ROW_H - 9)), c);
+		else { int mh = (int)(gFlash[t] * (float)(ROW_H - 9)); rect(GRID_X + 16 * CELL_W + 6, y + 4, 4, ROW_H - 9, 0x1A110B); rect(GRID_X + 16 * CELL_W + 6, y + ROW_H - 5 - mh, 4, mh, c); }   // hit meter, rising from the bottom
 	}
 	// footer: what you're touching (or the step), the XY, the selected track's wave at its POS
 	int fy = ROW_Y + NTRK * ROW_H + 1; rect(0, fy, TOPW, SCRH - fy, C_PANEL);
