@@ -54,7 +54,8 @@ typedef struct {
 	u8 mute;           // bit per track
 } Song;
 
-#define SONG_MAGIC 0x4D4F4C32   // "MOL2" (MOL1 had 3 noise modes)
+#define SONG_MAGIC 0x4D4F4C33   // "MOL3" (MOL2 had 5 noise modes; engInit converts it)
+#define SONG_MAGIC_OLD 0x4D4F4C32
 
 typedef struct {
 	const char* name;   // shown under the slider

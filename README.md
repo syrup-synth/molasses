@@ -23,9 +23,9 @@ Install: scan the QR code with FBI (Remote Install → Scan QR Code). Sound need
 
 Pages (L / R): **TONE** (wave + body), **SHAPE** (noise + out), **MIX** (track faders), **FX** (tempo, swing, delay, reverb, volume, sends), **KITS**, **LINK**.
 
-**KITS** page: tap a kit to load its 8 sounds (808, 909, CHIP, DUST, TRAP, WAVES, LATIN, ELECTRO, METAL, plus the starting kit), or a beat to load it into the pattern you're on with its tempo and swing (HOUSE, BOOM BAP, TRAP, ELECTRO, FUNK, BREAK, DNB, JUNGLE, DEMBOW, HALF TIME, TECHNO, LOFI, 2-STEP, MOTORIK, BOSSA, POLY). Every kit keeps the same track roles (kick, snare, clap, closed hat, open hat, tom, perc, FX), so any beat plays on any kit. UNDO takes back the last load. Kits and beats live in `tools/gen_presets.py`.
+**KITS** page: tap a kit to load its 8 sounds (808 and 909 built on the original circuits, CHIP, DUST, TRAP, WAVES, LATIN, ELECTRO, METAL, plus the starting kit), or a beat to load it into the pattern you're on with its tempo and swing (HOUSE, BOOM BAP, TRAP, ELECTRO, FUNK, BREAK, DNB, JUNGLE, DEMBOW, HALF TIME, TECHNO, LOFI, 2-STEP, MOTORIK, BOSSA, POLY). Every kit keeps the same track roles (kick, snare, clap, closed hat, open hat, tom, perc, FX), so any beat plays on any kit. UNDO takes back the last load. Kits and beats live in `tools/gen_presets.py`.
 
-The CHIP kit is Syrup's chip drums: Game Boy-style noise (MODE = GB / GB7), hard square bodies, and CRUSH's bottom notch (CHIP) for the 4-bit stepped volume.
+The 808 kit uses the TR-808's own recipe: a bridged-T kick at 56 Hz, a snare from two skins at 238 / 476 Hz, hats from six square oscillators at 205 / 304 / 370 / 523 / 540 / 800 Hz (MODE = MTL), and the cowbell's two squares at 540 / 800 Hz (MODE = BELL). The 909 kit has the swept kick with its noise click and saturation, a two-oscillator snare, and 6-bit hats and ride like its sample ROM. The CHIP kit is Syrup's chip drums: Game Boy-style noise (MODE = GB / GB7), hard square bodies, and CRUSH's bottom notch (CHIP) for the 4-bit stepped volume.
 **Step edit** (hold a step): velocity, nudge, ratchet, chance, and locks for WT POS / TUNE / DECAY / FM.
 
 | Control | Does |

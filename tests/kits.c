@@ -18,6 +18,7 @@ int main(void) {
 		float bright = e > 0 ? sqrtf(d / e) * 32728 / 6.283f : 0; int ok = isfinite(pk) && pk > 0.08f && pk < 1.4f;
 		printf("%-7s %-6s peak %.2f  len %.2fs  ~%5.0f Hz %s\n", KIT_NAMES[k], KIT_TRACK[k][t], pk, last / 32728.f, bright, ok ? "" : "<-- CHECK");
 		bad += !ok;
+		if (getenv("DUMP")) { char fn[64]; snprintf(fn, 64, "/tmp/k%d_%d.raw", k, t); FILE* f = fopen(fn, "wb"); fwrite(L, 4, 60000, f); fclose(f); }
 	}
 	return bad != 0;
 }

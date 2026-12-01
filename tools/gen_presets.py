@@ -24,7 +24,7 @@ def voice(name, table="BASIC", pos=0.0, scan=0.0, sweep=0.03, fm=0.0, wave=0.0, 
     p[P["SHAPE"]] = shape; p[P["BODY"]] = body; p[P["DECAY"]] = cl(lg(decay / 0.015) / 7.4)
     p[P["CLICK"]] = click; p[P["DRIVE"]] = drive
     p[P["NOISE"]] = noise; p[P["NDEC"]] = cl(lg(ndec / 0.008) / 7.5); p[P["COLOR"]] = cl(lg(color / 60) / 8)
-    p[P["RES"]] = res; p[P["NMODE"]] = {"LP": 0, "BP": 0.25, "HP": 0.5, "GB": 0.75, "GB7": 1.0}[mode]; p[P["BURST"]] = burst / 4
+    p[P["RES"]] = res; p[P["NMODE"]] = ["LP", "BP", "HP", "GB", "GB7", "MTL", "BELL"].index(mode) / 6; p[P["BURST"]] = burst / 4
     p[P["FILTER"]] = 1.0 if filt is None else cl(lg(filt / 60) / 8); p[P["CRUSH"]] = crush
     if mode.startswith("GB"): p[P["COLOR"]] = cl(lg(color / 2 / 60) / 8)   # GB: color = the register clock
     p[P["LEVEL"]] = level; p[P["PAN"]] = cl(0.5 + pan / 2); p[P["SEND"]] = send; p[P["CHOKE"]] = choke / 3
@@ -33,24 +33,24 @@ def voice(name, table="BASIC", pos=0.0, scan=0.0, sweep=0.03, fm=0.0, wave=0.0, 
 
 V = voice
 KITS = [
- ("808", [
-   V("KICK", note=29, drop=26, fall=0.05, body=0.95, decay=1.1, click=0.25, drive=0.2, wave=0.3, scan=0.5, sweep=0.02, send=0.05, level=0.88),
-   V("SNARE", table="BASIC", pos=0.3, wave=0.35, note=50, drop=5, fall=0.02, shape=0.25, body=0.6, decay=0.16, noise=0.85, ndec=0.2, color=5500, mode="HP", send=0.35),
-   V("CLAP", noise=1.0, ndec=0.22, color=1200, res=0.45, mode="BP", burst=3, send=0.45, level=0.8),
-   V("CHAT", table="METAL", pos=0.3, scan=0.4, wave=0.6, oct=1, wdec=0.6, note=67, shape=0.8, decay=0.05, noise=0.6, ndec=0.04, color=7500, mode="HP", choke=1, pan=0.15, send=0.2, level=0.68),
-   V("OHAT", table="METAL", pos=0.4, scan=0.3, sweep=0.1, wave=0.6, oct=1, wdec=0.8, note=67, decay=0.45, noise=0.55, ndec=0.4, color=7800, mode="HP", choke=1, pan=-0.15, send=0.35, level=0.6),
-   V("TOM", note=43, drop=9, fall=0.08, body=0.9, decay=0.45, click=0.1, wave=0.2, pan=-0.3, send=0.35),
-   V("COWBL", table="PULSE", pos=0.0, wave=0.7, oct=0, wdec=1, note=76, body=0.5, shape=1.0, decay=0.22, filt=3500, pan=0.25, send=0.35, level=0.55),
-   V("CONGA", note=60, drop=4, fall=0.02, body=0.85, decay=0.25, click=0.15, pan=0.35, send=0.3, level=0.65)]),
- ("909", [
-   V("KICK", note=33, drop=30, fall=0.03, body=0.95, decay=0.45, click=0.6, drive=0.45, wave=0.4, table="BASIC", pos=0.1, scan=0.8, sweep=0.01, send=0.05, level=0.88),
-   V("SNARE", table="FOLD", pos=0.2, wave=0.4, note=52, drop=7, fall=0.02, shape=0.4, body=0.5, decay=0.14, noise=0.95, ndec=0.24, color=3500, mode="HP", res=0.1, drive=0.2, send=0.35),
-   V("CLAP", noise=1.0, ndec=0.3, color=1500, res=0.5, mode="BP", burst=3, send=0.5, level=0.8),
-   V("CHAT", table="METAL", pos=0.7, wave=0.4, oct=2, wdec=0.5, note=60, decay=0.06, noise=0.8, ndec=0.05, color=9500, mode="HP", choke=1, pan=0.15, send=0.15, level=0.65),
-   V("OHAT", table="METAL", pos=0.75, wave=0.4, oct=2, wdec=0.8, note=60, decay=0.5, noise=0.75, ndec=0.45, color=9000, mode="HP", choke=1, pan=-0.15, send=0.3, level=0.58),
-   V("TOM", note=45, drop=12, fall=0.06, body=0.9, decay=0.38, click=0.3, noise=0.15, ndec=0.05, color=1500, mode="BP", pan=-0.3, send=0.35),
-   V("RIM", note=72, drop=3, fall=0.005, shape=0.6, body=0.8, decay=0.04, click=0.5, noise=0.3, ndec=0.015, color=3000, mode="BP", pan=0.3, send=0.4, level=0.6),
-   V("RIDE", table="METAL", pos=0.55, scan=0.2, sweep=0.3, wave=0.7, oct=1, wdec=1, note=64, decay=1.2, noise=0.3, ndec=0.6, color=6000, mode="HP", pan=0.3, send=0.35, level=0.45)]),
+ ("808", [   # the TR-808's circuits: bridged-T kick and toms, two-skin snare, six-square metal, two-square cowbell
+   V("KICK", note=33.2, drop=3, fall=0.02, body=1.0, decay=0.9, click=0.12, send=0.04, level=0.9),
+   V("SNARE", table="BASIC", pos=0.0, wave=0.55, oct=1, wdec=0.6, note=58.4, drop=1.5, fall=0.008, body=0.75, decay=0.14, noise=0.7, ndec=0.18, color=2000, mode="HP", send=0.3, level=0.78),
+   V("CLAP", noise=1.0, ndec=0.2, color=1000, res=0.45, mode="BP", burst=3, send=0.45, level=0.8),
+   V("CHAT", noise=1.0, ndec=0.05, note=69, color=7000, res=0.2, mode="MTL", choke=1, pan=0.15, send=0.15, level=0.8),
+   V("OHAT", noise=1.0, ndec=0.45, note=69, color=6800, res=0.2, mode="MTL", choke=1, pan=-0.15, send=0.3, level=0.68),
+   V("TOM", note=42, drop=2, fall=0.05, body=1.0, decay=0.35, noise=0.12, ndec=0.1, color=600, mode="LP", pan=-0.3, send=0.3, level=0.8),
+   V("COWBL", noise=0.9, ndec=0.28, note=69, color=2640, res=0.4, mode="BELL", pan=0.25, send=0.3, level=0.6),
+   V("CLAVE", table="BASIC", pos=0.0, wave=0.9, oct=1, wdec=1.0, note=87, decay=0.03, pan=0.3, send=0.4, level=0.55)]),
+ ("909", [   # the TR-909: swept kick with its noise click, two-oscillator snare, 6-bit sampled hats and ride
+   V("KICK", note=33, drop=26, fall=0.045, shape=0.15, body=1.0, decay=0.45, click=0.55, drive=0.45, send=0.04, level=0.88),
+   V("SNARE", table="BASIC", pos=0.33, wave=0.5, oct=1, wdec=0.7, note=54.6, drop=4, fall=0.015, shape=0.3, body=0.6, decay=0.15, noise=0.95, ndec=0.22, color=2500, res=0.1, mode="HP", drive=0.25, send=0.32, level=0.8),
+   V("CLAP", noise=1.0, ndec=0.32, color=1200, res=0.5, mode="BP", burst=3, send=0.5, level=0.8),
+   V("CHAT", noise=0.95, ndec=0.06, note=74, color=8500, res=0.15, mode="MTL", crush=0.5, choke=1, pan=0.15, send=0.15, level=0.6),
+   V("OHAT", noise=0.9, ndec=0.5, note=74, color=8000, res=0.15, mode="MTL", crush=0.5, choke=1, pan=-0.15, send=0.3, level=0.55),
+   V("TOM", note=43, drop=5, fall=0.05, body=0.95, decay=0.4, noise=0.2, ndec=0.08, color=800, mode="LP", pan=-0.3, send=0.32, level=0.8),
+   V("RIM", table="BASIC", pos=0.0, wave=0.5, oct=2, wdec=0.5, note=71, shape=0.5, body=0.8, decay=0.03, click=0.6, pan=0.3, send=0.4, level=0.6),
+   V("RIDE", noise=0.8, ndec=1.3, note=64, color=5000, res=0.3, mode="MTL", crush=0.5, pan=0.3, send=0.35, level=0.6)]),
  ("CHIP", [   # Syrup's chip kit recipe: Game Boy noise register, hard squares, 4-bit stepped volume (CRUSH on)
    V("KICK", note=29.5, drop=37.8, fall=0.2, shape=1.0, body=0.9, decay=0.9, crush=0.05, send=0.05, level=0.78),
    V("SNARE", note=57, shape=1.0, body=0.45, decay=0.07, noise=0.95, ndec=0.45, color=9000, mode="GB", crush=0.05, send=0.3, level=0.72),
@@ -73,8 +73,8 @@ KITS = [
    V("808", note=31, drop=14, fall=0.06, body=1.0, decay=2.0, click=0.2, drive=0.55, wave=0.2, send=0.05, level=0.85, xy=0.6),
    V("SNARE", table="FOLD", pos=0.4, wave=0.3, note=55, drop=8, fall=0.015, shape=0.3, body=0.45, decay=0.12, noise=0.95, ndec=0.18, color=4500, mode="HP", res=0.15, send=0.35),
    V("CLAP", noise=1.0, ndec=0.35, color=1400, res=0.5, mode="BP", burst=2, drive=0.3, send=0.55, level=0.82),
-   V("CHAT", table="METAL", pos=0.6, wave=0.3, oct=2, wdec=0.4, note=64, decay=0.04, noise=0.9, ndec=0.03, color=10000, mode="HP", choke=1, pan=0.1, send=0.15, level=0.6),
-   V("OHAT", table="METAL", pos=0.6, wave=0.3, oct=2, note=64, decay=0.35, noise=0.85, ndec=0.3, color=9500, mode="HP", choke=1, pan=-0.1, send=0.3, level=0.52),
+   V("CHAT", noise=1.0, ndec=0.035, note=69, color=7500, res=0.2, mode="MTL", choke=1, pan=0.1, send=0.15, level=0.8),
+   V("OHAT", noise=1.0, ndec=0.32, note=69, color=7200, res=0.2, mode="MTL", choke=1, pan=-0.1, send=0.3, level=0.68),
    V("KICK2", note=36, drop=24, fall=0.02, body=0.9, decay=0.25, click=0.7, drive=0.5, send=0.05, level=0.8),
    V("PERC", table="HARMONIC", pos=0.5, wave=0.8, oct=1, note=67, drop=5, fall=0.01, decay=0.1, pan=0.35, send=0.45, level=0.5),
    V("LASER", table="FORMANT", pos=0.2, scan=0.8, sweep=0.2, wave=0.8, note=88, drop=40, fall=0.25, decay=0.4, fm=0.3, send=0.6, level=0.5)]),
@@ -100,10 +100,10 @@ KITS = [
    V("KICK", note=28, drop=34, fall=0.07, body=1.0, decay=0.8, click=0.4, drive=0.35, send=0.05, level=0.88),
    V("SNARE", note=50, drop=10, fall=0.02, shape=0.15, body=0.5, decay=0.12, noise=0.9, ndec=0.16, color=2800, res=0.4, mode="BP", send=0.45),
    V("CLAP", noise=1.0, ndec=0.25, color=1100, res=0.55, mode="BP", burst=3, send=0.55, level=0.78),
-   V("CHAT", table="METAL", pos=0.4, wave=0.5, oct=1, wdec=0.5, note=66, decay=0.05, noise=0.6, ndec=0.035, color=8500, mode="HP", choke=1, pan=0.2, send=0.2, level=0.62),
-   V("OHAT", table="METAL", pos=0.4, wave=0.5, oct=1, note=66, decay=0.4, noise=0.55, ndec=0.35, color=8500, mode="HP", choke=1, pan=-0.2, send=0.35, level=0.55),
+   V("CHAT", noise=1.0, ndec=0.045, note=69, color=7000, res=0.2, mode="MTL", choke=1, pan=0.2, send=0.2, level=0.8),
+   V("OHAT", noise=1.0, ndec=0.38, note=69, color=6800, res=0.2, mode="MTL", choke=1, pan=-0.2, send=0.35, level=0.68),
    V("TOM", note=40, drop=24, fall=0.12, body=0.95, decay=0.5, click=0.2, drive=0.2, pan=-0.3, send=0.4),
-   V("COWBL", table="PULSE", pos=0.1, wave=0.7, note=77, body=0.5, shape=1.0, decay=0.18, filt=4000, pan=0.3, send=0.4, level=0.5),
+   V("COWBL", noise=0.9, ndec=0.25, note=69, color=2640, res=0.4, mode="BELL", pan=0.3, send=0.4, level=0.58),
    V("ZAP", table="BASIC", pos=0.9, scan=-0.9, sweep=0.06, wave=0.7, fm=0.6, note=84, drop=44, fall=0.08, body=0.3, decay=0.2, send=0.55, level=0.55)]),
  ("METAL", [
    V("KICK", table="FOLD", pos=0.2, scan=0.8, sweep=0.02, wave=0.5, fm=0.3, note=31, drop=30, fall=0.035, body=0.8, decay=0.45, click=0.5, drive=0.8, crush=0.15, send=0.08, level=0.82),

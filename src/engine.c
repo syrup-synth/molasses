@@ -92,7 +92,7 @@ const ParamInfo PINFO[NP] = {
 	{"N.DEC", "NOISE DECAY: length of the noise", 0},
 	{"COLOR", "COLOR: the noise filter's frequency", 0},
 	{"RES", "RES: the noise filter's resonance", 0},
-	{"MODE", "NOISE: LP / BP / HP filter, or GB (chip noise) / GB7 (metallic chip noise)", 5},
+	{"MODE", "NOISE: LP/BP/HP, GB/GB7 chip noise, MTL = 808 six-square metal, BELL = 808 cowbell", 7},
 	{"BURST", "BURST: re-hits the noise like a clap", 5},
 	{"FILT", "FILTER: low pass on the whole voice (top = open)", 0},
 	{"CRUSH", "CRUSH: bottom notch = CHIP (4-bit stepped volume), higher = bit crush", 0},
@@ -127,7 +127,7 @@ const ParamInfo LINFO[NL + 4] = {
 };
 const char* TABLE_NAMES[NTAB] = {"BASIC", "METAL", "FORMANT", "HARMONIC", "FOLD", "PULSE", "BITS", "GRIT"};
 const char* TABLE_SHORT[NTAB] = {"BASIC", "METAL", "FORMT", "HARMO", "FOLD", "PULSE", "BITS", "GRIT"};
-static const char* NMODE_N[5] = {"LP", "BP", "HP", "GB", "GB7"};
+static const char* NMODE_N[7] = {"LP", "BP", "HP", "GB", "GB7", "MTL", "BELL"};
 static const char* RATE_N[5] = {"1/32", "1/16T", "1/16", "1/8T", "1/8"};
 static const float RATE_M[5] = {0.5f, 2.f / 3.f, 1.f, 4.f / 3.f, 2.f};
 static const int DTIME_S[6] = {1, 2, 3, 4, 6, 8};
@@ -161,7 +161,7 @@ void engFmtParam(int idx, float v, char* o, int n) {
 	case P_DECAY: fmtMs(tDecay(v), o); return;
 	case P_NDEC: fmtMs(tNoise(v), o); return;
 	case P_COLOR: { float hz = colorHz(v); if (hz >= 1000.f) { int k = mm_itoa((int)(hz / 1000.f), o); o[k++] = '.'; o[k++] = (char)('0' + ((int)(hz / 100.f)) % 10); o[k++] = 'K'; o[k] = 0; } else mm_itoa((int)hz, o); return; }
-	case P_NMODE: mm_str(o, n, NMODE_N[pstep(v, 5)], 0, 0); return;
+	case P_NMODE: mm_str(o, n, NMODE_N[pstep(v, 7)], 0, 0); return;
 	case P_BURST: { int b = pstep(v, 5); if (!b) mm_str(o, n, "OFF", 0, 0); else { int k = mm_itoa(b + 1, o); o[k++] = 'X'; o[k] = 0; } return; }
 	case P_FILTER: if (v > 0.985f) { mm_str(o, n, "OPEN", 0, 0); return; } { float hz = colorHz(v); int k = mm_itoa(hz >= 1000.f ? (int)(hz / 1000.f) : (int)hz, o); if (hz >= 1000.f) o[k++] = 'K'; o[k] = 0; } return;
 	case P_CRUSH: if (v < 0.01f) { mm_str(o, n, "OFF", 0, 0); return; } if (v < 0.1f) { mm_str(o, n, "CHIP", 0, 0); return; } { int k = mm_itoa(12 - (int)(v * 10.f), o); o[k++] = 'B'; o[k] = 0; } return;
@@ -232,7 +232,8 @@ typedef struct {
 	int burst, burstLeft; unsigned burstGap, burstAt;
 	float fm, lW, lB, lN, lC, shape, drv, drvG, crushL;
 	int nmode; float nf, nq, nlo, nbd;
-	u32 lfsr; float lph, linc; int stepEnv;   // chip noise (Game Boy style register) and the 4-bit stepped volume
+	u32 lfsr; float lph, linc; int stepEnv;
+	float mph[6], minc[6];   // MTL / BELL: the 808's square oscillators (six for the hats and cymbal, two for the cowbell)   // chip noise (Game Boy style register) and the 4-bit stepped volume
 	float filt, ff, flo, fbd;
 	float gl, gr, send, fade, fadeC;
 	float incB, incW, fpos;
@@ -281,7 +282,12 @@ static void voiceStart(int t, float vel, const Step* st) {
 	v->shape = P[P_SHAPE];
 	v->drv = P[P_DRIVE]; v->drvG = 1.f + v->drv * v->drv * 14.f;
 	v->crushL = P[P_CRUSH] >= 0.1f ? mm_exp2(11.f - P[P_CRUSH] * 10.f) : 0;
-	v->nmode = pstep(P[P_NMODE], 5);
+	v->nmode = pstep(P[P_NMODE], 7);
+	if (v->nmode >= 5) {   // the 808's own frequencies, moved by TUNE (A4 = as built)
+		static const float M808[6] = {205.3f, 304.4f, 369.6f, 522.7f, 540.f, 800.f}, B808[2] = {540.f, 800.f};
+		float r = v->base / 440.f;
+		for (int k = 0; k < 6; k++) { v->mph[k] = (float)k * 0.13f; v->minc[k] = (v->nmode == 5 ? M808[k] : k < 2 ? B808[k] : 0.f) * r / SR; }
+	}
 	v->lfsr = 0x7FFF; v->lph = 0; v->linc = colorHz(P[P_COLOR]) * 2.f / SR;   // GB noise: COLOR is the register's clock (120 Hz .. 30 kHz)
 	v->stepEnv = P[P_CRUSH] > 0.01f && P[P_CRUSH] < 0.1f;   // CHIP
 	{ float fc = colorHz(P[P_COLOR]); if (fc > SR * 0.3f) fc = SR * 0.3f; v->nf = 2.f * mm_sin(PI * fc / (2.f * SR)); v->nq = 1.9f - P[P_RES] * 1.82f; if (v->nq > 1.95f - v->nf) v->nq = 1.95f - v->nf; }
@@ -317,15 +323,21 @@ static void voiceRun(Voice* v, int off, int n) {
 		v->phW += v->incW; if (v->phW >= 1.f) v->phW -= 1.f;
 		// noise through its filter
 		float nOut;
-		if (v->nmode >= 3) {   // chip noise: a 15-bit LFSR (GB7: the short 7-bit loop, metallic), clocked by COLOR
+		if (v->nmode == 3 || v->nmode == 4) {   // chip noise: a 15-bit LFSR (GB7: the short 7-bit loop, metallic), clocked by COLOR
 			v->lph += v->linc;
 			while (v->lph >= 1.f) { v->lph -= 1.f; u32 bt = (v->lfsr ^ (v->lfsr >> 1)) & 1; v->lfsr = (v->lfsr >> 1) | (bt << 14); if (v->nmode == 4) v->lfsr = (v->lfsr & ~0x40u) | (bt << 6); }
 			nOut = (v->lfsr & 1) ? 0.6f : -0.6f;
 		} else {
 			float hi = 0;
-			for (int o = 0; o < 2; o++) { hi = nz - v->nlo - v->nq * v->nbd; v->nbd += v->nf * hi; v->nlo += v->nf * v->nbd; }   // 2x oversampled: stays stable up top
+			float src = nz;
+			if (v->nmode >= 5) {   // squares at clangy, unrelated frequencies: the 808's metal
+				src = 0; int nk = v->nmode == 5 ? 6 : 2;
+				for (int k = 0; k < nk; k++) { v->mph[k] += v->minc[k]; if (v->mph[k] >= 1.f) v->mph[k] -= 1.f; src += v->mph[k] < 0.5f ? 1.f : -1.f; }
+				src *= v->nmode == 5 ? 0.33f : 0.6f;
+			}
+			for (int o = 0; o < 2; o++) { hi = src - v->nlo - v->nq * v->nbd; v->nbd += v->nf * hi; v->nlo += v->nf * v->nbd; }   // 2x oversampled: stays stable up top
 			if (v->nbd > 8.f) v->nbd = 8.f; else if (v->nbd < -8.f) v->nbd = -8.f;
-			nOut = v->nmode == 0 ? v->nlo : v->nmode == 1 ? v->nbd * 0.8f : hi;
+			nOut = v->nmode == 0 ? v->nlo : v->nmode == 1 || v->nmode == 6 ? v->nbd * 0.8f : hi;
 		}
 		// clap bursts: the noise re-hits a few times before its real decay
 		if (v->burstLeft) {
@@ -515,14 +527,14 @@ void engPatternQueue(int p) { if (p < 0 || p >= NPAT) return; if (gPlaying) gQue
 // presets: TABLE POS SCAN S.TIME FM WAVE W.OCT W.DEC | TUNE DROP P.TIME SHAPE BODY DECAY CLICK DRIVE |
 //          NOISE N.DEC COLOR RES N.MODE BURST FILTER CRUSH | LEVEL PAN SEND CHOKE VEL LEN RATE XY
 static const float KIT[8][NP] = {
-	/* KICK  */ {0.00f, 0.05f, 0.80f, 0.30f, 0.10f, 0.45f, 0.50f, 0.35f,  0.10f, 0.62f, 0.42f, 0.00f, 0.95f, 0.66f, 0.55f, 0.30f,  0.00f, 0.20f, 0.50f, 0.00f, 0.00f, 0.00f, 1.00f, 0.00f,  0.86f, 0.50f, 0.04f, 0.00f, 0.50f, 15.f / 31, 0.50f, 0.25f},
-	/* SNARE */ {0.43f, 0.20f, 0.70f, 0.20f, 0.25f, 0.45f, 0.50f, 0.30f,  0.40f, 0.30f, 0.25f, 0.20f, 0.55f, 0.38f, 0.25f, 0.25f,  0.85f, 0.58f, 0.68f, 0.30f, 0.25f, 0.00f, 1.00f, 0.00f,  0.74f, 0.48f, 0.40f, 0.00f, 0.60f, 15.f / 31, 0.50f, 0.40f},
-	/* CLAP  */ {0.00f, 0.00f, 0.50f, 0.20f, 0.00f, 0.00f, 0.50f, 0.30f,  0.50f, 0.00f, 0.20f, 0.00f, 0.00f, 0.20f, 0.10f, 0.20f,  1.00f, 0.45f, 0.66f, 0.45f, 0.25f, 0.75f, 1.00f, 0.00f,  0.80f, 0.55f, 0.50f, 0.00f, 0.60f, 15.f / 31, 0.50f, 0.30f},
-	/* CL HAT*/ {0.14f, 0.40f, 0.85f, 0.15f, 0.30f, 0.55f, 0.75f, 0.70f,  0.62f, 0.05f, 0.10f, 0.80f, 0.00f, 0.30f, 0.10f, 0.10f,  0.80f, 0.33f, 0.88f, 0.20f, 0.50f, 0.00f, 1.00f, 0.00f,  0.70f, 0.58f, 0.25f, 1.f / 3, 0.70f, 15.f / 31, 0.50f, 0.50f},
-	/* OP HAT*/ {0.14f, 0.55f, 0.80f, 0.40f, 0.30f, 0.55f, 0.75f, 0.80f,  0.62f, 0.05f, 0.10f, 0.80f, 0.00f, 0.58f, 0.10f, 0.10f,  0.75f, 0.62f, 0.90f, 0.20f, 0.50f, 0.00f, 1.00f, 0.00f,  0.65f, 0.42f, 0.38f, 1.f / 3, 0.60f, 15.f / 31, 0.50f, 0.50f},
-	/* TOM   */ {0.57f, 0.30f, 0.75f, 0.30f, 0.15f, 0.40f, 0.50f, 0.50f,  0.33f, 0.30f, 0.45f, 0.10f, 0.85f, 0.55f, 0.25f, 0.30f,  0.10f, 0.10f, 0.40f, 0.00f, 0.00f, 0.00f, 1.00f, 0.00f,  0.70f, 0.35f, 0.38f, 0.00f, 0.60f, 15.f / 31, 0.50f, 0.40f},
-	/* PERC  */ {0.28f, 0.50f, 0.80f, 0.25f, 0.45f, 0.75f, 0.75f, 0.55f,  0.55f, 0.15f, 0.15f, 0.50f, 0.30f, 0.30f, 0.30f, 0.20f,  0.00f, 0.10f, 0.50f, 0.00f, 0.00f, 0.00f, 1.00f, 0.00f,  0.70f, 0.68f, 0.45f, 0.00f, 0.60f, 15.f / 31, 0.50f, 0.60f},
-	/* ZAP   */ {0.71f, 0.60f, 0.90f, 0.55f, 0.50f, 0.80f, 0.50f, 0.80f,  0.45f, 0.85f, 0.55f, 0.70f, 0.50f, 0.50f, 0.00f, 0.40f,  0.00f, 0.10f, 0.50f, 0.00f, 0.00f, 0.00f, 0.75f, 0.30f,  0.75f, 0.50f, 0.50f, 0.00f, 0.60f, 15.f / 31, 0.50f, 0.70f},
+	/* KICK  */ {0.00f, 0.05f, 0.80f, 0.30f, 0.10f, 0.45f, 0.50f, 0.35f,  0.10f, 0.62f, 0.42f, 0.00f, 0.95f, 0.66f, 0.55f, 0.30f,  0.00f, 0.20f, 0.50f, 0.00f, 0.0000f, 0.00f, 1.00f, 0.00f,  0.86f, 0.50f, 0.04f, 0.00f, 0.50f, 15.f / 31, 0.50f, 0.25f},
+	/* SNARE */ {0.43f, 0.20f, 0.70f, 0.20f, 0.25f, 0.45f, 0.50f, 0.30f,  0.40f, 0.30f, 0.25f, 0.20f, 0.55f, 0.38f, 0.25f, 0.25f,  0.85f, 0.58f, 0.68f, 0.30f, 0.1667f, 0.00f, 1.00f, 0.00f,  0.74f, 0.48f, 0.40f, 0.00f, 0.60f, 15.f / 31, 0.50f, 0.40f},
+	/* CLAP  */ {0.00f, 0.00f, 0.50f, 0.20f, 0.00f, 0.00f, 0.50f, 0.30f,  0.50f, 0.00f, 0.20f, 0.00f, 0.00f, 0.20f, 0.10f, 0.20f,  1.00f, 0.45f, 0.66f, 0.45f, 0.1667f, 0.75f, 1.00f, 0.00f,  0.80f, 0.55f, 0.50f, 0.00f, 0.60f, 15.f / 31, 0.50f, 0.30f},
+	/* CL HAT*/ {0.14f, 0.40f, 0.85f, 0.15f, 0.30f, 0.55f, 0.75f, 0.70f,  0.62f, 0.05f, 0.10f, 0.80f, 0.00f, 0.30f, 0.10f, 0.10f,  0.80f, 0.33f, 0.88f, 0.20f, 0.3333f, 0.00f, 1.00f, 0.00f,  0.70f, 0.58f, 0.25f, 1.f / 3, 0.70f, 15.f / 31, 0.50f, 0.50f},
+	/* OP HAT*/ {0.14f, 0.55f, 0.80f, 0.40f, 0.30f, 0.55f, 0.75f, 0.80f,  0.62f, 0.05f, 0.10f, 0.80f, 0.00f, 0.58f, 0.10f, 0.10f,  0.75f, 0.62f, 0.90f, 0.20f, 0.3333f, 0.00f, 1.00f, 0.00f,  0.65f, 0.42f, 0.38f, 1.f / 3, 0.60f, 15.f / 31, 0.50f, 0.50f},
+	/* TOM   */ {0.57f, 0.30f, 0.75f, 0.30f, 0.15f, 0.40f, 0.50f, 0.50f,  0.33f, 0.30f, 0.45f, 0.10f, 0.85f, 0.55f, 0.25f, 0.30f,  0.10f, 0.10f, 0.40f, 0.00f, 0.0000f, 0.00f, 1.00f, 0.00f,  0.70f, 0.35f, 0.38f, 0.00f, 0.60f, 15.f / 31, 0.50f, 0.40f},
+	/* PERC  */ {0.28f, 0.50f, 0.80f, 0.25f, 0.45f, 0.75f, 0.75f, 0.55f,  0.55f, 0.15f, 0.15f, 0.50f, 0.30f, 0.30f, 0.30f, 0.20f,  0.00f, 0.10f, 0.50f, 0.00f, 0.0000f, 0.00f, 1.00f, 0.00f,  0.70f, 0.68f, 0.45f, 0.00f, 0.60f, 15.f / 31, 0.50f, 0.60f},
+	/* ZAP   */ {0.71f, 0.60f, 0.90f, 0.55f, 0.50f, 0.80f, 0.50f, 0.80f,  0.45f, 0.85f, 0.55f, 0.70f, 0.50f, 0.50f, 0.00f, 0.40f,  0.00f, 0.10f, 0.50f, 0.00f, 0.0000f, 0.00f, 0.75f, 0.30f,  0.75f, 0.50f, 0.50f, 0.00f, 0.60f, 15.f / 31, 0.50f, 0.70f},
 };
 static const char* KITN[8] = {"KICK", "SNARE", "CLAP", "CHAT", "OHAT", "TOM", "PERC", "ZAP"};
 
@@ -557,5 +569,9 @@ void engInit(float sampleRate) {
 	for (int i = 0; i <= SINN; i++) gSin[i] = mm_sin(2.f * PI * (float)i / SINN);
 	genTables(); fxInit();
 	mm_set(gV, 0, sizeof(gV));
+	if (gSong.magic == 0x4D4F4C32) {   // MOL2: N.MODE had 5 positions (LP BP HP GB GB7); now 7
+		for (int t = 0; t < NTRK; t++) gSong.p[t][P_NMODE] = (float)pstep(gSong.p[t][P_NMODE], 5) / 6.f;
+		gSong.magic = SONG_MAGIC;
+	}
 	if (gSong.magic != SONG_MAGIC) engSongDefault(&gSong);
 }

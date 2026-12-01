@@ -60,7 +60,7 @@ static void audioExit(void) {
 
 static int songLoad(void) {
 	FILE* f = fopen(SAVE_PATH, "rb"); if (!f) return 0;
-	static Song s; int ok = fread(&s, 1, sizeof(s), f) == sizeof(s) && s.magic == SONG_MAGIC; fclose(f);
+	static Song s; int ok = fread(&s, 1, sizeof(s), f) == sizeof(s) && (s.magic == SONG_MAGIC || s.magic == SONG_MAGIC_OLD); fclose(f);
 	if (ok) gSong = s;
 	return ok;
 }
