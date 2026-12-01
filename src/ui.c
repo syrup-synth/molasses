@@ -434,6 +434,24 @@ static void buttonPress(int b) {
 }
 
 static int gTouchPage, gScrollDrag;
+// drag across the steps: they turn on with a velocity ramp that follows the finger (moving up = louder, down = softer)
+static int gRamp, gRampDir; static Step gRampWas[NSTEP];
+static void rampTo(int x, int y) {
+	Step* row = gSong.pat[gSong.curPat].s[gTrk]; int len = engTrackLen(gTrk);
+	int s0 = gTouchIdx, base = (s0 / 16) * 16, cx = x < 0 ? 0 : x > BOTW - 1 ? BOTW - 1 : x, s1 = base + cx / 20;
+	if (s0 >= len) return;
+	if (s1 >= len) s1 = len - 1;
+	mm_cpy(row, gRampWas, sizeof(gRampWas));   // the steps as they were, then the ramp over them (dragging back undoes)
+	float rise = (float)(gTouchY0 - y) / 70.f; rise = rise < -1 ? -1 : rise > 1 ? 1 : rise;
+	float lo = 127.f - 100.f * (rise < 0 ? -rise : rise);
+	float v0 = rise > 0.08f ? lo : rise < -0.08f ? 127.f : 100.f, v1 = rise > 0.08f ? 127.f : rise < -0.08f ? lo : 100.f;   // flat drag: paints at 100
+	int n = s1 > s0 ? s1 - s0 : s0 - s1, d = s1 >= s0 ? 1 : -1;
+	for (int k = 0; k <= n; k++) {
+		Step* st = &row[s0 + k * d]; float f = n ? (float)k / (float)n : 1.f;
+		st->on = 1; st->vel = (u8)(v0 + (v1 - v0) * f + 0.5f); if (!st->ratchet) st->ratchet = 1; if (!st->chance) st->chance = 100;
+	}
+	gRampDir = rise > 0.08f ? 1 : rise < -0.08f ? -1 : 0; gChanged = 1;
+}
 static void touchScroll(int x) {   // the bar: the window follows the finger
 	int tw = BOTW * 8 / NCOL; float f = (float)(x - tw / 2) / (float)(BOTW - tw); f = f < 0 ? 0 : f > 1 ? 1 : f;
 	gScrollT = gScroll = f * (float)(NCOL - 8); gScrollDrag = 1;
@@ -442,7 +460,7 @@ static void touchDown(int x, int y) {
 	gTouchX0 = x; gTouchY0 = y; gTouchLastY = y; gTouchT = 0; gTouchMoved = 0; gTouchKind = 0;
 	if (y < STRIP_H) { gTouchKind = 1; gTouchIdx = x / 40; return; }
 	int si = stepAt(x, y);
-	if (si >= 0) { gTouchKind = 2; gTouchIdx = si; return; }
+	if (si >= 0) { gTouchKind = 2; gTouchIdx = si; gRamp = 0; mm_cpy(gRampWas, gSong.pat[gSong.curPat].s[gTrk], sizeof(gRampWas)); return; }
 	if (y >= SL_Y && gPage == PG_KITS && gEdit < 0) { int k = 0, i = kitsHit(x, y, &k); if (i >= 0) { gTouchKind = k; gTouchIdx = i; } return; }
 	if (y >= KN_Y) {
 		if (gEdit >= 0) {
@@ -477,11 +495,13 @@ static void touchHeld(int x, int y, float dt) {
 		gTouchLastY = y;
 	}
 	if (gTouchKind == 8) touchScroll(x);
-	if (gTouchKind == 2 && !gTouchMoved && gTouchT >= 0.35f && gEdit != gTouchIdx && gTouchIdx < engTrackLen(gTrk)) { openStep(gTouchIdx); gTouchKind = 0; }
+	if (gTouchKind == 2 && gEdit < 0 && (gRamp || (dx > 13 || dx < -13))) { gRamp = 1; rampTo(x, y); }
+	if (gTouchKind == 2 && !gRamp && !gTouchMoved && gTouchT >= 0.35f && gEdit != gTouchIdx && gTouchIdx < engTrackLen(gTrk)) { openStep(gTouchIdx); gTouchKind = 0; }
 	if (gTouchKind == 1 && !gTouchMoved && gTouchT >= 0.45f) { gSong.mute ^= (u8)(1 << gTouchIdx); gChanged = 1; toast(gSong.name[gTouchIdx], (gSong.mute >> gTouchIdx) & 1 ? " MUTED" : " ON"); gTouchKind = 0; }
 }
 static void touchUp(void) {
 	if (gTouchKind == 1) { selectTrack(gTouchIdx); engAudition(gTrk, 0.9f); }
+	else if (gTouchKind == 2 && gRamp) { toast(gRampDir > 0 ? "VELOCITY RAMP UP" : gRampDir < 0 ? "VELOCITY RAMP DOWN" : "STEPS PAINTED", 0); gRamp = 0; }
 	else if (gTouchKind == 2) {
 		int i = gTouchIdx;
 		if (i < engTrackLen(gTrk)) {

@@ -19,7 +19,7 @@ Install: scan the QR code with FBI (Remote Install → Scan QR Code). Sound need
 ## The screens
 
 - **Top**: the whole sequencer, always big. Every track shows its own length and playhead (polymeters).
-- **Bottom**: the track strip, the selected track's steps (tap = on / off, hold = step edit) and two rows of knobs (drag up / down). The TONE, SHAPE, MIX and FX pages sit side by side; the slider along the bottom slides between them (or L / R). MIX is a mixer: a tall fader per track with its hit light. FX: tempo, swing, delay, reverb and volume, and each track's send.
+- **Bottom**: the track strip, the selected track's steps (tap = on / off, hold = step edit, drag across = turn them on with a velocity ramp: drag upward for rising velocity, downward for falling, flat to paint) and two rows of knobs (drag up / down). The TONE, SHAPE, MIX and FX pages sit side by side; the slider along the bottom slides between them (or L / R). MIX is a mixer: a tall fader per track with its hit light. FX: tempo, swing, delay, reverb and volume, and each track's send.
 
 Pages (L / R): **TONE** (wave + body), **SHAPE** (noise + out), **MIX** (track faders), **FX** (tempo, swing, delay, reverb, volume, sends), **KITS**, **LINK**.
 

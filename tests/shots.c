@@ -22,6 +22,10 @@ int main(int argc, char** argv) {
 	if (!strcmp(sc, "link")) { gLinkAvail = 1; for (int k = 0; k < 5; k++) { in.down = K_R; step(1); } drag(20, 140, 60); gLinkMsg = "JOINED - FOLLOWING SYRUP"; gLinkRx = 0.2f; }
 	if (!strcmp(sc, "kits")) { for (int k = 0; k < 4; k++) { in.down = K_R; step(1); } tap(100, 80, 2); tap(100, 150, 2); }
 	if (!strcmp(sc, "fx")) { for (int k = 0; k < 3; k++) { in.down = K_R; step(1); } step(30); }
+	if (!strcmp(sc, "ramp")) { tap(130, 5, 2); in.touch = 1; in.tx = 5; in.ty = 35; step(1); for (int k = 1; k <= 16; k++) { in.tx = 5 + k * 19; in.ty = 35 - k * 5; step(1); } in.touch = 0; step(1);
+		const Step* r = gSong.pat[0].s[3]; for (int i = 0; i < 16; i++) printf("%d ", r[i].on ? r[i].vel : 0); printf("\n"); }
+	if (!strcmp(sc, "rampdown")) { tap(130, 5, 2); in.touch = 1; in.tx = 300; in.ty = 30; step(1); for (int k = 1; k <= 10; k++) { in.tx = 300 - k * 12; in.ty = 30 + k * 7; step(1); } in.touch = 0; step(1);
+		const Step* r = gSong.pat[0].s[3]; for (int i = 0; i < 16; i++) printf("%d ", r[i].on ? r[i].vel : 0); printf("\n"); }
 	if (!strcmp(sc, "master")) { in.down = K_R; step(1); in.down = K_R; step(1); step(30); drag(60, 150, 120); step(8); }
 	if (!strcmp(sc, "step")) { tap(130, 5, 2); tap(130, 30, 30); drag(220, 120, 80); in.cx = 0.8f; step(10); in.cx = 0; }
 	uiDraw(top, bot); save(argv[1]); return 0;
