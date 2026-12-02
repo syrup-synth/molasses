@@ -1,0 +1,46 @@
+// Phase 2 sequencer: 128 steps, 1/1 .. 1/64 note lengths, rolls up to 8, GATE note-offs, RANDOM in blocks,
+// STUT, per-track swing and DICE
+#include <stdio.h>
+#include <string.h>
+#include <math.h>
+#include "../src/engine.h"
+extern long gHitLog[256]; extern int gHitN;
+static float L[1 << 20], R[1 << 20];
+static int fails;
+static void check(int ok, const char* what) { printf("%s: %s\n", what, ok ? "ok" : "FAIL"); fails += !ok; }
+static const float SR = 32728; static float sps;
+static void clearAll(void) { for (int q = 0; q < NPAT; q++) memset(&gSong.pat[q], 0, sizeof(Pattern)); gSong.m[M_SWING] = 0; for (int t = 0; t < NTRK; t++) { gSong.p[t][P_LEN] = 15.f / 127; gSong.p[t][P_RATE] = 7.f / 11; gSong.p[t][P_DIR] = 0; gSong.p[t][P_DICE] = 1; gSong.p[t][P_TSWING] = 0; gSong.p[t][P_GATE] = 0; } }
+static Step* on(int t, int i) { Step* s = &gSong.pat[0].s[t][i]; s->on = 1; s->vel = 100; s->ratchet = 1; s->chance = 100; return s; }
+static long hitsFrom(int n) { engTransport(0); engRenderF(L, R, 64); gHitN = 0; long t0 = (long)engSampleClock(); engTransport(1); engRenderF(L, R, n); return t0; }
+int main(void) {
+	gSong.magic = 0; engInit(SR); engSetBpm(120); sps = SR * 60.f / 120.f / 4.f;
+	clearAll(); gSong.p[0][P_LEN] = 127.f / 127; on(0, 100);   // 128 steps: step 100 plays at 100 steps
+	long t0 = hitsFrom((int)(sps * 101)); check(gHitN == 1 && fabs((gHitLog[0] - t0) / sps - 100) < 0.01, "128 steps (step 100)");
+	clearAll(); gSong.p[0][P_RATE] = 11.f / 11; on(0, 0); on(0, 1); on(0, 2); on(0, 3);   // 1/64: four in one 16th
+	t0 = hitsFrom((int)(sps * 1.0f) - 10); check(gHitN == 4 && fabs((gHitLog[3] - t0) / sps - 0.75) < 0.01, "1/64 note length");
+	clearAll(); gSong.p[0][P_RATE] = 2.f / 11; on(0, 0); on(0, 1);   // 1/2T: 16/3 sixteenths apart
+	t0 = hitsFrom((int)(sps * 6)); check(gHitN == 2 && fabs((gHitLog[1] - t0) / sps - 16.0 / 3) < 0.01, "1/2T note length");
+	clearAll(); on(0, 0)->ratchet = 8; t0 = hitsFrom((int)(sps * 1) - 10); check(gHitN == 8, "ROLL x8");
+	// GATE: a long-decay sound let go after a quarter step (after the last test's tails have gone)
+	engTransport(0); engRenderF(L, R, 100000);
+	clearAll(); gSong.p[1][P_DECAY] = 1; gSong.p[1][P_BODY] = 1; gSong.p[1][P_NOISE] = 0; gSong.p[1][P_WAVE] = 0; gSong.p[1][P_LEVEL] = 0.8f; gSong.p[1][P_SEND] = 0; gSong.m[M_VERB] = 0; gSong.m[M_DLY] = 0;
+	on(1, 0); hitsFrom((int)(sps * 1)); float ring = 0; for (int i = (int)(sps * 0.6f); i < (int)(sps * 1); i++) ring = fmaxf(ring, fabsf(L[i]));
+	gSong.pat[0].s[1][0].gate = 1; hitsFrom((int)(sps * 1)); float cut = 0; for (int i = (int)(sps * 0.6f); i < (int)(sps * 1); i++) cut = fmaxf(cut, fabsf(L[i]));
+	for (int k = 0; k < 8; k++) { float m = 0; for (int i = (int)(k * sps / 8); i < (int)((k + 1) * sps / 8); i++) m = fmaxf(m, fabsf(L[i])); printf("%.3f ", m); } printf("\n");
+	printf("  after 0.6 step: rings %.3f, gated %.4f\n", ring, cut); check(ring > 0.05f && cut < ring * 0.05f, "GATE lets go");
+	// RANDOM in blocks of 4: each block of 4 counts plays 4 consecutive steps
+	clearAll(); gSong.p[0][P_DIR] = (float)DIR_RND / (NDIR - 1); gSong.p[0][P_RNDSTP] = 3.f / 15; int ok = 1;
+	for (long j = 0; j < 64; j += 4) { int a = engStepIdx(0, j, 16); ok &= a % 4 == 0; for (int k = 1; k < 4; k++) ok &= engStepIdx(0, j + k, 16) == a + k; }
+	check(ok, "RANDOM STEP blocks of 4");
+	// STUT: a held step repeats
+	clearAll(); gSong.p[0][P_DIR] = (float)DIR_STUT / (NDIR - 1); gStutStep[0] = 5; ok = 1; for (long j = 0; j < 20; j++) ok &= engStepIdx(0, j, 16) == 5;
+	gStutStep[0] = -1; ok &= engStepIdx(0, 7, 16) == 7; check(ok, "STUT holds a step");
+	// per-track swing 75% on track 0 (global 0): its step 1 lands at 1.5
+	clearAll(); gSong.p[0][P_TSWING] = 1.f; on(0, 1); on(1, 1); t0 = hitsFrom((int)(sps * 2));
+	double a1 = -1, b1 = -1; for (int k = 0; k < gHitN; k++) { double x = (gHitLog[k] - t0) / sps; if (x > 1.25) a1 = x; else b1 = x; }
+	printf("  swung %.2f, straight %.2f\n", a1, b1); check(fabs(a1 - 1.5) < 0.02 && fabs(b1 - 1.0) < 0.02, "per-track SWING");
+	// DICE 50%: about half the hits
+	clearAll(); gSong.p[0][P_DICE] = 1.f / 3; gSong.p[0][P_LEN] = 127.f / 127; for (int i = 0; i < 128; i++) on(0, i);
+	hitsFrom((int)(sps * 128) - 10); printf("  dice 50%%: %d of 128\n", gHitN); check(gHitN > 40 && gHitN < 88, "DICE");
+	return fails != 0;
+}

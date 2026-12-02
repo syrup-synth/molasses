@@ -83,7 +83,7 @@ static inline float sinT(float ph) { float x = ph * SINN; int i = (int)x; float 
 static u32 hash2(u32 a, u32 b) { u32 h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA77u; h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; return h; }
 // time (seconds) to a coefficient that falls 60 dB over that time
 static inline float coef60(float sec, float n) { return mm_exp2(-9.966f * n / (sec * SR + 1.f)); }
-static inline int pstep(float v, int n) { int i = (int)(v * (float)(n - 1) + 0.5f); return i < 0 ? 0 : i >= n ? n - 1 : i; }
+
 
 // ---------------------------------------------------------------- parameter info
 const ParamInfo PINFO[NP] = {
@@ -116,8 +116,8 @@ const ParamInfo PINFO[NP] = {
 	{"SEND", "SEND: to the delay and reverb", 0},
 	{"CHOKE", "CHOKE: tracks in the same group cut each other off", 4},
 	{"VEL", "VELOCITY: how much step velocity changes the level", 0},
-	{"LEN", "LENGTH: this track's steps (polymeters)", NSTEP},
-	{"RATE", "RATE: this track's step size", 5},
+	{"LEN", "LENGTH: this track's steps (polymeters, up to 128)", NSTEP},
+	{"RATE", "NOTE LENGTH: this track's step, 1/1 .. 1/64 (T = triplet)", NRATE},
 	{"XY", "XY: how much the circle pad moves this track (X = POS, Y = TUNE)", 0},
 	{"DRUM", "DRUM: level of Syrup's drum engine on this track (bottom = off)", 0},
 	{"KIT", "KIT: Syrup's kits. 808 909 LOFI CHIP PERC, WAVE = made of this track's wavetable", NSKIT},
@@ -135,6 +135,12 @@ const ParamInfo PINFO[NP] = {
 	{"DEC", "DECAY: how long the sweep takes to fall", 0},
 	{"ACC", "ACCENT: hard hits (velocity 92+) open it further, harder, and stack", 0},
 	{"GLIDE", "GLIDE: how long a SLIDE step takes to get there", 0},
+	{"DIR", "PLAY ORDER: FWD, REV, PING-PONG, RANDOM, STUT (hold a step while it plays)", NDIR},
+	{"RND.ST", "RANDOM STEP: RANDOM jumps in blocks this long", 16},
+	{"SWING", "SWING for this track (GLOBAL = the FX page's)", 0},
+	{"DICE", "DICE: how likely each hit is to play", 0},
+	{"GATE", "GATE: how long notes hold (AUTO = drums ring, 303 half a step)", 33},
+	{"", "", 0}, {"", "", 0}, {"", "", 0},
 };
 const ParamInfo MINFO[NM] = {
 	{"BPM", "TEMPO", 201},
@@ -149,7 +155,7 @@ const ParamInfo MINFO[NM] = {
 const ParamInfo LINFO[NL + 4] = {
 	{"VEL", "STEP VELOCITY (circle pad up / down)", 127},
 	{"NUDGE", "NUDGE: early / late (circle pad left / right)", 0},
-	{"RATCH", "RATCHET: repeats inside the step", 4},
+	{"ROLL", "ROLL: repeats inside the step", 8},
 	{"PROB", "CHANCE: how often the step plays", 0},
 	{"L.POS", "LOCK WT POS for this step (bottom = off)", 0},
 	{"L.TUN", "LOCK TUNE for this step (bottom = off)", 0},
@@ -169,8 +175,9 @@ const ParamInfo XINFO[NX] = {
 const char* TABLE_NAMES[NTAB] = {"BASIC", "METAL", "FORMANT", "HARMONIC", "FOLD", "PULSE", "BITS", "GRIT"};
 const char* TABLE_SHORT[NTAB] = {"BASIC", "METAL", "FORMT", "HARMO", "FOLD", "PULSE", "BITS", "GRIT"};
 static const char* NMODE_N[7] = {"LP", "BP", "HP", "GB", "GB7", "MTL", "BELL"};
-static const char* RATE_N[5] = {"1/32", "1/16T", "1/16", "1/8T", "1/8"};
-static const float RATE_M[5] = {0.5f, 2.f / 3.f, 1.f, 4.f / 3.f, 2.f};
+static const char* RATE_N[NRATE] = {"1/1", "1/2", "1/2T", "1/4", "1/4T", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/32T", "1/64"};
+static const float RATE_M[NRATE] = {16.f, 8.f, 16.f / 3.f, 4.f, 8.f / 3.f, 2.f, 4.f / 3.f, 1.f, 2.f / 3.f, 0.5f, 1.f / 3.f, 0.25f};   // a step, in 16ths
+#define RATE_1_16 7
 static float stepsPerSample(void);
 static const int DTIME_S[6] = {1, 2, 3, 4, 6, 8};
 
@@ -193,6 +200,11 @@ int engScaleNote(int scale, int key, int oct, int i) {   // like CyDrums' PAD mo
 void engNoteName(int note, char* o) {
 	static const char* NN[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 	int k = 0; const char* a = NN[note % 12]; while (*a) o[k++] = *a++; int oc = note / 12 - 1; if (oc < 0) { o[k++] = '-'; oc = -oc; } o[k++] = (char)('0' + oc % 10); o[k] = 0;
+}
+void fmtGate(int g, char* o) {   // g / 4 steps: 1/4, 1/2, 3/4, 1, 1.25 ...
+	int k = 0; if (g >= 4) k = mm_itoa(g / 4, o);
+	if (g % 4) { if (g >= 4) o[k++] = '.'; else o[k++] = '0', o[k++] = '.'; static const char* F[4] = {"", "25", "5", "75"}; const char* f = F[g % 4]; while (*f) o[k++] = *f++; }
+	o[k++] = 'S'; o[k++] = 'T'; o[k] = 0;
 }
 static void fmtPct(float v, char* o) { int k = mm_itoa((int)(v * 100.f + 0.5f), o); o[k] = 0; }
 static void fmtBip(float v, char* o) { int i = (int)((v - 0.5f) * 200.f + (v >= 0.5f ? 0.5f : -0.5f)); int k = 0; if (i > 0) o[k++] = '+'; mm_itoa(i, o + k); }
@@ -229,7 +241,12 @@ void engFmtParam(int idx, float v, char* o, int n) {
 	case P_CRUSH: if (v < 0.01f) { mm_str(o, n, "OFF", 0, 0); return; } if (v < 0.1f) { mm_str(o, n, "CHIP", 0, 0); return; } { int k = mm_itoa(12 - (int)(v * 10.f), o); o[k++] = 'B'; o[k] = 0; } return;
 	case P_CHOKE: { static const char* C[4] = {"OFF", "A", "B", "C"}; mm_str(o, n, C[pstep(v, 4)], 0, 0); return; }
 	case P_LEN: mm_itoa(pstep(v, NSTEP) + 1, o); return;
-	case P_RATE: mm_str(o, n, RATE_N[pstep(v, 5)], 0, 0); return;
+	case P_RATE: mm_str(o, n, RATE_N[pstep(v, NRATE)], 0, 0); return;
+	case P_DIR: { static const char* DN[NDIR] = {"FWD", "REV", "PING", "RND", "STUT"}; mm_str(o, n, DN[pstep(v, NDIR)], 0, 0); return; }
+	case P_RNDSTP: mm_itoa(pstep(v, 16) + 1, o); return;
+	case P_TSWING: if (v < 0.02f) { mm_str(o, n, "GLOBAL", 0, 0); return; } { int k = mm_itoa(50 + (int)((v - 0.02f) / 0.98f * 25.f + 0.5f), o); o[k++] = '%'; o[k] = 0; } return;
+	case P_DICE: { int k = mm_itoa(25 + (int)(v * 75.f + 0.5f), o); o[k++] = '%'; o[k] = 0; return; }
+	case P_GATE: { int g = pstep(v, 33); if (!g) { mm_str(o, n, "AUTO", 0, 0); return; } fmtGate(g, o); return; }
 	case P_SYR: if (v < 0.01f) { mm_str(o, n, "OFF", 0, 0); return; } fmtPct(v, o); return;
 	case P_SKIT: mm_str(o, n, SKIT_NAMES[pstep(v, NSKIT)], 0, 0); return;
 	case P_SSND: { int t = gFmtTrk >= 0 && gFmtTrk < NTRK ? gFmtTrk : 0; mm_str(o, n, (pstep(gSong.p[t][P_SKIT], NSKIT) == 4 ? SSND_P : SSND_D)[pstep(v, NSSND)], 0, 0); return; }
@@ -337,7 +354,7 @@ typedef struct {   // the 303 layer (see bassRun)
 	float amp, atk, atkInc, dC, rC, fenv, fC, acc, wow, cut, res, envAmt, accAmt, drv, lvl;
 } Bass;
 typedef struct {
-	int on, dying; unsigned t;
+	int on, dying; unsigned t, offAt;   // offAt: the GATE's note-off (0 = none)
 	float vel;
 	float phB, phW, base, drop, ep, pc16, woct;
 	float es, sc16, pos, scan; const float (*tab)[TLEN];
@@ -680,10 +697,13 @@ static void voiceStart(int t, float vel, const Step* st, int si) {
 	v->send = P[P_SEND] * P[P_SEND];
 	syStart(v, P, tuneMidi(tune) - 60.f + semis);
 	{   // the 303 layer: held for half a step, or right up to the next one when that one slides; a pad holds it
-		int gate;
+		int gate, g = st && st->gate ? st->gate : pstep(P[P_GATE], 33);
+		float rm = RATE_M[pstep(gSong.p[t][P_RATE], NRATE)];
 		if (st && si >= 0) {
-			float rm = RATE_M[pstep(gSong.p[t][P_RATE], 5)]; int len = engTrackLen(t); const Step* nx = &gSong.pat[gSong.curPat].s[t][(si + 1) % len];
-			gate = (int)((nx->on && nx->slide ? 1.04f : 0.5f) * rm / stepsPerSample());
+			int len = engTrackLen(t); const Step* nx = &gSong.pat[gSong.curPat].s[t][(si + 1) % len];
+			if (nx->on && nx->slide) gate = (int)(1.04f * rm / stepsPerSample());   // tied into a slide
+			else gate = (int)((g ? (float)g * 0.25f : 0.5f) * rm / stepsPerSample());
+			if (g && !(nx->on && nx->slide)) v->offAt = (unsigned)((float)g * 0.25f * rm / stepsPerSample()) + 1;   // GATE: drums let go too
 		} else gate = gAudHold[t] ? -1 : (int)(0.18f * SR);
 		Voice* from = gV[t][1].dying && gV[t][1].bs.on ? &gV[t][1] : (Voice*)0;
 		bassStart(v, t, P, (float)(int)(tuneMidi(tune) + 0.5f) + semis, vel, from, slide, gate);
@@ -756,6 +776,7 @@ static void voiceRun(Voice* v, int off, int n) {
 		}
 		if (v->crushL > 0) y = (float)mfloor(y * v->crushL + 0.5f) / v->crushL;
 		y *= v->vel * v->fade;
+		if (v->offAt && v->t == v->offAt && !v->dying) { v->dying = 1; v->fadeC = coef60(0.03f, 1); v->bs.gate = 1; }   // GATE: the note lets go
 		if (v->dying) { v->fade *= v->fadeC; }
 		{ float a = y * v->gl, b = y * v->gr; a = a < 0 ? -a : a; b = b < 0 ? -b : b; if (a > gPkT) gPkT = a; if (b > gPkT) gPkT = b; }
 		gBusL[i] += y * v->gl; gBusR[i] += y * v->gr; gSend[i] += y * v->send;
@@ -844,16 +865,24 @@ static float stepsPerSample(void) { float v = gVari; v = v < 0.5f ? 0.5f : v > 2
 
 // does step j of track t play this time round? probability, or a trig condition (Elektron's set)
 volatile int gSongIdx, gSongRep, gPerfRand; volatile float gStutLen, gVari = 1.f;
-int engStepIdx(int t, long j, int len) {   // FWD, REV, PING-PONG, RANDOM (the same random step for the same count)
+volatile int gStutStep[NTRK] = {-1, -1, -1, -1, -1, -1, -1, -1};
+int engStepIdx(int t, long j, int len) {   // FWD, REV, PING-PONG, RANDOM (in RND STEP blocks; the same each time round), STUT
 	if (len < 1) return 0;
-	int d = gPerfRand ? DIR_RND : gSong.dir[t] % NDIR;
+	int d = gPerfRand ? DIR_RND : pstep(gSong.p[t][P_DIR], NDIR);
 	if (j < 0) j = 0;
 	switch (d) {
 	case DIR_REV: return len - 1 - (int)(j % len);
 	case DIR_PING: { if (len < 2) return 0; long P = 2L * len - 2, k = j % P; return (int)(k < len ? k : P - k); }
-	case DIR_RND: { u32 h = (u32)j * 2654435761u ^ (u32)(t + 1) * 40503u ^ (u32)gRunSeed * 2246822519u; h ^= h >> 15; h *= 2246822519u; h ^= h >> 13; return (int)(h % (u32)len); }
+	case DIR_RND: { int b = pstep(gSong.p[t][P_RNDSTP], 16) + 1; long blk = j / b; u32 h = (u32)blk * 2654435761u ^ (u32)(t + 1) * 40503u ^ (u32)gRunSeed * 2246822519u; h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+		int nb = (len + b - 1) / b; return (int)(((h % (u32)nb) * (u32)b + (u32)(j % b)) % (u32)len); }
+	case DIR_STUT: { int s = gStutStep[t]; if (s >= 0 && s < len) return s; return (int)(j % len); }   // a held step repeats
 	default: return (int)(j % len);
 	}
+}
+static int diceOk(int t, long j) {   // DICE: each hit plays this often (the same roll for the same count)
+	float d = gSong.p[t][P_DICE]; if (d >= 0.995f) return 1;
+	u32 h = (u32)j * 374761393u ^ (u32)(t + 7) * 668265263u ^ (u32)gRunSeed * 2654435761u; h ^= h >> 13; h *= 1274126177u; h ^= h >> 16;
+	return (float)(h & 0xFFFF) / 65536.f < 0.25f + 0.75f * d;
 }
 static void songStart(void) {   // PLAY in SONG mode: from the first entry
 	gSongIdx = 0; gSongRep = 0;
@@ -890,9 +919,9 @@ static int stepPlays(int t, long j, int len, const Pattern* pat, int depth) {
 static int gatherEvents2(double from, double p0, double p1, float sps16, Ev* ev, int maxEv) {
 	int ne = 0;
 	if (!gPlaying) return 0;
-	float swing = gSong.m[M_SWING] * 0.5f;
 	for (int t = 0; t < NTRK; t++) {
-		float rm = RATE_M[pstep(gSong.p[t][P_RATE], 5)]; int len = engTrackLen(t);
+		float ts = gSong.p[t][P_TSWING], swing = ts < 0.02f ? gSong.m[M_SWING] * 0.5f : (ts - 0.02f) / 0.98f * 0.5f;   // the track's own, or the FX page's
+		float rm = RATE_M[pstep(gSong.p[t][P_RATE], NRATE)]; int len = engTrackLen(t);
 		long j0 = (long)(from / rm) - 2, j1 = (long)(p1 / rm) + 2; if (j0 < 0) j0 = 0;
 		for (long j = j0; j <= j1; j++) {
 			// the pattern playing at this step's bar
@@ -900,11 +929,12 @@ static int gatherEvents2(double from, double p0, double p1, float sps16, Ev* ev,
 			int si = engStepIdx(t, j, len); const Step* st = &pat->s[t][si];
 			if (!st->on) continue;
 			double tm = (double)j * rm + ((j & 1) ? swing * rm : 0) + (double)st->nudge / 133.3 * rm;
-			int R = st->ratchet < 1 ? 1 : st->ratchet > 4 ? 4 : st->ratchet;
+			int R = st->ratchet < 1 ? 1 : st->ratchet > 8 ? 8 : st->ratchet;
 			for (int r = 0; r < R; r++) {
 				double e = tm + (double)r * rm / R;
 				if (e < from || e >= p1) continue;
 				if (st->chance != 100 && !stepPlays(t, j, len, pat, 0)) break;
+				if (!r && !diceOk(t, j)) break;
 				if (engSilent(t)) continue;
 				if (ne < maxEv) { ev[ne].off = (int)floorx((e - p0) / sps16 + 0.5); ev[ne].t = t; ev[ne].vel = (float)st->vel / 127.f * (r ? 0.85f : 1.f); ev[ne].st = st; ev[ne].at = e; ev[ne].si = si; ne++; }
 			}
@@ -1093,7 +1123,7 @@ static void renderChunk(float* l, float* r, int n) {
 	if (gPlaying) {
 		gPos16 = p1;
 		if (stOn) { stReal += p1 - p0; if (gPos16 >= stA + stL) { gPos16 -= stL; gDoneTo -= stL; } }   // round the stutter loop
-		for (int t = 0; t < NTRK; t++) { float rm = RATE_M[pstep(gSong.p[t][P_RATE], 5)]; int len = engTrackLen(t); gPlayStep[t] = engStepIdx(t, (long)(gPos16 / rm), len); }
+		for (int t = 0; t < NTRK; t++) { float rm = RATE_M[pstep(gSong.p[t][P_RATE], NRATE)]; int len = engTrackLen(t); gPlayStep[t] = engStepIdx(t, (long)(gPos16 / rm), len); }
 	}
 	for (int i = 0; i < n; i++) { l[i] = gBusL[i]; r[i] = gBusR[i]; }
 	fxRun(l, r, n, 1.f / sps16);
@@ -1132,7 +1162,7 @@ void engLinkFollow(int step, int mod, int bpm, double offset16) {
 	double c = d * 0.3; if (c > 0.08) c = 0.08; if (c < -0.08) c = -0.08;
 	gLkPos = c; gLkCmd = 3;
 }
-float engTrackRate(int t) { return RATE_M[pstep(gSong.p[t][P_RATE], 5)]; }
+float engTrackRate(int t) { return RATE_M[pstep(gSong.p[t][P_RATE], NRATE)]; }
 double engPos16(void) { return gPlaying ? gPos16 : -1.0; }
 int engStepNow(void) { return gPlaying ? (int)((long)gPos16 & 255) : -1; }
 
@@ -1174,14 +1204,19 @@ static const int ROLE_SND[NTRK] = {0, 1, 4, 2, 3, 6, 8, 9};   // the DRUM row's 
 static void bassRowDefault(float* p) {   // 303 off; SQUELCH as Syrup has it
 	p[P_BASS] = 0; p[P_BWAVE] = 0; p[P_BCUT] = 0.45f; p[P_BRES] = 0.55f; p[P_BENV] = 0.45f; p[P_BDEC] = 0.431f; p[P_BACC] = 0.5f; p[P_GLIDE] = 0.35f;
 }
+static void seqRowDefault(float* p) {   // forward, random in single steps, the global swing, every hit, AUTO gate
+	p[P_DIR] = 0; p[P_RNDSTP] = 0; p[P_TSWING] = 0; p[P_DICE] = 1.f; p[P_GATE] = 0; p[P_SEQ5] = p[P_SEQ6] = p[P_SEQ7] = 0;
+}
 static void drumRowDefault(float* p, int t) {   // DRUM layer off, the kit's drum for this track, the SOUND knobs centred
 	p[P_SYR] = 0; p[P_SKIT] = 0; p[P_SSND] = (float)ROLE_SND[t & 7] / (NSSND - 1);
 	p[P_PENV] = 0.5f; p[P_PDEC] = 0.5402f; p[P_SDEC] = 0.5f; p[P_STONE] = 0.5f; p[P_SDRV] = 0;
-	bassRowDefault(p);
+	bassRowDefault(p); seqRowDefault(p);
 }
 void engKitPreset(Song* s, int t, int kind) {
 	for (int k = 0; k < NP5; k++) s->p[t][k] = KIT[kind][k];
 	drumRowDefault(s->p[t], kind);
+	{ static const int R5[5] = {9, 8, 7, 6, 5}; float* q = s->p[t];   // this table keeps the old LEN (of 32) and RATE (of 5)
+	  q[P_LEN] = (float)pstep(q[P_LEN], NSTEP7) / (float)(NSTEP - 1); q[P_RATE] = (float)R5[pstep(q[P_RATE], 5)] / (float)(NRATE - 1); }
 	mm_str(s->name[t], 8, KITN[kind], 0, 0);
 }
 
@@ -1207,15 +1242,35 @@ void engSongDefault(Song* s) {
 	put(p, 3, 6, 90); p->s[3][6].ratchet = 3;
 }
 
-static void patWiden(Pattern* d, const Pattern6* o) {   // a MOL6 pattern: steps without a note
+static void patWiden6(Pattern* d, const Pattern6* o) {   // a MOL6 pattern: 32 steps without a note
+	mm_set(d, 0, sizeof(*d));
 	for (int t = 0; t < NTRK; t++) for (int i = 0; i < NSTEP; i++) {
-		const Step6* a = &o->s[t][i]; Step* b = &d->s[t][i]; mm_set(b, 0, sizeof(*b));
+		Step* b = &d->s[t][i]; b->vel = 100; b->ratchet = 1; b->chance = 100;
+		if (i >= NSTEP7) continue;
+		const Step6* a = &o->s[t][i];
 		b->on = a->on; b->vel = a->vel; b->nudge = a->nudge; b->ratchet = a->ratchet; b->chance = a->chance; mm_cpy(b->lock, a->lock, sizeof(b->lock));
 	}
 }
-#define UPGRADE(o, NPX) do { Song* s = &gSong; mm_set(s, 0, sizeof(*s)); s->magic = SONG_MAGIC; mm_cpy(s->name, o.name, sizeof(o.name)); \
-	for (int t = 0; t < NTRK; t++) { if (NPX <= NP5) drumRowDefault(s->p[t], t); else bassRowDefault(s->p[t]); for (int k = 0; k < NPX; k++) s->p[t][k] = o.p[t][k]; } \
-	mm_cpy(s->m, o.m, sizeof(o.m)); for (int q = 0; q < NPAT; q++) patWiden(&s->pat[q], &o.pat[q]); s->curPat = o.curPat; s->mute = o.mute; \
+static void patWiden7(Pattern* d, const Pattern7* o) {   // a MOL7 pattern: 32 steps, no gate
+	mm_set(d, 0, sizeof(*d));
+	for (int t = 0; t < NTRK; t++) for (int i = 0; i < NSTEP; i++) {
+		Step* b = &d->s[t][i]; b->vel = 100; b->ratchet = 1; b->chance = 100;
+		if (i >= NSTEP7) continue;
+		const Step7* a = &o->s[t][i];
+		b->on = a->on; b->vel = a->vel; b->nudge = a->nudge; b->ratchet = a->ratchet; b->chance = a->chance; mm_cpy(b->lock, a->lock, sizeof(b->lock)); b->note = a->note; b->slide = a->slide;
+	}
+}
+static void seqFix(Song* s, const u8* dir) {   // a song from before MOL8: LEN was out of 32, RATE had 5 positions; the SEQ row
+	static const int R5[5] = {9, 8, 7, 6, 5};   // 1/32 1/16T 1/16 1/8T 1/8
+	for (int t = 0; t < NTRK; t++) {
+		float* p = s->p[t]; int len = pstep(p[P_LEN], NSTEP7) + 1; p[P_LEN] = (float)(len - 1) / (float)(NSTEP - 1);
+		p[P_RATE] = (float)R5[pstep(p[P_RATE], 5)] / (float)(NRATE - 1);
+		seqRowDefault(p); if (dir) p[P_DIR] = (float)(dir[t] % 4) / (float)(NDIR - 1);
+	}
+}
+#define UPGRADE(o, NPX, W) do { Song* s = &gSong; mm_set(s, 0, sizeof(*s)); s->magic = SONG_MAGIC; mm_cpy(s->name, o.name, sizeof(o.name)); \
+	for (int t = 0; t < NTRK; t++) { if (NPX <= NP5) drumRowDefault(s->p[t], t); else if (NPX <= NP6) bassRowDefault(s->p[t]); for (int k = 0; k < NPX; k++) s->p[t][k] = o.p[t][k]; } \
+	mm_cpy(s->m, o.m, sizeof(o.m)); for (int q = 0; q < NPAT; q++) W(&s->pat[q], &o.pat[q]); s->curPat = o.curPat; s->mute = o.mute; \
 	mm_cpy(s->x, o.x, sizeof(o.x)); mm_cpy(s->dtype, o.dtype, sizeof(o.dtype)); mm_cpy(s->locks, o.locks, sizeof(o.locks)); mm_cpy(s->nlocks, o.nlocks, sizeof(o.nlocks)); \
 	s->xyTarget[0] = o.xyTarget[0]; s->xyTarget[1] = o.xyTarget[1]; s->tc = o.tc; s->tcStrength = o.tcStrength; } while (0)
 void engInit(float sampleRate) {
@@ -1234,10 +1289,14 @@ void engInit(float sampleRate) {
 			mm_set(o.locks, 0, sizeof(o.locks)); mm_set(o.nlocks, 0, sizeof(o.nlocks));
 			o.xyTarget[0] = XYT_POS; o.xyTarget[1] = XYT_TUNE; o.tc = TC_16; o.tcStrength = 100;
 		}
-		UPGRADE(o, NP5);   // > MOL7: the DRUM and 303 rows off, no notes
+		UPGRADE(o, NP5, patWiden6); seqFix(&gSong, 0);   // > MOL8: the DRUM and 303 rows off, no notes
 	} else if (gSong.magic == SONG_MAGIC_MOL6) {
 		static Song6 o; mm_cpy(&o, &gSong, sizeof(o));
-		UPGRADE(o, NP6); mm_cpy(gSong.opt, o.opt, sizeof(o.opt));   // > MOL7: the 303 row off, no notes
+		UPGRADE(o, NP6, patWiden6); seqFix(&gSong, 0); mm_cpy(gSong.opt, o.opt, sizeof(o.opt));   // > MOL8: the 303 row off, no notes
+	} else if (gSong.magic == SONG_MAGIC_MOL7) {
+		static Song7 o; mm_cpy(&o, &gSong, sizeof(o));
+		UPGRADE(o, NP7, patWiden7); seqFix(&gSong, o.dir); mm_cpy(gSong.opt, o.opt, sizeof(o.opt));   // > MOL8: 128 steps, the SEQ row
+		mm_cpy(gSong.chainPat, o.chainPat, sizeof(o.chainPat)); mm_cpy(gSong.chainRep, o.chainRep, sizeof(o.chainRep)); gSong.chainN = o.chainN; gSong.chainLoop = o.chainLoop; gSong.songOn = o.songOn;
 	}
 	if (gSong.magic == SONG_MAGIC && !gSong.opt[OPT_SET]) optDefault(&gSong);   // MIDI and the click: not set yet
 	if (gSong.opt[OPT_OCT] < 3 || gSong.opt[OPT_OCT] > 7) gSong.opt[OPT_OCT] = 5;   // the pads' octave (a MOL6 song had none)

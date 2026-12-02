@@ -4,12 +4,13 @@
 #   1 KICK  2 SNARE  3 CLAP  4 CLOSED HAT  5 OPEN HAT  6 TOM / LOW  7 PERC  8 FX
 import math, os
 
-NP = 48
+NP = 56
 P = dict(TABLE=0, POS=1, SCAN=2, STIME=3, FM=4, WAVE=5, WOCT=6, WDEC=7, TUNE=8, DROP=9, PTIME=10, SHAPE=11, BODY=12,
          DECAY=13, CLICK=14, DRIVE=15, NOISE=16, NDEC=17, COLOR=18, RES=19, NMODE=20, BURST=21, FILTER=22, CRUSH=23,
          LEVEL=24, PAN=25, SEND=26, CHOKE=27, VEL=28, LEN=29, RATE=30, XY=31,
          SYR=32, SKIT=33, SSND=34, PENV=35, PDEC=36, SDEC=37, STONE=38, SDRV=39,
-         BASS=40, BWAVE=41, BCUT=42, BRES=43, BENV=44, BDEC=45, BACC=46, GLIDE=47)
+         BASS=40, BWAVE=41, BCUT=42, BRES=43, BENV=44, BDEC=45, BACC=46, GLIDE=47,
+         DIR=48, RNDSTP=49, TSWING=50, DICE=51, GATE=52)
 SKITS = ["808", "909", "LOFI", "CHIP", "PERC", "WAVE"]
 ROLE_SND = [0, 1, 4, 2, 3, 6, 8, 9]
 TABLES = ["BASIC", "METAL", "FORMANT", "HARMONIC", "FOLD", "PULSE", "BITS", "GRIT"]
@@ -34,7 +35,8 @@ def voice(name, table="BASIC", pos=0.0, scan=0.0, sweep=0.03, fm=0.0, wave=0.0, 
     p[P["FILTER"]] = 1.0 if filt is None else cl(lg(filt / 60) / 8); p[P["CRUSH"]] = crush
     if mode.startswith("GB"): p[P["COLOR"]] = cl(lg(color / 2 / 60) / 8)   # GB: color = the register clock
     p[P["LEVEL"]] = level; p[P["PAN"]] = cl(0.5 + pan / 2); p[P["SEND"]] = send; p[P["CHOKE"]] = choke / 3
-    p[P["VEL"]] = vel; p[P["LEN"]] = 15 / 31; p[P["RATE"]] = 0.5; p[P["XY"]] = xy
+    p[P["VEL"]] = vel; p[P["LEN"]] = 15 / 127; p[P["RATE"]] = 7 / 11; p[P["XY"]] = xy   # 16 steps of 1/16
+    p[P["DICE"]] = 1.0
     # DRUM: Syrup's drum engine (snd None = the track role's drum, filled in below)
     p[P["SYR"]] = drum; p[P["SKIT"]] = SKITS.index(skit) / 5; p[P["SSND"]] = -1 if snd is None else snd / 9
     p[P["PENV"]] = cl(0.5 + penv / 72); p[P["PDEC"]] = cl(lg(pdec / 0.002) / 8); p[P["SDEC"]] = cl(0.5 + lg(sdec) / 4)

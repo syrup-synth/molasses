@@ -9,7 +9,8 @@ typedef int8_t s8;
 typedef uint32_t u32;
 
 #define NTRK 8        // tracks (one drum voice each)
-#define NSTEP 32      // steps per track per pattern
+#define NSTEP 128     // steps per track per pattern (CyDrums: 1..128)
+#define NSTEP7 32     // a MOL7 song and older had 32
 #define NPAT 8        // patterns
 #define NTAB 8        // built-in wavetables
 #define TFR 16        // frames per table
@@ -29,8 +30,12 @@ enum {
 	P_SYR, P_SKIT, P_SSND, P_PENV, P_PDEC, P_SDEC, P_STONE, P_SDRV,
 	// 303: Syrup's SQUELCH (and a 303's saw / square) through Syrup's acid / dirty filter, as an instrument layer
 	P_BASS, P_BWAVE, P_BCUT, P_BRES, P_BENV, P_BDEC, P_BACC, P_GLIDE,
+	// SEQ: how the track's sequence plays (CyDrums' sequence settings)
+	P_DIR, P_RNDSTP, P_TSWING, P_DICE, P_GATE, P_SEQ5, P_SEQ6, P_SEQ7,
 	NP
 };
+#define NP7 48   // a MOL7 song: six rows
+#define NRATE 12 // note lengths: 1/1 .. 1/64 with triplets
 #define NP5 32   // a MOL5 song had the first four rows only
 #define NP6 40   // a MOL6 song: five rows
 #define NBWAVE 3 // SQUELCH, SAW, SQUARE
@@ -53,10 +58,13 @@ typedef struct {
 	u8 lock[NL];
 	u8 note;           // MOL7: 0 = the track's own pitch; else a MIDI note (60 = C4 = as tuned), like CyDrums' step NOTE
 	u8 slide;          // MOL7: 1 = slide into this note from the last one (303 slide: legato + glide)
+	u8 gate;           // MOL8: note-off time (CyDrums' OFF TIM): 0 = the track's GATE; else gate / 4 steps
 } Step;
 typedef struct { u8 on, vel; s8 nudge; u8 ratchet, chance, lock[NL]; } Step6;   // MOL6 and older: no note
+typedef struct { u8 on, vel; s8 nudge; u8 ratchet, chance, lock[NL], note, slide; } Step7;   // MOL7: no gate
 typedef struct { Step s[NTRK][NSTEP]; } Pattern;
-typedef struct { Step6 s[NTRK][NSTEP]; } Pattern6;
+typedef struct { Step6 s[NTRK][NSTEP7]; } Pattern6;
+typedef struct { Step7 s[NTRK][NSTEP7]; } Pattern7;
 
 #define NLOCK 64      // parameter locks per pattern (Elektron-style lock pool)
 typedef struct { u8 trk, step, par, val; } Lock;   // val: 0..255 -> 0..1
@@ -72,12 +80,12 @@ extern volatile float gMeter[NTRK], gMeterL, gMeterR;   // peaks since the UI la
 enum { XYT_POS, XYT_TUNE, XYT_DECAY, XYT_FM, XYT_COLOR, XYT_FILTER, XYT_DRIVE, XYT_SEND, NXYT };
 extern const char* XYT_NAMES[NXYT];
 
-#define SONG_BODY(NPX) \
+#define SONG_BODY(NPX, PATT) \
 	u32 magic; \
 	char name[NTRK][8]; \
 	float p[NTRK][NPX]; \
 	float m[NM]; \
-	Pattern6 pat[NPAT]; \
+	PATT pat[NPAT]; \
 	int curPat; \
 	u8 mute; \
 	float x[8]; \
@@ -86,8 +94,9 @@ extern const char* XYT_NAMES[NXYT];
 	u8 nlocks[NPAT]; \
 	u8 xyTarget[2]; \
 	u8 tc, tcStrength;
-typedef struct { SONG_BODY(NP5) } Song5;   // MOL5 and older (MOL2..4 are shorter prefixes of it)
-typedef struct { SONG_BODY(NP6) u8 opt[16]; } Song6;   // MOL6: the DRUM row, the options
+typedef struct { SONG_BODY(NP5, Pattern6) } Song5;   // MOL5 and older (MOL2..4 are shorter prefixes of it)
+typedef struct { SONG_BODY(NP6, Pattern6) u8 opt[16]; } Song6;
+typedef struct { SONG_BODY(NP7, Pattern7) u8 opt[16]; u8 dir[NTRK]; u8 chainPat[NCHAIN], chainRep[NCHAIN]; u8 chainN, chainLoop, songOn; } Song7;   // MOL7
 typedef struct {
 	u32 magic;
 	char name[NTRK][8];
@@ -105,12 +114,11 @@ typedef struct {
 	u8 xyTarget[2];    // XYT_*
 	u8 tc, tcStrength; // MPC-style timing correct: TC_* and strength 0..100 (were spare bytes in MOL5)
 	u8 opt[16];        // MOL6: MIDI, the click, the pads' scale (OPT_*); all 0 = the defaults
-	// added later in MOL7 (an earlier MOL7 save ends before here: all 0 = forward, no song)
-	u8 dir[NTRK];      // each track's play order: DIR_*
+	u8 dir7[NTRK];     // (MOL7 kept the play order here; now it's the DIR knob)
 	u8 chainPat[NCHAIN], chainRep[NCHAIN];   // SONG: patterns in order, each played chainRep + 1 bars
 	u8 chainN, chainLoop, songOn;
 } Song;
-enum { DIR_FWD, DIR_REV, DIR_PING, DIR_RND, NDIR };
+enum { DIR_FWD, DIR_REV, DIR_PING, DIR_RND, DIR_STUT, NDIR };
 enum { OPT_SET, OPT_MIN, OPT_MOUT, OPT_MAP, OPT_CLK, OPT_CLICK, OPT_COUNT, OPT_PORT, OPT_SCALE, OPT_KEY, OPT_OCT, OPT_LEGATO, NOPT };
 // OPT_PORT: the platform's MIDI connection (0 = off). OPT_SCALE / KEY / OCT: the pads' NOTES mode (OCT 0..9 = -5..+4,
 // 5 = C4). OPT_LEGATO: a pad held while the next is pressed slides into it.
@@ -120,14 +128,16 @@ enum { OPT_SET, OPT_MIN, OPT_MOUT, OPT_MAP, OPT_CLK, OPT_CLICK, OPT_COUNT, OPT_P
 // OPT_COUNT: count-in bars before recording (0..2).
 #define SONG_SIZE_MOL6A ((int)((char*)&((Song6*)0)->opt - (char*)0))   // a MOL6 save from before the options
 #define SONG_SIZE_MOL6 ((int)sizeof(Song6))
-#define SONG_SIZE_MOL7A ((int)((char*)&((Song*)0)->opt - (char*)0))   // the least a MOL7 save holds
+#define SONG_SIZE_MOL8 ((int)((char*)&((Song*)0)->dir7 - (char*)0))   // the least a MOL8 save holds
 enum { TC_OFF, TC_32, TC_16T, TC_16, TC_8T, TC_8, NTC };
 extern const char* TC_NAMES[NTC];
 extern const float TC_GRID[NTC];   // in 16ths
 enum { X_ENS, X_EDEPTH, X_TAPE, X_BITS, X_RATE, X_VTONE, X_VDIFF, X_DTONE, NX };
 
 
-#define SONG_MAGIC 0x4D4F4C37   // "MOL7": a note per step, the 303 row (engInit converts MOL2 .. MOL6)
+#define SONG_MAGIC 0x4D4F4C38   // "MOL8": 128 steps, note lengths, gates, the SEQ row (engInit converts MOL2 .. MOL7)
+#define SONG_MAGIC_MOL7 0x4D4F4C37
+#define SONG_SIZE_MOL7 ((int)((char*)&((Song7*)0)->dir - (char*)0))   // the least a MOL7 save holds
 #define SONG_MAGIC_MOL6 0x4D4F4C36
 #define SONG_MAGIC_MOL5 0x4D4F4C35
 #define SONG_SIZE_MOL5 ((int)sizeof(Song5))
@@ -176,7 +186,10 @@ extern volatile int gSongIdx, gSongRep;   // SONG: the entry playing and its bar
 extern volatile float gStutLen;   // PERFORMANCE: STUTTER loop length in steps (0 = off)
 extern volatile float gVari;      // PERFORMANCE: VARISPEED (1 = as set)
 extern volatile int gPerfRand;    // PERFORMANCE: RANDOM, every track plays random steps
+static inline int pstep(float v, int n) { int i = (int)(v * (float)(n - 1) + 0.5f); return i < 0 ? 0 : i >= n ? n - 1 : i; }   // a 0..1 knob as one of n positions
+void fmtGate(int g, char* o);   // a GATE of g / 4 steps
 int engStepIdx(int t, long j, int len);   // which step plays at count j (the track's DIR)
+extern volatile int gStutStep[NTRK];   // DIR = STUT: the step held on the screen (-1 = none)
 void engAudition(int t, float vel);
 void engAuditionNote(int t, float vel, int note, int slide);   // play a note (0 = the track's pitch); slide = legato into it
 void engNoteOff(int t);   // let go of the track's live note (the 303 layer holds while a pad is held)

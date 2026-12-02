@@ -18,7 +18,7 @@ EXPORT float* lPtr(void) { return gL; }
 EXPORT float* rPtr(void) { return gR; }
 EXPORT void* songPtr(void) { return &gSong; }
 EXPORT int songSize(void) { return (int)sizeof(Song); }
-EXPORT void init(float sr, int haveSong) { gMidiPortN = 2; gMidiPortNames[1] = "WEB MIDI"; if (!haveSong || (gSong.magic != SONG_MAGIC && gSong.magic != SONG_MAGIC_OLD && gSong.magic != SONG_MAGIC_MOL3 && gSong.magic != SONG_MAGIC_MOL4 && gSong.magic != SONG_MAGIC_MOL5 && gSong.magic != SONG_MAGIC_MOL6)) gSong.magic = 0; engInit(sr); uiInit(); }
+EXPORT void init(float sr, int haveSong) { gMidiPortN = 2; gMidiPortNames[1] = "WEB MIDI"; if (!haveSong || (gSong.magic != SONG_MAGIC && gSong.magic != SONG_MAGIC_OLD && gSong.magic != SONG_MAGIC_MOL3 && gSong.magic != SONG_MAGIC_MOL4 && gSong.magic != SONG_MAGIC_MOL5 && gSong.magic != SONG_MAGIC_MOL6 && gSong.magic != SONG_MAGIC_MOL7)) gSong.magic = 0; engInit(sr); uiInit(); }
 EXPORT void render(int n) { if (n > 4096) n = 4096; engRenderF(gL, gR, n); }
 EXPORT int frame(u32 held, int touch, int tx, int ty, float cx, float cy, float dt) {
 	UiIn in; in.held = held; in.down = held & ~gPrevHeld; in.up = gPrevHeld & ~held; gPrevHeld = held;

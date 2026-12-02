@@ -17,10 +17,10 @@
 #define C_WHITE 0xFFF4E0
 static const u32 TCOL[NTRK] = {0xFF5A36, 0xFFA62B, 0xFFD23F, 0x9BE564, 0x3FD2C7, 0x4F8CFF, 0xB06CFF, 0xFF5FA8};
 
-enum { PG_TONE, PG_SHAPE, PG_DRUM, PG_MASTER, PG_FX, PG_COLOR, PG_PADS, PG_KITS, PG_SONG, PG_XY, PG_LINK, NPG };
+enum { PG_TONE, PG_SHAPE, PG_DRUM, PG_SEQ, PG_MASTER, PG_FX, PG_COLOR, PG_PADS, PG_KITS, PG_SONG, PG_XY, PG_LINK, NPG };
 #define PG_STEP 90   // step edit: the step's own knobs, at the front of the strip
-#define NSTRIP 6   // TONE, SHAPE, DRUM, MIX, FX, COLOR: the knob strip
-static const char* PG_NAME[NPG] = {"TONE", "SHAPE", "DRUM", "MIX", "FX", "COLOR", "PADS", "KITS", "SONG", "XY", "LINK"};
+#define NSTRIP 7   // TONE, SHAPE, DRUM, SEQ, MIX, FX, COLOR: the knob strip
+static const char* PG_NAME[NPG] = {"TONE", "SHAPE", "DRUM", "SEQ", "MIX", "FX", "COLOR", "PADS", "KITS", "SONG", "XY", "LINK"};
 
 // SYRUP LINK settings (the platform does the radio work; see platform/3ds/link.c)
 int gLinkMode, gLinkAvail; float gLinkOffsetMs = -25.f, gLinkRx = 99.f; int gLinkPeers; const char* gLinkMsg = "";
@@ -136,8 +136,8 @@ static void toast(const char* a, const char* b) { mm_str(gToast, sizeof(gToast),
 typedef struct { float* v; const char* name; const char* help; int steps; int kind; int idx; int locked; } Slot;   // kind 0 track, 1 master, 2 step, 3 level, 4 button, 9 a lock
 static float gStepVal[8];   // step edit values as 0..1, synced both ways with the step: VEL NUDGE RATCH PROB COND
 static float gLockVal[NP];  // what the TONE / SHAPE knobs show in step edit: the lock, or the track's own value
-static const char* SK_N[7] = {"VEL", "NUDGE", "RATCH", "PROB", "COND", "NOTE", "SLIDE"};
-static const char* SK_H[7] = {"STEP VELOCITY (PAD UP / DOWN)", "NUDGE: EARLY / LATE (PAD SIDEWAYS)", "RATCHET: REPEATS IN THE STEP", "PROBABILITY: HOW OFTEN IT PLAYS", "CONDITION: 1:2 = 1ST OF EVERY 2 ...", "NOTE: THE STEP'S PITCH (C4 = AS TUNED)", "SLIDE: GLIDE INTO THIS NOTE (303)"};
+static const char* SK_N[8] = {"VEL", "NUDGE", "ROLL", "PROB", "COND", "NOTE", "SLIDE", "GATE"};
+static const char* SK_H[8] = {"STEP VELOCITY (PAD UP / DOWN)", "NUDGE: EARLY / LATE (PAD SIDEWAYS)", "ROLL: REPEATS IN THE STEP (1-8)", "PROBABILITY: HOW OFTEN IT PLAYS", "CONDITION: 1:2 = 1ST OF EVERY 2 ...", "NOTE: THE STEP'S PITCH (C4 = AS TUNED)", "SLIDE: GLIDE INTO THIS NOTE (303)", "GATE: NOTE-OFF TIME (-- = THE TRACK'S)"};
 static const char* BTN[4] = {"CLEAR", "COPY", "PASTE", "DONE"};
 
 static void pitchName(int t, int note, char* o);
@@ -145,27 +145,29 @@ static Step* editStep(void) { return gEdit >= 0 ? &gSong.pat[gSong.curPat].s[gTr
 static void stepToVals(void) {
 	Step* s = editStep(); if (!s) return;
 	gStepVal[0] = (float)(s->vel - 1) / 126.f; gStepVal[1] = ((float)s->nudge + 60.f) / 120.f;
-	gStepVal[2] = (float)(s->ratchet - 1) / 3.f;
+	gStepVal[2] = (float)(s->ratchet - 1) / 7.f;
 	gStepVal[3] = s->chance <= 100 ? (float)s->chance / 100.f : 1.f;
 	gStepVal[4] = s->chance > 100 ? (float)(s->chance - 100) / (float)NCOND : 0.f;
-	gStepVal[5] = s->note ? (float)(s->note - 23) / 61.f : 0.f; gStepVal[6] = s->slide ? 1.f : 0.f;
+	gStepVal[5] = s->note ? (float)(s->note - 23) / 61.f : 0.f; gStepVal[6] = s->slide ? 1.f : 0.f; gStepVal[7] = (float)s->gate / 32.f;
 }
 static void valsToStep(void) {
 	Step* s = editStep(); if (!s) return;
 	s->vel = (u8)(1 + (int)(gStepVal[0] * 126.f + 0.5f)); s->nudge = (s8)((int)(gStepVal[1] * 120.f + 0.5f) - 60);
-	s->ratchet = (u8)(1 + (int)(gStepVal[2] * 3.f + 0.5f));
+	s->ratchet = (u8)(1 + (int)(gStepVal[2] * 7.f + 0.5f));
 	int c = (int)(gStepVal[4] * (float)NCOND + 0.5f);
 	s->chance = (u8)(c > 0 ? 100 + c : (int)(gStepVal[3] * 100.f + 0.5f));
-	{ int k = (int)(gStepVal[5] * 61.f + 0.5f); s->note = (u8)(k ? 23 + k : 0); } s->slide = gStepVal[6] > 0.5f;   // NOTE: OFF, C1 .. C6
+	{ int k = (int)(gStepVal[5] * 61.f + 0.5f); s->note = (u8)(k ? 23 + k : 0); } s->slide = gStepVal[6] > 0.5f; s->gate = (u8)(int)(gStepVal[7] * 32.f + 0.5f);   // NOTE: OFF, C1 .. C6
 }
 
 static Slot slotP(int pg, int i) {
 	Slot s = {0, "", "", 0, 0, 0, 0};
 	if (pg == PG_STEP) {
-		if (i < 7) { s.v = &gStepVal[i]; s.name = SK_N[i]; s.help = SK_H[i]; s.steps = i == 2 ? 4 : i == 4 ? NCOND + 1 : i == 5 ? 62 : i == 6 ? 2 : 0; s.kind = 2; s.idx = i; }
+		if (i < 8) { s.v = &gStepVal[i]; s.name = SK_N[i]; s.help = SK_H[i]; s.steps = i == 2 ? 8 : i == 4 ? NCOND + 1 : i == 5 ? 62 : i == 6 ? 2 : i == 7 ? 33 : 0; s.kind = 2; s.idx = i; }
 		else if (i >= 8) { s.kind = 4; s.idx = (i - 8) / 2; s.name = BTN[(i - 8) / 2]; }
 		return s;
 	}
+	if (pg == PG_SEQ && (i == 5 || i == 6)) { int p = i == 5 ? P_LEN : P_RATE; s.v = &gSong.p[gTrk][p]; s.name = PINFO[p].name; s.help = PINFO[p].help; s.steps = PINFO[p].steps; s.kind = 0; s.idx = p; return s; }   // LEN and RATE here too
+	if (pg == PG_SEQ && (i >= 8 || !PINFO[pg * 16 + i].name[0])) return s;   // SEQ: one row
 	if (gEdit >= 0 && (pg == PG_TONE || pg == PG_SHAPE || pg == PG_DRUM)) {   // step edit: every TONE / SHAPE / DRUM knob sets a lock for the step
 		int p = pg * 16 + i; Lock* L = engLockFind(gSong.curPat, gTrk, gEdit, p);
 		gLockVal[p] = L ? (float)L->val / 255.f : gSong.p[gTrk][p];
@@ -234,6 +236,7 @@ static void slotFmt(const Slot* s, char* o) {
 		case 3: if (st->chance > 100) mm_str(o, 12, "--", 0, 0); else { int k = mm_itoa(st->chance, o); o[k++] = '%'; o[k] = 0; } break;
 		case 5: if (st->note) pitchName(gTrk, st->note, o); else mm_str(o, 12, "--", 0, 0); break;
 		case 6: mm_str(o, 12, st->slide ? "ON" : "OFF", 0, 0); break;
+		case 7: if (st->gate) fmtGate(st->gate, o); else mm_str(o, 12, "--", 0, 0); break;
 		default: mm_str(o, 12, st->chance > 100 ? COND_NAMES[(st->chance - 101) % NCOND] : "OFF", 0, 0);
 		}
 	}
@@ -398,7 +401,7 @@ static void drawBottom(u32* bot) {
 	// the selected track's steps, two rows of 16
 	int len = engTrackLen(gTrk); const Step* st = gSong.pat[gSong.curPat].s[gTrk]; u32 c = TCOL[gTrk];
 	if (gEdit >= 0) gStepPg = gEdit / 16;
-	if (len <= 16) gStepPg = 0;
+	if (gStepPg * 16 >= len) gStepPg = 0;
 	for (int k = 0; k < 16; k++) {
 		int i = gStepPg * 16 + k, x = k * STEP_W, y = STEP_Y;
 		if (i >= len) { rect(x + 1, y, STEP_W - 2, STEP_H, 0x1A110B); continue; }
@@ -419,9 +422,8 @@ static void drawBottom(u32* bot) {
 	{   // the page tab: 1 / 2 (only when the track is longer than 16)
 		int x = 16 * STEP_W, on = len > 16; u32 pc = on ? C_AMBER : C_LINE;
 		rect(x + 1, STEP_Y, BOTW - x - 1, STEP_H, on ? 0x2A1C12 : 0x1A110B);
-		char pg[2] = {(char)('1' + gStepPg), 0}; text7(x + 5, STEP_Y + 6, pg, on ? C_TEXT : C_DIM);
-		if (on) { rect(x + 5, STEP_Y + 20, 7, 2, gStepPg == 0 ? pc : C_LINE); rect(x + 5, STEP_Y + 25, 7, 2, gStepPg == 1 ? pc : C_LINE); }
-		if (gPlaying && on && gPlayStep[gTrk] / 16 != gStepPg) rect(x + 4, STEP_Y + STEP_H - 6, 9, 3, C_WHITE);   // the playhead is on the other page
+		char pg[2] = {(char)('1' + gStepPg), 0}; text7(x + 5, STEP_Y + 4, pg, on ? C_TEXT : C_DIM);
+		if (on) { int np = (len + 15) / 16; for (int q = 0; q < np; q++) rect(x + 2 + (q % 4) * 4, STEP_Y + 15 + (q / 4) * 5, 3, 3, q == gStepPg ? pc : gPlaying && gPlayStep[gTrk] / 16 == q ? C_WHITE : C_LINE); }   // a dot a page (the playhead's in white)
 	}
 	rect(0, SL_Y - 2, BOTW, 1, C_LINE);
 	if (stripPage()) drawStrip();
@@ -469,15 +471,15 @@ static void drawTop(u32* top) {
 	FB = top; FW = TOPW; rect(0, 0, TOPW, SCRH, C_BG);
 	// header: name, transport, pattern, tempo, pages
 	rect(0, 0, TOPW, 15, C_PANEL);
-	text7(4, 4, "MOLASSES", C_AMBER);
-	if (gPlaying) { for (int k = 0; k < 7; k++) rect(71 + k, 4 + k / 2, 1, 8 - (k / 2) * 2, C_AMBER); }
-	else rect(71, 4, 7, 7, C_DIM);
-	char b[32], n[8]; mm_itoa(gSong.curPat + 1, n); mm_str(b, 32, "P", n, 0); text7(82, 4, b, C_TEXT);
-	if (gRec) { for (int k = 0; k < 7; k++) rect(62, 4 + k, 7, 1, 0xFF3B30); }   // REC
-	if (gQueuedPat >= 0) { mm_itoa(gQueuedPat + 1, n); mm_str(b, 32, ">", n, 0); text7(96, 4, b, C_AMBER); }
-	mm_itoa((int)engBpm(), n); mm_str(b, 32, n, "\x0e", 0); text7(gQueuedPat >= 0 ? 112 : 100, 4, b, C_TEXT);   // tempo, with a note sign
-	if (gFill) { rect(80, 1, 30, 13, C_AMBER); text7(82, 4, "FILL", C_BG); }
-	{ static const char* PG_TAB[NPG] = {"TON", "SHP", "DRM", "MIX", "FX", "COL", "PAD", "KIT", "SNG", "XY", "LNK"};   // the header's short names
+	text7(4, 4, "MOL", C_AMBER);
+	if (gPlaying) { for (int k = 0; k < 7; k++) rect(37 + k, 4 + k / 2, 1, 8 - (k / 2) * 2, C_AMBER); }
+	else rect(37, 4, 7, 7, C_DIM);
+	char b[32], n[8]; mm_itoa(gSong.curPat + 1, n); mm_str(b, 32, "P", n, 0); text7(48, 4, b, C_TEXT);
+	if (gRec) { for (int k = 0; k < 7; k++) rect(28, 4 + k, 7, 1, 0xFF3B30); }   // REC
+	if (gQueuedPat >= 0) { mm_itoa(gQueuedPat + 1, n); mm_str(b, 32, ">", n, 0); text7(62, 4, b, C_AMBER); }
+	mm_itoa((int)engBpm(), n); mm_str(b, 32, n, "\x0e", 0); text7(gQueuedPat >= 0 ? 78 : 66, 4, b, gVari != 1.f ? C_AMBER : C_TEXT);   // tempo, with a note sign
+	if (gFill) { rect(46, 1, 30, 13, C_AMBER); text7(48, 4, "FILL", C_BG); }
+	{ static const char* PG_TAB[NPG] = {"TON", "SHP", "DRM", "SEQ", "MIX", "FX", "COL", "PAD", "KIT", "SNG", "XY", "LNK"};   // the header's short names
 	  int x = 400 - 3; for (int p = NPG - 1; p >= 0; p--) { const char* nm = gEdit >= 0 && p == gPage ? "STEP" : PG_TAB[p]; int w = slen(nm) * 7; x -= w;
 		int on = p == gPage; if (on) rect(x - 2, 1, w + 3, 13, mix(C_BG, C_AMBER, gEdit >= 0 ? 0.6f : 0.35f)); text7(x, 4, nm, on ? C_WHITE : C_DIM); x -= 2; if (p) rect(x, 5, 1, 6, C_LINE); x -= 2; } }
 	// the sequencer: every track, its own length and playhead
@@ -567,7 +569,7 @@ static void beatLoad(int b) {   // into the pattern you're on, with its tempo an
 	const BeatDef* d = &BEATS[b]; Pattern* p = &gSong.pat[gSong.curPat];
 	for (int t = 0; t < NTRK; t++) {
 		int len = d->len[t]; gSong.p[t][P_LEN] = (float)(len - 1) / (NSTEP - 1);
-		gSong.p[t][P_RATE] = d->rate[t] == 0.5f ? 0 : d->rate[t] == 2.f ? 1 : 0.5f;
+		gSong.p[t][P_RATE] = (float)(d->rate[t] == 0.5f ? 9 : d->rate[t] == 2.f ? 5 : 7) / (float)(NRATE - 1);   // 1/32, 1/8, else 1/16
 		for (int i = 0; i < NSTEP; i++) {
 			Step* st = &p->s[t][i]; mm_set(st, 0, sizeof(*st)); st->vel = 100; st->ratchet = 1; st->chance = 100;
 			if (i < 16 && d->note[t][i]) { st->note = d->note[t][i] & 127; st->slide = d->note[t][i] >> 7; }
@@ -621,7 +623,7 @@ static void drawKits(void) {
 #define SC_Y2 (SL_Y + 18)     // the chain: two rows of 8
 #define SD_Y (SL_Y + 74)      // DIR
 #define SP_Y (SL_Y + 98)      // PERFORMANCE
-static const char* DIR_N[NDIR] = {"FWD", "REV", "PING", "RND"};
+static const char* DIR_N[NDIR] = {"FWD", "REV", "PING", "RND", "STUT"};
 static int songHit(int x, int y, int* kind) {
 	if (y >= SG_Y && y < SG_Y + 14) { *kind = 20; return x / 64; }   // SONG ON, END, ADD, DEL, CLEAR
 	if (y >= SC_Y2 && y < SC_Y2 + 52) { int i = ((y - SC_Y2) / 26) * 8 + x / 40; *kind = 21; return i * 2 + ((y - SC_Y2) % 26 >= 14); }   // an entry: top = pattern, bottom = bars
@@ -648,8 +650,8 @@ static void drawSong(void) {
 		if (here) { int w = 34 * (gSongRep + 1) / bars; rect(x + 2, y + 22, w, 1, C_WHITE); }
 	}
 	if (S->chainN > 16) { char n[8]; mm_itoa(S->chainN - 16, n); char l[16]; mm_str(l, 16, "+", n, " MORE"); text7(250, SC_Y2 + 54, l, C_DIM); }
-	text7(4, SD_Y - 10, "DIR (TAP: FWD REV PING RND)", C_DIM);
-	for (int t = 0; t < NTRK; t++) { int x = t * 40 + 1, d = S->dir[t] % NDIR; u32 c = TCOL[t];
+	text7(4, SD_Y - 10, "DIR (TAP: FWD REV PING RND STUT)", C_DIM);
+	for (int t = 0; t < NTRK; t++) { int x = t * 40 + 1, d = pstep(S->p[t][P_DIR], NDIR); u32 c = TCOL[t];
 		rect(x, SD_Y, 38, 20, d ? mix(C_PANEL, c, 0.35f) : C_PANEL); frame(x, SD_Y, 38, 20, mix(C_LINE, c, 0.6f)); text7C(x + 19, SD_Y + 6, DIR_N[d], d ? C_WHITE : C_TEXT); }
 	static const char* PB[5] = {"1/4", "1/8", "1/16", "1/32", "RANDOM"}; static const float SL[4] = {4, 2, 1, 0.5f};
 	for (int b = 0; b < 5; b++) { int x = b * 64 + 1, on = b < 4 ? gStutLen == SL[b] : gPerfRand;
@@ -678,7 +680,8 @@ static void songTouch(int kind, int i, int down, int x) {   // kind 23 / 24 act 
 		if (e == S->chainN && e < NCHAIN) { S->chainPat[e] = (u8)S->curPat; S->chainRep[e] = 0; S->chainN++; }   // the + box adds
 		else if (e < S->chainN) { if (i & 1) S->chainRep[e] = (u8)((S->chainRep[e] + 1) % 16); else S->chainPat[e] = (u8)((S->chainPat[e] + 1) % NPAT); }
 	}
-	if (kind == 22) { S->dir[i] = (u8)((S->dir[i] + 1) % NDIR); toast(S->name[i], S->dir[i] == DIR_REV ? " BACKWARDS" : S->dir[i] == DIR_PING ? " PING-PONG" : S->dir[i] == DIR_RND ? " RANDOM ORDER" : " FORWARD"); }
+	if (kind == 22) { int d = (pstep(S->p[i][P_DIR], NDIR) + 1) % NDIR; S->p[i][P_DIR] = (float)d / (float)(NDIR - 1);
+		toast(S->name[i], d == DIR_REV ? " BACKWARDS" : d == DIR_PING ? " PING-PONG" : d == DIR_RND ? " RANDOM ORDER" : d == DIR_STUT ? " STUT: HOLD A STEP" : " FORWARD"); }
 	gChanged = 1;
 }
 
@@ -869,7 +872,7 @@ static void closeStep(void) { if (gEdit < 0) return; gEdit = -1; gScroll = gScro
 
 static void buttonPress(int b) {
 	Step* s = editStep(); if (!s) return;
-	if (b == 0) { s->vel = 100; s->nudge = 0; s->ratchet = 1; s->chance = 100; s->note = 0; s->slide = 0; mm_set(s->lock, 0, NL); engLockClear(gSong.curPat, gTrk, gEdit, -1); stepToVals(); toast("STEP CLEARED", 0); }
+	if (b == 0) { s->vel = 100; s->nudge = 0; s->ratchet = 1; s->chance = 100; s->note = 0; s->slide = 0; s->gate = 0; mm_set(s->lock, 0, NL); engLockClear(gSong.curPat, gTrk, gEdit, -1); stepToVals(); toast("STEP CLEARED", 0); }
 	else if (b == 1) { gClip = *s; gCopyOk = 1; for (int p = 0; p < NP; p++) { Lock* L = engLockFind(gSong.curPat, gTrk, gEdit, p); gClipLock[p] = L ? L->val : -1; } toast("STEP COPIED", 0); }
 	else if (b == 2 && gCopyOk) { *s = gClip; s->on = 1; engLockClear(gSong.curPat, gTrk, gEdit, -1); for (int p = 0; p < NP; p++) if (gClipLock[p] >= 0) engLockSet(gSong.curPat, gTrk, gEdit, p, (float)gClipLock[p] / 255.f); stepToVals(); toast("STEP PASTED", 0); }
 	else if (b == 3) closeStep();
@@ -907,8 +910,9 @@ static void touchXY(int x, int y) {
 static void touchDown(int x, int y) {
 	gTouchX0 = x; gTouchY0 = y; gTouchLastY = y; gTouchT = 0; gTouchMoved = 0; gTouchKind = 0;
 	if (y < STRIP_H) { gTouchKind = 1; gTouchIdx = x / 40; if (gRec || gRpt) { liveHit(gTouchIdx, 0.85f, -1, 0); gTouchKind = 15; } return; }
-	if (y >= STEP_Y && y < STEP_Y + STEP_H && x >= 16 * STEP_W) { if (engTrackLen(gTrk) > 16) { gStepPg ^= 1; gEdit = -1; } return; }
+	if (y >= STEP_Y && y < STEP_Y + STEP_H && x >= 16 * STEP_W) { int np = (engTrackLen(gTrk) + 15) / 16; if (np > 1) { gStepPg = (gStepPg + 1) % np; gEdit = -1; } return; }
 	int si = stepAt(x, y);
+	if (si >= 0 && gPlaying && gEdit < 0 && pstep(gSong.p[gTrk][P_DIR], NDIR) == DIR_STUT && si < engTrackLen(gTrk)) { gTouchKind = 25; gTouchIdx = si; gStutStep[gTrk] = si; return; }   // STUT: it repeats while held
 	if (si >= 0) { gTouchKind = 2; gTouchIdx = si; gRamp = 0; gVelDrag = 0; mm_cpy(gRampWas, gSong.pat[gSong.curPat].s[gTrk], sizeof(gRampWas)); return; }
 	if (y >= SL_Y && gPage == PG_KITS && gEdit < 0) { int k = 0, i = kitsHit(x, y, &k); if (i >= 0) { gTouchKind = k; gTouchIdx = i; } return; }
 	if (y >= SL_Y && gPage == PG_PADS && gEdit < 0) {
@@ -958,6 +962,7 @@ static void touchHeld(int x, int y, float dt) {
 	if (gTouchKind == 8) touchScroll(x);
 	if (gTouchKind == 11) touchXY(x, y);
 	if (gTouchKind == 24) songTouch(24, 0, 1, x);
+	if (gTouchKind == 25) { int si = stepAt(x, STEP_Y + 2); if (si >= 0 && si < engTrackLen(gTrk)) gStutStep[gTrk] = si; }   // slide along: that step
 	if (gTouchKind == 12 && gLvMode == LV_NOTES && x < 4 * PAD_W && y >= SL_Y && y < PB_Y) {   // slide the finger to another pad: the next note (LEGATO: glides there)
 		int k = 0, i = padsHit(x, y, &k); if (k == 12 && i != gPadDown) { gPadDown = i; noteHit(gTrk, padNote(i), gSong.opt[OPT_LEGATO] != 0, 0.8f); }
 	}
@@ -995,6 +1000,7 @@ static void touchUp(void) {
 	else if (gTouchKind == 12) { liveRelease(gTrk); if (gLvMode == LV_NOTES) engNoteOff(gTrk); gPadDown = -1; }
 	else if (gTouchKind == 15) { liveRelease(gTouchIdx); selectTrack(gTouchIdx); }
 	else if (gTouchKind == 17) riffGen();
+	else if (gTouchKind == 25) { for (int t = 0; t < NTRK; t++) gStutStep[t] = -1; }
 	else if (gTouchKind >= 20 && gTouchKind <= 24) songTouch(gTouchKind, gTouchIdx, 0, gTouchX0);
 	else if (gTouchKind == 16) {   // MIX: MUTE / SOLO
 		int t = gTouchIdx / 2;

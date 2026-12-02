@@ -50,9 +50,19 @@ The 808 kit uses the TR-808's own recipe: a bridged-T kick at 56 Hz, a snare fro
 
 **CLICK and COUNT** (PADS page): CLICK plays a metronome while recording (REC), always (ON) or never; COUNT gives a count-in of 1 or 2 bars when you press PLAY with REC on. The count shows on the top screen, and PLAY starts exactly on the bar.
 
+**SEQ** page (CyDrums' sequence settings, per track):
+- **DIR**: play order: FWD, REV, PING (back and forth), RND (random), STUT (while it plays, hold a step on the bottom screen and the track repeats it; slide along to move it).
+- **RND.ST**: RANDOM jumps in blocks this many steps long (1-16).
+- **SWING**: the track's own swing (GLOBAL = the FX page's).
+- **DICE**: how likely each hit is to play (25-100%).
+- **GATE**: how long notes hold before they let go (AUTO: drums ring out, the 303 holds half a step).
+- **LEN** (1-128 steps) and **RATE** (note length: 1/1, 1/2, 1/2T, 1/4, 1/4T, 1/8, 1/8T, 1/16, 1/16T, 1/32, 1/32T, 1/64), also on SHAPE.
+
+Tracks run up to 128 steps: the tab at the right of the bottom steps shows a dot per page of 16 (the playhead's page in white); tap it for the next page. Step edit adds **ROLL** (1-8 repeats in the step) and **GATE** (the step's own note-off time, CyDrums' OFF TIM).
+
 **SONG** page (CyDrums' SONG and PERFORMANCE):
 - **SONG ON / END / ADD / DEL / CLEAR**: a chain of up to 32 patterns. ADD puts the pattern you're on at the end (or tap the + box); tap an entry's top to change its pattern, its bottom for how many bars it plays (x1 .. x16). With SONG ON, PLAY starts at the first entry and each moves on at the bar line; END: ONCE stops at the end, LOOP goes round. The top screen shows where the song is.
-- **DIR**: each track's play order: FWD, REV (backwards), PING (back and forth) or RND (random steps, the same each time round until you press PLAY again).
+- **DIR**: each track's play order, one tap each (the same as the SEQ page's DIR).
 - **PERFORMANCE** (hold): STUTTER 1/4, 1/8, 1/16, 1/32 loops that much of where you are, and lets go back in time with the song; HOLD RANDOM plays every track in random order; VARI bends the tempo from -50% to +100% while you hold it, and springs back.
 
 **UNDO**: SELECT undoes the last edit (12 deep), SELECT + R redoes; UNDO / REDO are also on the KITS page.
