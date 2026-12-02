@@ -24,8 +24,18 @@ static const char* PG_NAME[NPG] = {"TONE", "SHAPE", "DRUM", "MIX", "FX", "COLOR"
 
 // SYRUP LINK settings (the platform does the radio work; see platform/3ds/link.c)
 int gLinkMode, gLinkAvail; float gLinkOffsetMs = -25.f, gLinkRx = 99.f; int gLinkPeers; const char* gLinkMsg = "";
-static float gLinkV[2] = {0, 0.375f};   // the sliders: mode, delay (-100..+100 ms; starts at -25: Molasses buffers a little more audio than Syrup)
+static float gLinkV[8] = {0, 0.375f};   // the sliders: mode, delay (-100..+100 ms; starts at -25: Molasses buffers a little more audio than Syrup)
 static const char* LINK_N[5] = {"OFF", "HOST", "JOIN", "IR OUT", "IR IN"};
+int gMidiPort, gMidiPortN = 1; const char* gMidiPortNames[4] = {"OFF", "", "", ""}; const char* gMidiMsg = ""; char gMidiAddr[40];
+static const char* MAP_N[2] = {"GM", "C1 ROW"};
+static const char* CLK_N[3] = {"OFF", "SEND", "FOLLOW"};
+static const char* CLICK_N[3] = {"OFF", "REC", "ON"};
+static const char* COUNT_N[3] = {"OFF", "1 BAR", "2 BARS"};
+static void midiToSliders(void) {   // the MIDI sliders follow the song's settings (a loaded song, the platform turning a port off)
+	gLinkV[2] = gMidiPortN > 1 ? (float)gMidiPort / (float)(gMidiPortN - 1) : 0;
+	gLinkV[3] = (float)gSong.opt[OPT_MIN] / 17.f; gLinkV[4] = (float)gSong.opt[OPT_MOUT] / 16.f;
+	gLinkV[5] = (float)gSong.opt[OPT_MAP]; gLinkV[6] = (float)gSong.opt[OPT_CLK] / 2.f;
+}
 
 static int gTrk, gPage, gEdit = -1, gSel = -1;
 // ---- MPC-style recording: REC, TC (timing correct) + strength, NOTE REPEAT, 16 LEVELS, TAP (shake sensor / mic)
@@ -71,7 +81,7 @@ static void histUndo(int redo) {
 }
 static const char *gNote1, *gNote2;
 void uiNotice(const char* a, const char* b) { gNote1 = a; gNote2 = b; }
-static float gFlash[NTRK], gFlashTap;
+static float gFlash[NTRK], gFlashTap; static int gMidiLit; static float gMidiLitT[2];
 static float gLvl[NTRK], gLvlL, gLvlR, gPeakHold[NTRK], gPeakT[NTRK];   // meters: 0..1 on a -48..0 dB scale
 static float dbNorm(float p) {   // peak -> 0..1 for -48..0 dB (log2 from the float's bits, no libm)
 	if (p < 0.004f) return 0;
@@ -162,6 +172,11 @@ static Slot slotP(int pg, int i) {
 	if (pg == PG_LINK) {
 		if (i == 0) { s.v = &gLinkV[0]; s.name = "LINK"; s.help = "HOST: SYRUP FOLLOWS  JOIN: FOLLOW SYRUP"; s.steps = 5; s.kind = 5; s.idx = 0; }
 		if (i == 1) { s.v = &gLinkV[1]; s.name = "DELAY"; s.help = "LINK DELAY: + PLAYS LATER, - SOONER"; s.kind = 5; s.idx = 1; }
+		if (i == 2) { s.v = &gLinkV[2]; s.name = "MIDI"; s.help = gMidiPortN > 2 ? "MIDI: WI-FI (RTP-MIDI / UDP) OR THE IR ADAPTER" : "MIDI: THE BROWSER'S MIDI DEVICES"; s.steps = gMidiPortN; s.kind = 5; s.idx = 2; }
+		if (i == 3) { s.v = &gLinkV[3]; s.name = "IN"; s.help = "MIDI IN CHANNEL: NOTES PLAY THE TRACKS"; s.steps = 18; s.kind = 5; s.idx = 3; }
+		if (i == 4) { s.v = &gLinkV[4]; s.name = "OUT"; s.help = "MIDI OUT CHANNEL: THE SEQUENCER'S HITS"; s.steps = 17; s.kind = 5; s.idx = 4; }
+		if (i == 5) { s.v = &gLinkV[5]; s.name = "NOTES"; s.help = "GM DRUM NOTES, OR C1..G1 = TRACKS 1-8"; s.steps = 2; s.kind = 5; s.idx = 5; }
+		if (i == 6) { s.v = &gLinkV[6]; s.name = "CLOCK"; s.help = "MIDI CLOCK: SEND IT, OR FOLLOW IT"; s.steps = 3; s.kind = 5; s.idx = 6; }
 		return s;
 	}
 	if (pg == PG_MASTER) {   // the mixer: one tall fader per track
@@ -194,6 +209,16 @@ static void slotFmt(const Slot* s, char* o) {
 	else if (s->kind == 1) engFmtMaster(s->idx, *s->v, o, 12);
 	else if (s->kind == 7) engFmtColor(s->idx, *s->v, o, 12);
 	else if (s->kind == 8) engFmtDrive(*s->v, o, 12);
+	else if (s->kind == 5 && s->idx >= 2) {
+		int c;
+		switch (s->idx) {
+		case 2: mm_str(o, 12, gMidiPortNames[gMidiPort], 0, 0); break;
+		case 3: c = gSong.opt[OPT_MIN]; if (c > 16) mm_str(o, 12, "OFF", 0, 0); else if (c == 16) mm_str(o, 12, "OMNI", 0, 0); else mm_itoa(c + 1, o); break;
+		case 4: c = gSong.opt[OPT_MOUT]; if (c > 15) mm_str(o, 12, "OFF", 0, 0); else mm_itoa(c + 1, o); break;
+		case 5: mm_str(o, 12, MAP_N[gSong.opt[OPT_MAP] & 1], 0, 0); break;
+		default: mm_str(o, 12, CLK_N[gSong.opt[OPT_CLK] % 3], 0, 0);
+		}
+	}
 	else if (s->kind == 5) { if (s->idx == 0) mm_str(o, 12, LINK_N[gLinkMode], 0, 0); else { int ms = (int)(gLinkV[1] * 200.f + 0.5f) - 100; int k = 0; if (ms > 0) o[k++] = '+'; k += mm_itoa(ms, o + k); o[k++] = 'M'; o[k++] = 'S'; o[k] = 0; } }
 	else if (s->kind == 9) engFmtParam(s->idx, *s->v, o, 12);
 	else if (s->kind == 2) {
@@ -214,6 +239,15 @@ static void slotSet(const Slot* s, float v) {
 	*s->v = v;
 	if (s->kind == 2) { if (s->idx == 3) gStepVal[4] = 0; valsToStep(); }   // turning PROB drops the condition
 	if (s->kind == 9) { if (!engLockSet(gSong.curPat, gTrk, gEdit, s->idx, v)) toast("LOCKS FULL (64 IN THIS PATTERN)", 0); }
+	if (s->kind == 5 && s->idx >= 2) {
+		int k = (int)(v * (float)(s->steps - 1) + 0.5f);
+		if (s->idx == 2) { if (gMidiPortN < 2 && k) { k = 0; toast("MIDI: NOT ON THIS DEVICE", 0); } gMidiPort = k; gSong.opt[OPT_PORT] = (u8)k; }
+		if (s->idx == 3) gSong.opt[OPT_MIN] = (u8)k;
+		if (s->idx == 4) gSong.opt[OPT_MOUT] = (u8)k;
+		if (s->idx == 5) gSong.opt[OPT_MAP] = (u8)k;
+		if (s->idx == 6) gSong.opt[OPT_CLK] = (u8)k;
+		gChanged = 1; return;
+	}
 	if (s->kind == 5) { if (s->idx == 0) { int m = (int)(gLinkV[0] * 4.f + 0.5f); if (!gLinkAvail && m) { m = 0; *s->v = 0; toast("LINK NEEDS A 3DS / 2DS", 0); } gLinkMode = m; } else gLinkOffsetMs = gLinkV[1] * 200.f - 100.f; return; }
 	gChanged = 1;
 }
@@ -382,14 +416,20 @@ static void drawBottom(u32* bot) {
 	if (gPage == PG_XY && gEdit < 0) drawXY();
 	if (gPage == PG_PADS && gEdit < 0) drawPads();
 	if (gPage == PG_LINK && gEdit < 0) {
-		for (int i = 0; i < 2; i++) { Slot sl = slot(i); drawKnob(&sl, i * 40, KN_Y, gSel == i && gSelPage == gPage, 0); }
-		int x = 92, y = SL_Y + 8; u32 st = C_DIM; const char* l1 = gLinkMsg && gLinkMsg[0] ? gLinkMsg : "LINK OFF";
+		for (int i = 0; i < 7; i++) { Slot sl = slot(i); drawKnob(&sl, i * 40, KN_Y, gSel == i && gSelPage == gPage, 0); }
+		int x = 6, y = KN_Y + KN_H + 4; u32 st = C_DIM; const char* l1 = gLinkMsg && gLinkMsg[0] ? gLinkMsg : "LINK OFF";
 		if (gLinkMode) { int ok = gLinkMode == 1 || gLinkMode == 3 ? 1 : gLinkRx < 1.5f; st = ok ? 0x9BE564 : C_AMBER; l1 = gLinkMsg && gLinkMsg[0] ? gLinkMsg : LINK_N[gLinkMode]; }
-		rect(x, y + 1, 6, 6, st); textN(x + 12, y, l1, 26, C_TEXT);
-		if (gLinkMode == 1) { char n[24], k[6]; mm_itoa(gLinkPeers, k); mm_str(n, 24, "FOLLOWERS: ", k, 0); text(x + 12, y + 14, n, C_DIM); }
-		if (gLinkMode == 2 || gLinkMode == 4) text(x + 12, y + 14, gLinkRx < 1.5f ? "SYNCED TO THE HOST" : "WAITING FOR THE HOST", C_DIM);
-		static const char* H[] = {"SYNC WITH SYRUP ON ANOTHER 3DS", "", "JOIN: SYRUP'S LINK = WIFI HOST", "  MOLASSES FOLLOWS ITS PLAY,", "  TEMPO AND STEP", "HOST: SYRUP'S LINK = WIFI JOIN", "IR: THE SAME OVER INFRARED,", "  CONSOLES FACING EACH OTHER", "", "NO ROUTER NEEDED. IF THE TWO", "FLAM, MOVE DELAY."};
-		for (int i = 0; i < 11; i++) text7(92, y + 34 + i * 11, H[i], i ? C_DIM : C_TEXT);
+		rect(x, y + 1, 6, 6, st); textN(x + 12, y, l1, 36, C_TEXT);
+		if (gLinkMode == 1) { char n[24], k[6]; mm_itoa(gLinkPeers, k); mm_str(n, 24, "FOLLOWERS: ", k, 0); text7(x + 12, y + 12, n, C_DIM); }
+		else if (gLinkMode == 2 || gLinkMode == 4) text7(x + 12, y + 12, gLinkRx < 1.5f ? "SYNCED TO THE HOST" : "WAITING FOR THE HOST", C_DIM);
+		else text7(x + 12, y + 12, "SYRUP ON ANOTHER 3DS: HOST, JOIN, IR", C_DIM);
+		y += 28;
+		{ u32 in = gMidiLit & 1 ? 0x9BE564 : 0x23331B, out = gMidiLit & 2 ? 0xFFA62B : 0x3A2A12;
+		  rect(x, y + 1, 6, 6, gMidiPort ? 0x9BE564 : C_DIM); textN(x + 12, y, gMidiPort ? (gMidiMsg && gMidiMsg[0] ? gMidiMsg : gMidiPortNames[gMidiPort]) : "MIDI OFF", 30, C_TEXT);
+		  rect(268, y, 20, 9, in); text7(270, y + 1, "IN", C_BG); rect(292, y, 24, 9, out); text7(294, y + 1, "OUT", C_BG); }
+		if (gMidiPort && gMidiAddr[0]) text7(x + 12, y + 12, gMidiAddr, C_DIM);
+		static const char* H[] = {"GM DRUM NOTES, LIKE SYRUP. PROGRAM = PATTERN", "CC 16-23 LEVEL  24-31 TUNE  7 VOLUME", "CC 102-109 DECAY  110-117 DRUM LAYER"};
+		for (int i = 0; i < 3; i++) text7(x, y + 26 + i * 11, H[i], C_DIM);
 	}
 }
 
@@ -481,6 +521,11 @@ static void drawTop(u32* top) {
 	{ int x0 = 306, y0 = fy + 1, w = 20, h = 20; frame(x0, y0, w, h, C_LINE); pset(x0 + w / 2, y0 + h / 2, C_LINE);
 	  rect(x0 + w / 2 - 1 + (int)(gXYx * 8.f), y0 + h / 2 - 1 - (int)(gXYy * 8.f), 3, 3, C_AMBER); }
 	drawWaveMini(330, fy + 1, 66, 20, gTrk);
+	{ int cb = engCountBeat(); if (cb > 0) {   // the count-in, big over the grid
+		char n[4]; mm_itoa(cb, n); int x0 = 150, y0 = 80, w = 100, h = 48;
+		rect(x0, y0, w, h, 0x8A1F1A); frame(x0, y0, w, h, 0xFF3B30); text7C(x0 + w / 2, y0 + 8, "COUNT-IN", C_WHITE);
+		for (int k = 0; k < 4; k++) { int bx = x0 + 14 + k * 19; rect(bx, y0 + 24, 15, 15, 4 - k <= cb ? 0xFF3B30 : 0x4A1410); }
+		text7C(x0 + w / 2, y0 + 28, n, C_WHITE); } }
 }
 
 // ---------------------------------------------------------------- kits and beats (KITS page)
@@ -622,7 +667,7 @@ static void applyTC(void) {   // TC on what's already in the pattern (hold the T
 #define PB_Y 208
 static int padsHit(int x, int y, int* kind) {
 	if (y >= PB_Y) { *kind = 13; return x / 80; }          // REC, RPT, TC, STR
-	if (x >= 4 * PAD_W) { *kind = 14; int b = (y - SL_Y) / 36; return b > 3 ? 3 : b; }   // MODE, TAP, SENS, SHAKE
+	if (x >= 4 * PAD_W) { *kind = 14; int b = (y - SL_Y) / 24; return b > 5 ? 5 : b < 0 ? 0 : b; }   // MODE, TAP, SENS, SHAKE, CLICK, COUNT
 	int col = x / PAD_W, row = 3 - (y - SL_Y) / PAD_H; if (row < 0) row = 0; if (row > 3) row = 3;
 	*kind = 12; return row * 4 + col;   // pad 1 is bottom left, like an MPC
 }
@@ -638,11 +683,12 @@ static void drawPads(void) {
 		text7C(x + PAD_W / 2 - 1, y + 13, l, down ? C_BG : C_TEXT);
 		char pn[4]; mm_itoa(i + 1, pn); text7(x + 2, y + 2, pn, down ? C_BG : C_DIM);
 	}
-	const char* RB[4] = {"MODE", "TAP", "SENS", "SHAKE"}; char v3[4][12];
+	const char* RB[6] = {"MODE", "TAP", "SENS", "SHAKE", "CLICK", "COUNT"}; char v3[6][12];
 	mm_str(v3[0], 12, LV_N[gLvMode], 0, 0); mm_str(v3[1], 12, gTapAvail ? TAP_N[gTapSrc] : "3DS", 0, 0); { int k = mm_itoa((int)(gTapSens * 100.f + 0.5f), v3[2]); v3[2][k++] = '%'; v3[2][k] = 0; }
 	mm_str(v3[3], 12, !gTapAvail ? "3DS" : gMutate ? "MUTATE" : "OFF", 0, 0);
-	for (int b = 0; b < 4; b++) { int x = 4 * PAD_W + 2, y = SL_Y + b * 36 + 1; u32 fc = b == 1 && gFlashTap > 0 ? mix(C_PANEL, C_AMBER, gFlashTap) : b == 3 && gMutate ? mix(C_PANEL, C_AMBER, 0.3f) : C_PANEL;
-		rect(x, y, BOTW - x - 2, 34, fc); frame(x, y, BOTW - x - 2, 34, C_LINE); text7C(x + 38, y + 5, RB[b], C_DIM); text7C(x + 38, y + 19, v3[b], C_TEXT); }
+	mm_str(v3[4], 12, CLICK_N[gSong.opt[OPT_CLICK] % 3], 0, 0); mm_str(v3[5], 12, COUNT_N[gSong.opt[OPT_COUNT] % 3], 0, 0);
+	for (int b = 0; b < 6; b++) { int x = 4 * PAD_W + 2, y = SL_Y + b * 24 + 1; u32 fc = b == 1 && gFlashTap > 0 ? mix(C_PANEL, C_AMBER, gFlashTap) : (b == 3 && gMutate) || (b == 4 && gSong.opt[OPT_CLICK]) || (b == 5 && gSong.opt[OPT_COUNT]) ? mix(C_PANEL, C_AMBER, 0.3f) : C_PANEL;
+		rect(x, y, BOTW - x - 2, 22, fc); frame(x, y, BOTW - x - 2, 22, C_LINE); text7C(x + 38, y + 2, RB[b], C_DIM); text7C(x + 38, y + 12, v3[b], C_TEXT); }
 	const char* BB[4] = {"REC", "RPT", "TC", "STR"}; char vb[4][12];
 	mm_str(vb[0], 12, gRec ? "ON" : "OFF", 0, 0); mm_str(vb[1], 12, gRpt ? "ON" : "OFF", 0, 0); mm_str(vb[2], 12, TC_NAMES[gSong.tc], 0, 0);
 	{ int k = mm_itoa(gSong.tcStrength, vb[3]); vb[3][k++] = '%'; vb[3][k] = 0; }
@@ -783,20 +829,31 @@ static void touchUp(void) {
 		if (gTouchIdx == 1) { if (!gTapAvail) toast("TAP: ON THE 3DS / 2DS", 0); else { gTapSrc = (gTapSrc + 1) % 3; toast("TAP: ", gTapSrc == 1 ? "HIT THE CONSOLE" : gTapSrc == 2 ? "TAP THE MIC (HEADPHONES HELP)" : "OFF"); } }
 		if (gTouchIdx == 2) { gTapSens += 0.25f; if (gTapSens > 1.01f) gTapSens = 0.25f; }
 		if (gTouchIdx == 3) { if (!gTapAvail) toast("SHAKE: ON THE 3DS / 2DS", 0); else { gMutate ^= 1; toast(gMutate ? "SHAKE THE CONSOLE TO MUTATE THE TRACK" : "SHAKE TO MUTATE OFF", 0); } }
+		if (gTouchIdx == 4) { gSong.opt[OPT_CLICK] = (u8)((gSong.opt[OPT_CLICK] + 1) % 3); gChanged = 1; toast("CLICK: ", gSong.opt[OPT_CLICK] == 1 ? "WHILE RECORDING" : gSong.opt[OPT_CLICK] == 2 ? "ALWAYS" : "OFF"); }
+		if (gTouchIdx == 5) { gSong.opt[OPT_COUNT] = (u8)((gSong.opt[OPT_COUNT] + 1) % 3); gChanged = 1; toast("COUNT-IN: ", gSong.opt[OPT_COUNT] ? "REC + PLAY COUNTS IN FIRST" : "OFF"); }
 	}
 	else if (gTouchKind == 4) buttonPress(gTouchIdx);
 	gTouchKind = 0;
 }
 
+static void transport(void) {   // PLAY / STOP; with REC on, PLAY counts in first (COUNT)
+	if (gPlaying || engCountBeat()) { engTransport(0); return; }
+	if (gRec && gSong.opt[OPT_COUNT]) engCountIn(gSong.opt[OPT_COUNT]); else engTransport(1);
+}
 void uiInit(void) { gTrk = 0; gPage = 0; gEdit = -1; gSel = -1; knobTable(); }
 
 int uiUpdate(const UiIn* in) {
 	float dt = in->dt; gTime += dt; gChanged = 0;
 	if (!(in->down & K_SELECT)) histBegin();
 	gLinkV[0] = (float)gLinkMode / 4.f;   // the platform can turn LINK off (no host found)
+	if (gMidiPortN > 1) { int p = gSong.opt[OPT_PORT]; gMidiPort = p < gMidiPortN ? p : 0; }
+	midiToSliders(); gRecOn = gRec;
+	if (gMidiDirty) { gMidiDirty = 0; gChanged = 1; }
+	{ int a = gMidiAct; gMidiAct = 0; for (int k = 0; k < 2; k++) { if (a >> k & 1) gMidiLitT[k] = 0.12f; else if (gMidiLitT[k] > 0) gMidiLitT[k] -= dt; } gMidiLit = (gMidiLitT[0] > 0) | (gMidiLitT[1] > 0) << 1; }
+	{ static int rd; while (rd != gMidiLogW) { MidiHit hh = gMidiLog[rd & 63]; rd++; if (gRec && hh.at >= 0) recHit(hh.t, hh.at, hh.vel, -1, 0, 0); } }
 	u32 d = in->down, h = in->held;
 	// transport (D-pad up, START): one PLAY for everything
-	if (d & (K_DUP | K_START)) engTransport(!gPlaying);
+	if (d & (K_DUP | K_START)) transport();
 	gFill = gPlaying && (h & K_DDOWN);   // hold D-pad down: FILL (steps with the FILL condition play)
 	// patterns: left / right (with X held: copy this pattern there)
 	if (d & (K_DLEFT | K_DRIGHT)) {

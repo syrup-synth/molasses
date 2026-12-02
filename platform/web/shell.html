@@ -68,11 +68,13 @@ async function boot() {
     const L = e.outputBuffer.getChannelData(0), R = e.outputBuffer.getChannelData(1), n = L.length;
     M.render(n);
     L.set(new Float32Array(mem.buffer, M.lPtr(), n)); R.set(new Float32Array(mem.buffer, M.rPtr(), n));
+    midiSend(e.playbackTime || ctx.currentTime, M.sampleClock() - n);
   };
   node.connect(ctx.destination);
   M.setLatency((ctx.baseLatency || 0) + (ctx.outputLatency || 0) + 1024 / ctx.sampleRate);
   let last = performance.now();
   const loop = t => {
+    midiPoll();
     const dt = Math.min(0.1, (t - last) / 1000); last = t;
     const ch = M.frame(held | keyHeld, touch, tx, ty, kx || cx, ky || cy, dt);
     if (ch) saveT = t + 1500;
@@ -81,6 +83,36 @@ async function boot() {
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
+}
+// MIDI: Web MIDI, when the MIDI knob (SYNC page) is on WEB MIDI. In: every input; out: every output, each message
+// stamped for when its sample is heard
+let midi = null, midiWant = 0, midiAsked = 0;
+function midiPoll() {
+  const want = M.midiPort();
+  if (want === midiWant) return;
+  midiWant = want;
+  if (!want) { if (midi) for (const i of midi.inputs.values()) i.onmidimessage = null; M.midiStatus(0, 0, 0); return; }
+  if (!navigator.requestMIDIAccess) { M.midiStatus(1, 0, 0); return; }
+  if (midi) { midiHook(); return; }
+  if (midiAsked) return; midiAsked = 1;
+  navigator.requestMIDIAccess().then(a => { midi = a; a.onstatechange = () => { if (midiWant) midiHook(); }; if (midiWant) midiHook(); }, () => { midiAsked = 0; M.midiStatus(2, 0, 0); });
+}
+function midiHook() {
+  let ni = 0, no = 0;
+  for (const i of midi.inputs.values()) { ni++; i.onmidimessage = m => { const d = m.data; let k = 0; while (k < d.length) { const st = d[k]; if (st < 0x80) { k++; continue; } if (st === 0xF0) { while (k < d.length && d[k] !== 0xF7) k++; k++; continue; } const len = st >= 0xF8 || st === 0xF6 ? 0 : (st & 0xF0) === 0xC0 || (st & 0xF0) === 0xD0 || st === 0xF1 || st === 0xF3 ? 1 : st >= 0xF0 && st !== 0xF2 ? 0 : 2; M.midiIn(st, d[k + 1] | 0, d[k + 2] | 0); k += 1 + len; } }; }
+  for (const o of midi.outputs.values()) no++;
+  M.midiStatus(3, ni, no);
+}
+function midiSend(playAt, blockClock) {
+  const outs = midi && midiWant ? [...midi.outputs.values()] : null;
+  const o = new Float64Array(mem.buffer, M.midiOutPtr(), 4);
+  while (M.midiOut()) {
+    if (!outs || !outs.length) continue;
+    const st = o[0], len = st >= 0xF8 || st === 0xFA || st === 0xFC ? 1 : (st & 0xF0) === 0xC0 ? 2 : 3;
+    const when = performance.now() + ((playAt - ctx.currentTime) + (o[3] - blockClock) / ctx.sampleRate + (ctx.outputLatency || 0)) * 1000;
+    const msg = [st, o[1], o[2]].slice(0, len);
+    for (const p of outs) try { p.send(msg, when); } catch (e) {}
+  }
 }
 function blit(ptr, img, c, n) {
   const src = new Uint32Array(mem.buffer, ptr, n), d = img.data;

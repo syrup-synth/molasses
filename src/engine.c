@@ -771,8 +771,112 @@ static int gatherEvents2(double from, double p0, double p1, float sps16, Ev* ev,
 	return ne;
 }
 
+// ---------------------------------------------------------------- MIDI (Syrup's way: GM drums on channel 10)
+// IN: notes play tracks (General MIDI drum notes, or a row from C1), program change queues a pattern, a few CCs
+// move sounds, and MIDI clock can drive the transport (the same follow rule as SYRUP LINK). OUT: the sequencer's
+// hits as GM notes, and MIDI clock. Both pass through rings: the platform's network / IR / Web MIDI on one side,
+// the audio thread on the other, every message placed on its sample.
+const u8 GM_NOTE[NTRK] = {36, 38, 39, 42, 46, 45, 37, 49};   // KICK SNARE CLAP CHAT OHAT TOM PERC (rim) FX (crash)
+#define MIQ 256
+static u8 gMiq[MIQ][3]; static volatile int gMiqW, gMiqR;
+static struct { unsigned long long at; u8 st, a, b; } gMoq[MIQ]; static volatile int gMoqW, gMoqR;
+volatile int gMidiAct, gMidiLogW, gMidiDirty, gRecOn;
+MidiHit gMidiLog[64];
+void engMidiIn(u8 st, u8 a, u8 b) { int n = (gMiqW + 1) % MIQ; if (n == gMiqR) return; gMiq[gMiqW][0] = st; gMiq[gMiqW][1] = a; gMiq[gMiqW][2] = b; __sync_synchronize(); gMiqW = n; }
+int engMidiOut(u8* st, u8* a, u8* b, unsigned long long* at) {
+	if (gMoqR == gMoqW) return 0;
+	int r = gMoqR; *st = gMoq[r].st; *a = gMoq[r].a; *b = gMoq[r].b; *at = gMoq[r].at; __sync_synchronize(); gMoqR = (r + 1) % MIQ; return 1;
+}
+static void moPush(unsigned long long at, u8 st, u8 a, u8 b) { int n = (gMoqW + 1) % MIQ; if (n == gMoqR) return; gMoq[gMoqW].at = at; gMoq[gMoqW].st = st; gMoq[gMoqW].a = a; gMoq[gMoqW].b = b; __sync_synchronize(); gMoqW = n; gMidiAct |= 2; }
+int engMidiTrackOf(int nt) {
+	if (gSong.opt[OPT_MAP] == 1) return nt >= 36 && nt < 36 + NTRK ? nt - 36 : -1;
+	switch (nt) {
+	case 35: case 36: return 0;
+	case 38: case 40: return 1;
+	case 39: return 2;
+	case 42: case 44: return 3;
+	case 46: return 4;
+	case 41: case 43: case 45: case 47: case 48: case 50: return 5;
+	case 37: case 54: case 56: case 58: case 60: case 61: case 62: case 63: case 64: case 69: case 70: case 75: case 76: case 77: return 6;
+	case 49: case 51: case 52: case 53: case 55: case 57: case 59: return 7;
+	}
+	return -1;
+}
+static u8 outNote(int t) { return gSong.opt[OPT_MAP] == 1 ? (u8)(36 + t) : GM_NOTE[t]; }
+static unsigned long long gMoOff[NTRK];   // each track's note-off is due here (0 = none)
+static void midiOutHit(int t, float vel, int off) {   // a sequencer hit to MIDI OUT
+	int ch = gSong.opt[OPT_MOUT]; if (ch > 15) return;
+	unsigned long long at = gClock + (unsigned long long)off;
+	if (gMoOff[t]) { moPush(at, (u8)(0x80 | ch), outNote(t), 0); gMoOff[t] = 0; }   // the same note again: end the last one first
+	int v = (int)(vel * 127.f + 0.5f); v = v < 1 ? 1 : v > 127 ? 127 : v;
+	moPush(at, (u8)(0x90 | ch), outNote(t), (u8)v); gMoOff[t] = at + (unsigned long long)(SR * 0.06f);
+}
+// MIDI clock in: 24 a beat (6 a step). START, the first tick is the downbeat; the tempo from the last beat's ticks.
+static int gCkArm, gCkOn; static long gCkTick; static unsigned long long gCkT[25]; static int gCkN; static int gCkBpm;
+static void midiClockIn(u8 st) {
+	if (gSong.opt[OPT_CLK] != 2) return;
+	if (st == 0xFA) { gCkArm = 1; gCkTick = 0; return; }
+	if (st == 0xFB) { gCkArm = 1; return; }
+	if (st == 0xFC) { gCkArm = gCkOn = 0; engLinkFollow(-1, 256, gCkBpm ? gCkBpm : (int)engBpm(), 0); return; }
+	if (st != 0xF8) return;
+	gCkT[gCkN % 25] = gClock; gCkN++;
+	if (gCkN > 25) { unsigned long long d = gClock - gCkT[gCkN % 25]; if (d > 0) { float b = 60.f * SR / (float)d; int bi = (int)(b + 0.5f); if (bi >= 40 && bi <= 240) gCkBpm = bi; } }
+	int bpm = gCkBpm ? gCkBpm : (int)engBpm();
+	if (gCkArm) { gCkArm = 0; gCkOn = 1; engLinkFollow((int)((gCkTick / 6) & 255), 256, bpm, (double)(gCkTick % 6) / 6.0); gCkTick++; return; }
+	if (!gCkOn) return;
+	if (gCkTick % 6 == 0) engLinkFollow((int)((gCkTick / 6) & 255), 256, bpm, 0);
+	gCkTick++;
+}
+static void midiDrain(void) {
+	while (gMiqR != gMiqW) {
+		int r = gMiqR; u8 st = gMiq[r][0], a = gMiq[r][1], b = gMiq[r][2]; __sync_synchronize(); gMiqR = (r + 1) % MIQ;
+		gMidiAct |= 1;
+		if (st >= 0xF8 || st == 0xF2) { if (st == 0xF2) gCkTick = ((long)a | (long)b << 7) * 6; else midiClockIn(st); continue; }
+		int inCh = gSong.opt[OPT_MIN]; if (inCh > 16) continue;
+		if (inCh < 16 && (st & 15) != inCh) continue;
+		switch (st & 0xF0) {
+		case 0x90: if (b) { int t = engMidiTrackOf(a); if (t >= 0) { voiceStart(t, (float)b / 127.f, 0, -1);
+				MidiHit* h = &gMidiLog[gMidiLogW & 63]; h->t = t; h->at = gPlaying ? gPos16 : -1; h->vel = (float)b / 127.f; __sync_synchronize(); gMidiLogW++; } } break;
+		case 0xC0: engPatternQueue(a % NPAT); break;
+		case 0xB0: {   // CC 7 master volume; 16-23 LEVEL, 24-31 TUNE, 102-109 DECAY, 110-117 DRUM of tracks 1-8
+			float v = (float)b / 127.f;
+			if (a == 7) gSong.m[M_VOL] = v;
+			else if (a >= 16 && a < 24) gSong.p[a - 16][P_LEVEL] = v;
+			else if (a >= 24 && a < 32) gSong.p[a - 24][P_TUNE] = v;
+			else if (a >= 102 && a < 110) gSong.p[a - 102][P_DECAY] = v;
+			else if (a >= 110 && a < 118) gSong.p[a - 110][P_SYR] = v;
+			else break;
+			gMidiDirty = 1; break; }
+		}
+	}
+}
+static void midiNoteOffs(int n) {   // note-offs that fall due in this chunk
+	for (int t = 0; t < NTRK; t++) if (gMoOff[t] && gMoOff[t] < gClock + (unsigned long long)n) { int ch = gSong.opt[OPT_MOUT]; if (ch <= 15) moPush(gMoOff[t], (u8)(0x80 | ch), outNote(t), 0); gMoOff[t] = 0; }
+}
+
+// ---------------------------------------------------------------- the click and count-in
+static volatile int gCountReq;   // >0: count in that many bars; -1: cancel
+static int gCounting; static double gCountPos;   // the count-in runs from -16 * bars up to 0, then PLAY
+static float gClkEnv, gClkPh, gClkInc, gClkC;
+void engCountIn(int bars) { gCountReq = bars < 1 ? 1 : bars > 4 ? 4 : bars; }
+int engCountBeat(void) { return gCounting ? (int)((-gCountPos + 3.999) / 4.0) : 0; }
+static void clickRun(float* l, float* r, int n, double c0, float sps16, int on) {   // a tick on every beat, higher on the bar
+	if (on) {
+		double c1 = c0 + (double)sps16 * n; long q = (long)floorx(c0 / 4.0); if ((double)q * 4.0 < c0) q++;
+		for (; (double)q * 4.0 < c1; q++) {
+			int off = (int)((q * 4.0 - c0) / sps16); if (off < 0) off = 0; if (off >= n) break;
+			// render up to the tick, then start it
+			for (int i = 0; i < off; i++) if (gClkEnv > 0.0005f) { float y = sinT(gClkPh) * gClkEnv * 0.32f; gClkPh += gClkInc; if (gClkPh >= 1) gClkPh -= 1; gClkEnv *= gClkC; l[i] += y; r[i] += y; }
+			l += off; r += off; n -= off; c0 += (double)sps16 * off;
+			int bar = ((q % 4) + 4) % 4 == 0; gClkEnv = 1.f; gClkPh = 0; gClkInc = (bar ? 1760.f : 1175.f) / SR; gClkC = coef60(0.05f, 1);
+		}
+	}
+	for (int i = 0; i < n; i++) if (gClkEnv > 0.0005f) { float y = sinT(gClkPh) * gClkEnv * 0.32f; gClkPh += gClkInc; if (gClkPh >= 1) gClkPh -= 1; gClkEnv *= gClkC; l[i] += y; r[i] += y; }
+}
+
 static void renderChunk(float* l, float* r, int n) {
 	mm_set(gBusL, 0, sizeof(float) * n); mm_set(gBusR, 0, sizeof(float) * n); mm_set(gSend, 0, sizeof(float) * n);
+	midiDrain();
 	for (int t = 0; t < NTRK; t++) if (gAud[t] > 0) { voiceStart(t, gAud[t], 0, -1); gAud[t] = 0; }
 	if (gLkCmd) {
 		int c = gLkCmd; double v = gLkPos; gLkCmd = 0;
@@ -781,6 +885,18 @@ static void renderChunk(float* l, float* r, int n) {
 		else if (c == 3 && gPlaying) { gPos16 += v; if (gPos16 < 0) gPos16 = 0; }
 	}
 	float sps16 = stepsPerSample();
+	// count-in: clicks from -16 x bars; PLAY starts on the sample it reaches 0 (the chunk runs from below 0)
+	if (gCountReq) { int c = gCountReq; gCountReq = 0; if (c < 0) gCounting = 0; else if (!gPlaying) { gCounting = 1; gCountPos = -16.0 * c; } }
+	double ck0 = gPlaying ? gPos16 : gCountPos; int clickOn = gCounting;
+	if (gCounting) {
+		double c1 = gCountPos + (double)sps16 * n;
+		if (c1 > 0) { gCounting = 0; gPos16 = gCountPos; gDoneTo = gPos16; gRunSeed++; if (gQueuedPat >= 0) { gSong.curPat = gQueuedPat; gQueuedPat = -1; } gPlaying = 1; }
+		else gCountPos = c1;
+	}
+	{ int cm = gSong.opt[OPT_CLICK]; if (gPlaying && (cm == 2 || (cm == 1 && gRecOn))) clickOn = 1; }
+	// MIDI OUT: START / STOP with the transport, the clock (6 a step), note-offs
+	{ static int was; if (gPlaying != was) { was = gPlaying; if (gSong.opt[OPT_CLK] == 1) moPush(gClock, gPlaying ? 0xFA : 0xFC, 0, 0); } }
+	midiNoteOffs(n);
 	double p0 = gPos16, p1 = gPos16 + (double)sps16 * n;
 	if (gPlaying && gQueuedPat >= 0 && (long)(p1 / 16.0) > (long)(p0 / 16.0)) { gSong.curPat = gQueuedPat; gQueuedPat = -1; }
 	if (gDoneTo < p0 - 0.5 || gDoneTo > p1 + 2.0 || !gPlaying) gDoneTo = p0;   // a real jump: start clean from here
@@ -801,7 +917,12 @@ static void renderChunk(float* l, float* r, int n) {
 			if (gHitN < 256) gHitLog[gHitN++] = (long)gClock + at;
 #endif
 			voiceStart(ev[e].t, ev[e].vel, ev[e].st, ev[e].si);
+			if (ev[e].st) midiOutHit(ev[e].t, ev[e].vel, at);
 		}
+	}
+	if (gPlaying && gSong.opt[OPT_CLK] == 1) {   // MIDI clock out: 24 a beat
+		long k = (long)floorx(p0 * 6.0); if ((double)k / 6.0 < p0) k++;
+		for (; (double)k / 6.0 < p1; k++) { int off = (int)(((double)k / 6.0 - p0) / sps16); moPush(gClock + (unsigned long long)(off < 0 ? 0 : off), 0xF8, 0, 0); }
 	}
 	if (gPlaying) {
 		gPos16 = p1;
@@ -809,6 +930,7 @@ static void renderChunk(float* l, float* r, int n) {
 	}
 	for (int i = 0; i < n; i++) { l[i] = gBusL[i]; r[i] = gBusR[i]; }
 	fxRun(l, r, n, 1.f / sps16);
+	clickRun(l, r, n, ck0, sps16, clickOn);
 	gClock += (unsigned long long)n;
 }
 
@@ -849,6 +971,7 @@ int engStepNow(void) { return gPlaying ? (int)((long)gPos16 & 255) : -1; }
 
 void engAudition(int t, float vel) { if (t >= 0 && t < NTRK) gAud[t] = vel; }
 void engTransport(int play) {
+	gCountReq = -1;
 	if (play) { gPos16 = 0; gDoneTo = 0; gRunSeed++; if (gQueuedPat >= 0) { gSong.curPat = gQueuedPat; gQueuedPat = -1; } gPlaying = 1; }
 	else gPlaying = 0;
 }
@@ -874,6 +997,10 @@ static void colorDefault(float* x, float* dtype) {   // the COLOR page as a MOL3
 	x[X_EDEPTH] = 0.4f; x[X_VTONE] = 0.6f; x[X_VDIFF] = 0.6f; x[X_DTONE] = 0.6f;
 }
 static void engColorDefault(Song* s) { colorDefault(s->x, s->dtype); }
+static void optDefault(Song* s) {   // MIDI in and out on channel 10 (GM drums), no clock; click while recording, a bar's count-in
+	mm_set(s->opt, 0, sizeof(s->opt)); s->opt[OPT_SET] = 1; s->opt[OPT_MIN] = 9; s->opt[OPT_MOUT] = 9; s->opt[OPT_MAP] = 0; s->opt[OPT_CLK] = 0;
+	s->opt[OPT_CLICK] = 1; s->opt[OPT_COUNT] = 1;
+}
 static const int ROLE_SND[NTRK] = {0, 1, 4, 2, 3, 6, 8, 9};   // the DRUM row's SOUND for each track role (KICK SNARE CLAP CHAT OHAT TOM PERC FX)
 static void drumRowDefault(float* p, int t) {   // DRUM layer off, the kit's drum for this track, the SOUND knobs centred
 	p[P_SYR] = 0; p[P_SKIT] = 0; p[P_SSND] = (float)ROLE_SND[t & 7] / (NSSND - 1);
@@ -892,7 +1019,7 @@ void engSongDefault(Song* s) {
 	for (int p = 0; p < NPAT; p++) for (int t = 0; t < NTRK; t++) for (int i = 0; i < NSTEP; i++) { Step* st = &s->pat[p].s[t][i]; st->vel = 100; st->ratchet = 1; st->chance = 100; }
 	s->m[M_BPM] = (92.f - 40.f) / 200.f; s->m[M_SWING] = 0.18f; s->m[M_DLY] = 0.32f; s->m[M_DTIME] = 0.4f; s->m[M_DFB] = 0.45f;
 	s->m[M_VERB] = 0.5f; s->m[M_VSIZE] = 0.55f; s->m[M_VOL] = 0.85f;
-	engColorDefault(s); s->x[X_TAPE] = 0.2f; s->xyTarget[0] = XYT_POS; s->xyTarget[1] = XYT_TUNE; s->tc = TC_16; s->tcStrength = 100;
+	engColorDefault(s); optDefault(s); s->x[X_TAPE] = 0.2f; s->xyTarget[0] = XYT_POS; s->xyTarget[1] = XYT_TUNE; s->tc = TC_16; s->tcStrength = 100;
 	// pattern 1: a starting groove, so PLAY makes a beat
 	Pattern* p = &s->pat[0];
 	put(p, 0, 0, 120); put(p, 0, 7, 90); put(p, 0, 10, 110);
@@ -931,6 +1058,7 @@ void engInit(float sampleRate) {
 		mm_cpy(s->locks, o.locks, sizeof(o.locks)); mm_cpy(s->nlocks, o.nlocks, sizeof(o.nlocks));
 		s->xyTarget[0] = o.xyTarget[0]; s->xyTarget[1] = o.xyTarget[1]; s->tc = o.tc; s->tcStrength = o.tcStrength;
 	}
+	if (gSong.magic == SONG_MAGIC && !gSong.opt[OPT_SET]) optDefault(&gSong);   // MIDI and the click: not set yet
 	if (gSong.tc >= NTC || (gSong.tc == 0 && gSong.tcStrength == 0)) { gSong.tc = TC_16; gSong.tcStrength = 100;   // a MOL5 save from before TC
 	}
 	if (gSong.magic != SONG_MAGIC) engSongDefault(&gSong);

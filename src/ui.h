@@ -31,6 +31,9 @@ extern int gLinkMode, gLinkAvail, gLinkPeers; extern float gLinkOffsetMs, gLinkR
 // TAP: the platform watches the shake sensor (gTapSrc 1) or the mic (2) at sensitivity gTapSens and calls uiTapHit
 extern int gTapSrc, gTapAvail, gMutate; extern float gTapSens, gUiLatency;   // gUiLatency: the audio buffering, in seconds
 void uiTapHit(float vel);
+// MIDI: the UI picks gMidiPort (0 = off .. gMidiPortN - 1, named gMidiPortNames) and the platform connects it and
+// carries engMidiIn / engMidiOut; gMidiMsg and gMidiAddr say how it went
+extern int gMidiPort, gMidiPortN; extern const char* gMidiPortNames[4]; extern const char* gMidiMsg; extern char gMidiAddr[40];
 void uiShake(float amount);   // MUTATE on: a sustained shake (0..1) mutates the selected track
 void uiNotice(const char* line1, const char* line2);   // a message that stays on the top screen
 

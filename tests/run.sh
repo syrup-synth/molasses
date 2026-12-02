@@ -17,6 +17,7 @@ PY
 cc -O2 -DMOL_TEST -o "$out/cond" tests/cond.c src/engine.c src/fx3p.c -lm && "$out/cond"
 cc -O2 -DMOL_TEST -o "$out/link" tests/link.c src/engine.c src/fx3p.c -lm && "$out/link"
 cc -O2 -o "$out/kits" tests/kits.c src/engine.c src/fx3p.c -lm && "$out/kits" > "$out/kits.txt" && echo "kits: every voice ok"
+cc -O2 -o "$out/midi" tests/midi.c src/engine.c src/fx3p.c -lm && "$out/midi" > "$out/midi.txt" && echo "midi + click ok"
 cc -O2 -o "$out/migrate" tests/migrate.c src/engine.c src/fx3p.c -lm && "$out/migrate"
 cc -O2 -o "$out/fx" tests/fx.c src/engine.c src/fx3p.c -lm && "$out/fx"
 cc -O2 -o "$out/render" tests/render.c src/engine.c src/fx3p.c -lm && "$out/render" "$out/groove.wav"

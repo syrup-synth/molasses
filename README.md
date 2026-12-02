@@ -14,6 +14,7 @@ Install: scan the QR code with FBI (Remote Install → Scan QR Code). Sound need
 - **Synth body**: sine → triangle → square, with a pitch drop (DROP / FALL) for kicks and toms, and FM that bends the wavetable.
 - **Noise**: LP / BP / HP filter with resonance, and BURST for claps.
 - **Click, drive, voice filter and crush.**
+- **DRUM: Syrup's drum engine** as a layer on any track. Syrup's kits (808, 909, LOFI, CHIP, PERC, WAVE, ten drums each) are ported sample for sample and run live at Syrup's 32728 Hz, read out at TUNE + P.ENV the way Syrup plays its drums. The DRUM page has Syrup's SOUND editor knobs: P.ENV, P.DEC, DECAY, TONE, DRIVE. WAVE kit drums are made from the track's own wavetable at POS. DRUM sets how loud the layer is (off by default on the older kits). The S.808, S.909, S.LOFI, S.CHIP, S.PERC and S.WAVE kits use it alone.
 - **Delay and reverb** on a shared send. The delay is tape-style ping-pong, synced to the steps: TIME glides without clicks, the repeats lose lows and highs and saturate (high FDBK runs away dub-style but never blows up), with a slow wow. The reverb is Mutable Instruments' Rings / Elements reverb after a short pre-delay: SIZE sets the decay and the pre-delay. The returns duck a little under the drums, then a glue compressor and soft clipper on the master.
 
 ## The screens
@@ -21,7 +22,7 @@ Install: scan the QR code with FBI (Remote Install → Scan QR Code). Sound need
 - **Top**: the whole sequencer, always big. Every track shows its own length and playhead (polymeters).
 - **Bottom**: the track strip, the selected track's 16 steps (a 1 / 2 tab for tracks longer than 16; tap = on / off, hold = step edit, drag across = turn them on with a velocity ramp: drag upward for rising velocity, downward for falling, flat to paint) and two rows of knobs (drag up / down). The TONE, SHAPE, MIX and FX pages sit side by side; the slider along the bottom slides between them (or L / R). MIX is a mixer: a tall fader per track with its hit light. FX: tempo, swing, delay, reverb and volume, and each track's send.
 
-Pages (L / R; in step edit L / R slide the strip): **TONE** (wave + body), **SHAPE** (noise + out), **MIX** (track faders), **FX** (tempo, swing, delay, reverb, volume, sends), **COLOR**, **KITS**, **LINK**.
+Pages (L / R; in step edit L / R slide the strip): **TONE** (wave + body), **SHAPE** (noise + out), **DRUM** (Syrup's drum engine), **MIX** (track faders), **FX** (tempo, swing, delay, reverb, volume, sends), **COLOR**, **PADS**, **KITS**, **XY**, **LINK** (LINK and MIDI).
 
 **COLOR** page: ENSEM / DEPTH (the Rings ensemble, on everything above the kick), TAPE (Airwindows TapeHack2 saturation on the mix), BITS / RATE (Airwindows DeRez lo-fi), VTONE / VDIFF (the reverb's tone and diffusion), DTONE (how dark the delay's repeats get). Row 2: each track's DRIVE kind: SOFT, OD (DaisySP overdrive), FOLD (DaisySP wavefolder), TAPE (Airwindows saturation).
 
@@ -35,6 +36,8 @@ The 808 kit uses the TR-808's own recipe: a bridged-T kick at 56 Hz, a snare fro
 **XY** page: a big touch pad that moves the kit; tap X: / Y: to pick what each axis moves (POS, TUNE, DECAY, FM, COLOR, FILTER, DRIVE, SEND). Each track's XY knob sets how much it follows. It springs back when you let go; the circle pad does the same in XY mode.
 
 **PADS** page (MPC-style): 16 LEVELS: the 16 pads play the selected track at 16 velocities, or 16 TUNE / DECAY / FILTER values (MODE), and those record as locks. REC: pads, the track buttons, A and TAP hits go into the pattern while it plays. TC (timing correct): OFF, 1/32, 1/16T, 1/16, 1/8T, 1/8; STR: how hard hits are pulled to it (50-100%); swing stays 50-75% like an MPC. Hold TC to apply it to the pattern already there. RPT: NOTE REPEAT: hold a pad (or track button, or A) and it repeats on the TC grid, recording if REC is on. TAP (3DS / 2DS): hit the console (SHAKE, the shake sensor) or tap the mic (MIC; headphones stop the speaker setting it off); how hard you hit is the velocity; SENS sets how small a knock counts. SHAKE: MUTATE (optional): shake the console for a moment and the selected track mutates, its steps (a few flip, velocities wander) and its sound (wave position, scan, FM, tune, decay, shape, noise), as much as you shook; SELECT undoes it.
+
+**CLICK and COUNT** (PADS page): CLICK plays a metronome while recording (REC), always (ON) or never; COUNT gives a count-in of 1 or 2 bars when you press PLAY with REC on. The count shows on the top screen, and PLAY starts exactly on the bar.
 
 **UNDO**: SELECT undoes the last edit (12 deep), SELECT + R redoes; UNDO / REDO are also on the KITS page.
 
@@ -64,6 +67,16 @@ Two consoles, no router: Molasses speaks Syrup's own LINK.
 - **DELAY**: if the two flam, slide it (− = Molasses plays sooner). It starts at −25 ms.
 
 The follower locks onto the host's steps a little at a time, without skipping or doubling a hit.
+
+## MIDI (LINK page)
+
+MIDI works the way it does in Syrup: General MIDI drum notes on channel 10.
+
+- **MIDI**: on the 3DS, WI-FI or IR. WI-FI is Network MIDI / RTP-MIDI (macOS Audio MIDI Setup → Network, iOS apps, rtpMIDI on Windows: add the 3DS's address, port 5004) plus plain MIDI bytes on UDP 5008. IR is the Syrup IR-MIDI adapter (in only; not while LINK uses IR). In the browser it's WEB MIDI (any MIDI device the browser can see).
+- **IN**: the channel notes come in on (1-16, OMNI or OFF). Notes play the tracks: 36 kick, 38 snare, 39 clap, 42 closed hat, 46 open hat, toms (41-50) the tom, rim / cowbell / percussion the perc, cymbals the FX track. With REC on they record, timing-corrected like the pads. NOTES = C1 ROW maps C1-G1 (36-43) to tracks 1-8 instead.
+- **OUT**: the sequencer's hits go out as the same notes on this channel, each on its sample.
+- **CLOCK**: SEND (24 a beat, with START / STOP) or FOLLOW (START, STOP, CONTINUE, song position and tempo from the clock).
+- Program change picks the pattern. CC 7 volume; CC 16-23 LEVEL, 24-31 TUNE, 102-109 DECAY and 110-117 DRUM of tracks 1-8.
 
 The song saves itself to `/3ds/molasses/song.bin`.
 

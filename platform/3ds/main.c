@@ -8,6 +8,7 @@
 #include "../../src/engine.h"
 #include "../../src/ui.h"
 #include "link.h"
+#include "midi.h"
 #include <malloc.h>
 
 #define DSPRATE 32728.f
@@ -64,7 +65,7 @@ static int songLoad(void) {
 	FILE* f = fopen(SAVE_PATH, "rb"); if (!f) return 0;
 	static Song s; memset(&s, 0, sizeof(s));
 	int got = (int)fread(&s, 1, sizeof(s), f); fclose(f);
-	int ok = (s.magic == SONG_MAGIC && got == (int)sizeof(s)) || ((s.magic == SONG_MAGIC_OLD || s.magic == SONG_MAGIC_MOL3) && got >= SONG_SIZE_MOL3) || (s.magic == SONG_MAGIC_MOL4 && got >= SONG_SIZE_MOL4) || (s.magic == SONG_MAGIC_MOL5 && got >= SONG_SIZE_MOL5);   // older saves are shorter: engInit converts them
+	int ok = (s.magic == SONG_MAGIC && got >= SONG_SIZE_MOL6A) || ((s.magic == SONG_MAGIC_OLD || s.magic == SONG_MAGIC_MOL3) && got >= SONG_SIZE_MOL3) || (s.magic == SONG_MAGIC_MOL4 && got >= SONG_SIZE_MOL4) || (s.magic == SONG_MAGIC_MOL5 && got >= SONG_SIZE_MOL5);   // older saves are shorter: engInit converts them
 	if (ok) gSong = s;
 	return ok;
 }
@@ -131,7 +132,7 @@ int main(void) {
 	songLoad();
 	engInit(DSPRATE);
 	uiInit();
-	linkInit();
+	linkInit(); midiInit();
 	gTapAvail = 1; gUiLatency = (float)(NBUF * BUFN) / DSPRATE + 0.008f;
 	gAudioOK = audioInit();
 	if (!gAudioOK) uiNotice("NO SOUND: NEEDS /3DS/DSPFIRM.CDC", "OPEN SYRUP ONCE, OR RUN DSP1");
@@ -151,7 +152,7 @@ int main(void) {
 		in.cy = in.cy > 1 ? 1 : in.cy < -1 ? -1 : in.cy;
 		u64 now = osGetTime(); in.dt = (float)(now - last) / 1000.f; if (in.dt > 0.1f) in.dt = 0.1f; last = now;
 		if (uiUpdate(&in)) { dirty = 1; lastChange = now; }
-		linkTick(in.dt);
+		linkTick(in.dt); midiTick();
 		tapPoll(in.dt);
 		if (dirty && now - lastChange > 2500 && !(kh & KEY_TOUCH)) { songSave(); dirty = 0; }   // saves a moment after you stop editing
 		if (isNew || (frameN++ & 1) == 0) {
@@ -162,7 +163,7 @@ int main(void) {
 		gspWaitForVBlank();
 	}
 	tapSwitch(0);
-	linkExit();
+	linkExit(); midiExit();
 	if (dirty) songSave();
 	if (gAudioOK) audioExit();
 	gfxExit();

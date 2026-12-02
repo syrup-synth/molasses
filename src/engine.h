@@ -94,7 +94,14 @@ typedef struct {
 	u8 nlocks[NPAT];
 	u8 xyTarget[2];    // XYT_*
 	u8 tc, tcStrength; // MPC-style timing correct: TC_* and strength 0..100 (were spare bytes in MOL5)
+	u8 opt[16];        // MOL6: MIDI and the click (OPT_*); an early MOL6 save ends before this: all 0 = the defaults
 } Song;
+enum { OPT_SET, OPT_MIN, OPT_MOUT, OPT_MAP, OPT_CLK, OPT_CLICK, OPT_COUNT, OPT_PORT, NOPT };   // OPT_PORT: the platform's MIDI connection (0 = off)
+// OPT_MIN: MIDI IN channel 0..15, 16 = OMNI, 17 = OFF. OPT_MOUT: MIDI OUT channel 0..15, 16 = OFF.
+// OPT_MAP: 0 = General MIDI drum notes, 1 = a row from C1 (36 = track 1 .. 43 = track 8).
+// OPT_CLK: 0 = off, 1 = send MIDI clock, 2 = follow MIDI clock. OPT_CLICK: 0 off, 1 while recording, 2 always.
+// OPT_COUNT: count-in bars before recording (0..2).
+#define SONG_SIZE_MOL6A ((int)((char*)&((Song*)0)->opt - (char*)0))   // a MOL6 save from before the options
 enum { TC_OFF, TC_32, TC_16T, TC_16, TC_8T, TC_8, NTC };
 extern const char* TC_NAMES[NTC];
 extern const float TC_GRID[NTC];   // in 16ths
@@ -163,6 +170,19 @@ float engTrackRate(int t);   // the track's step length in 16ths
 typedef struct { int t; double at; } RptHit;
 extern RptHit gRptLog[64]; extern volatile int gRptW;
 void engLinkFollow(int step, int mod, int bpm, double offset16);   // SYRUP LINK: follow a host's step / tempo
+// MIDI: the platform feeds raw messages in (one writer) and sends what comes out (one reader), at its time
+void engMidiIn(u8 st, u8 a, u8 b);
+int engMidiOut(u8* st, u8* a, u8* b, unsigned long long* at);   // 1 = a message, due at sample clock *at
+extern volatile int gMidiAct;   // bit 0: something came in, bit 1: something went out (the UI clears it)
+typedef struct { int t; double at; float vel; } MidiHit;   // a MIDI note that played a track (for REC)
+extern MidiHit gMidiLog[64]; extern volatile int gMidiLogW;
+extern volatile int gMidiDirty;   // a MIDI CC changed a sound (save it)
+extern const u8 GM_NOTE[NTRK];
+int engMidiTrackOf(int note);   // -1 = none
+// the click and count-in
+extern volatile int gRecOn;   // recording (the click plays in REC mode)
+void engCountIn(int bars);    // count in, then play
+int engCountBeat(void);       // beats of the count-in left (0 = not counting)
 
 // tiny helpers (no libc)
 void mm_set(void* d, int c, int n);
