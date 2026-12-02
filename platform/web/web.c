@@ -38,6 +38,10 @@ EXPORT int frame(u32 held, int touch, int tx, int ty, float cx, float cy, float 
 	int ch = uiUpdate(&in); uiDraw(gTop, gBot); return ch;
 }
 EXPORT void setLatency(float s) { gUiLatency = s; }
+static short gIn[4096];
+EXPORT short* inPtr(void) { return gIn; }
+EXPORT void input(int n) { if (n > 4096) n = 4096; engInput(gIn, n); }   // the browser's microphone / line in
+EXPORT int inputWanted(void) { return engInputOn(); }
 EXPORT int playing(void) { return gPlaying; }
 EXPORT void resetSong(void) { engSongDefault(&gSong); }
 

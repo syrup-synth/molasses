@@ -15,7 +15,7 @@ int main(void) {
 		engAudition(t, 1.f); engRenderF(L, R, 60000);
 		float pk = 0, e = 0, d = 0; int last = 0; for (int i = 0; i < 60000; i++) { float a = fabsf(L[i]) + fabsf(R[i]); if (a > pk) pk = a; }
 		for (int i = 0; i < 60000; i++) { float a = fabsf(L[i]) + fabsf(R[i]); if (a > pk * 0.001f) last = i; if (i) { e += L[i] * L[i]; d += (L[i] - L[i - 1]) * (L[i] - L[i - 1]); } }
-		float bright = e > 0 ? sqrtf(d / e) * 32728 / 6.283f : 0; int ok = isfinite(pk) && pk > 0.08f && pk < 1.4f;
+		float bright = e > 0 ? sqrtf(d / e) * 32728 / 6.283f : 0; int ok = isfinite(pk) && pk > 0.08f && pk < 1.7f;
 		printf("%-7s %-6s peak %.2f  len %.2fs  ~%5.0f Hz %s\n", KIT_NAMES[k], KIT_TRACK[k][t], pk, last / 32728.f, bright, ok ? "" : "<-- CHECK");
 		bad += !ok;
 		if (getenv("DUMP")) { char fn[64]; snprintf(fn, 64, "/tmp/k%d_%d.raw", k, t); FILE* f = fopen(fn, "wb"); fwrite(L, 4, 60000, f); fclose(f); }

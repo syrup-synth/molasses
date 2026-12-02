@@ -23,6 +23,7 @@ cc -O2 -o "$out/perf" tests/perf.c src/engine.c src/fx3p.c -lm && "$out/perf" > 
 cc -O2 -DMOL_TEST -o "$out/seq" tests/seq.c src/engine.c src/fx3p.c -lm && "$out/seq" > "$out/seq.txt" && echo "sequencer ok"
 cc -O2 -o "$out/p1" tests/p1.c src/engine.c src/fx3p.c -lm && "$out/p1" > "$out/p1.txt" && echo "phase 1 sound ok"
 cc -O2 -o "$out/efx" tests/efx.c src/engine.c src/fx3p.c -lm && "$out/efx" > "$out/efx.txt" && echo "effects ok"
+cc -O2 -DMOL_TEST -o "$out/struct" tests/struct.c src/engine.c src/fx3p.c -lm && "$out/struct" > "$out/struct.txt" && echo "structures, mods, 22 effects, input ok"
 cc -O2 -o "$out/sess" tests/sess.c src/ui.c src/engine.c src/fx3p.c -lm && "$out/sess" > "$out/sess.txt" && echo "sessions ok"
 cc -O2 -o "$out/migrate" tests/migrate.c src/engine.c src/fx3p.c -lm && "$out/migrate"
 cc -O2 -o "$out/fx" tests/fx.c src/engine.c src/fx3p.c -lm && "$out/fx"

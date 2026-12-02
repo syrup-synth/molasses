@@ -82,9 +82,21 @@ async function boot() {
   };
   node.connect(ctx.destination);
   M.setLatency((ctx.baseLatency || 0) + (ctx.outputLatency || 0) + 1024 / ctx.sampleRate);
+  // INPUT: the browser's microphone (or a line in), asked for the first time the song wants it
+  let inAsked = 0;
+  const inPoll = () => {
+    if (inAsked || !M.inputWanted() || !navigator.mediaDevices) return;
+    inAsked = 1;
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }).then(st => {
+      const src = ctx.createMediaStreamSource(st), cap = ctx.createScriptProcessor(1024, 1, 1);
+      cap.onaudioprocess = e => { const x = e.inputBuffer.getChannelData(0), n = x.length, b = new Int16Array(mem.buffer, M.inPtr(), n);
+        for (let i = 0; i < n; i++) { const v = Math.max(-1, Math.min(1, x[i])); b[i] = v * 32767; } M.input(n); };
+      src.connect(cap); cap.connect(ctx.destination);   // (its output is silent: it only has to run)
+    }).catch(() => {});
+  };
   let last = performance.now();
   const loop = t => {
-    midiPoll();
+    midiPoll(); inPoll();
     const dt = Math.min(0.1, (t - last) / 1000); last = t;
     const ch = M.frame(held | keyHeld, touch, tx, ty, kx || cx, ky || cy, dt);
     if (ch) saveT = t + 1500;

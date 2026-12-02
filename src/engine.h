@@ -12,7 +12,9 @@ typedef uint32_t u32;
 #define NSTEP 128     // steps per track per pattern (CyDrums: 1..128)
 #define NSTEP7 32     // a MOL7 song and older had 32
 #define NPAT 8        // patterns
-#define NTAB 64       // wavetables: 8 categories of 8 (CyDrums has 64 waves)
+#define NTAB 68       // wavetables: 8 categories of 8 (CyDrums has 64 waves), then 4 USER ones (sampled, or .wav files)
+#define NTAB9 64      // a MOL9 song had no USER tables
+#define NUTAB 4
 #define NTAB8 8       // a MOL8 song and older had the first 8
 #define TFR 16        // frames per table
 #define TLEN 256      // samples per frame
@@ -39,14 +41,27 @@ enum {
 	P_O1SMODE, P_O2DEC, P_O2FM, P_NTYPE, P_TICK, P_TTONE, P_TDEC, P_OSC7,
 	// FILTER (OFF LPF HPF BPF LSF HSF PEQ) with its envelope, and the MOD envelope
 	P_FTYPE, P_FCUT, P_FRES, P_FGAIN, P_FENV, P_FATK, P_FDEC, P_FKEY,
-	P_MDEST, P_MAMT, P_MATK, P_MDEC, P_FLT4, P_FLT5, P_FLT6, P_FLT7,
+	P_MDEST, P_MAMT, P_MATK, P_MDEC, P_MLOOP, P_FLT5, P_FLT6, P_FLT7,
+	// SND: the Sound Structure (a routing algorithm, CyDrums-style) and its 8 macros (their names follow the structure)
+	P_STRUCT, P_LEGATO, P_SGLIDE, P_SN3, P_SN4, P_SN5, P_SN6, P_SN7,
+	P_M1, P_M2, P_M3, P_M4, P_M5, P_M6, P_M7, P_M8,
+	// AMP: the structure's ADR envelope, its curve, a clipper after it; MOD: velocity and pressure, two targets each
+	P_AATK, P_ADEC, P_AREL, P_ACURV, P_ACLIP, P_AM5, P_AM6, P_AM7,
+	P_V1D, P_V1A, P_V2D, P_V2A, P_P1D, P_P1A, P_P2D, P_P2A,
 	NP
 };
+#define P_DRIFT P_SEQ5   // SEQ: feel drift (timing wanders a little, hit by hit)
+#define NP9 96   // a MOL9 song: twelve rows
+#define NSTRUCT 31  // OFF (the classic layers), STR-01 .. 22 (Matt's spec), 8 extras
+#define NLT 26      // live targets (the mod envelope's, and pressure's while a note sounds)
+#define NMT 66      // every mod target (OFF, the live ones, then the ones set when a hit starts)
 #define NP8 56   // a MOL8 song: seven rows
 #define NSMODE 16   // scan modes
-#define NFTYPE 7    // OFF LPF HPF BPF LSF HSF PEQ
+#define NFTYPE 8    // OFF LPF HPF BPF LSF HSF PEQ NOTCH
+#define NFTYPE9 7
 #define NNTYPE 5    // WHITE PINK BROWN PURPLE RES
-#define NMDEST 10   // the mod envelope's destinations
+#define NMDEST NLT   // the mod envelope's destinations (a MOL9 song had 10)
+#define NMDEST9 10
 #define NP7 48   // a MOL7 song: six rows
 #define NRATE 12 // note lengths: 1/1 .. 1/64 with triplets
 #define NP5 32   // a MOL5 song had the first four rows only
@@ -111,6 +126,7 @@ typedef struct { SONG_BODY(NP5, Pattern6) } Song5;   // MOL5 and older (MOL2..4 
 typedef struct { SONG_BODY(NP6, Pattern6) u8 opt[16]; } Song6;
 typedef struct { SONG_BODY(NP7, Pattern7) u8 opt[16]; u8 dir[NTRK]; u8 chainPat[NCHAIN], chainRep[NCHAIN]; u8 chainN, chainLoop, songOn; } Song7;   // MOL7
 typedef struct { SONG_BODY(NP8, Pattern) u8 opt[16]; u8 dir7[NTRK]; u8 chainPat[NCHAIN], chainRep[NCHAIN]; u8 chainN, chainLoop, songOn; } Song8;   // MOL8
+typedef struct { SONG_BODY(NP9, Pattern) u8 opt[16]; u8 dir7[NTRK]; u8 chainPat[NCHAIN], chainRep[NCHAIN]; u8 chainN, chainLoop, songOn; u8 fxSet; float fx[16]; char title[16]; u8 slot; } Song9;   // MOL9
 typedef struct {
 	u32 magic;
 	char name[NTRK][8];
@@ -134,10 +150,11 @@ typedef struct {
 	u8 fxSet; float fx[16];   // MOL9, later: the effects (FX_*); an earlier save ends before here: fxSet 0 = the defaults
 	char title[16];    // the session's name (empty = untitled)
 	u8 slot;           // the session slot it was saved to / loaded from (0 = none)
+	s8 utab[NUTAB][TFR][TLEN];   // MOLA: the USER wavetables (all 0 = never sampled: a sine)
 } Song;
 #define NSESS 16   // session slots
-enum { FX_E1T, FX_E1A, FX_E1B, FX_E1C, FX_E2T, FX_E2A, FX_E2B, FX_E2C, FX_SCD, FX_SCR, FX_MFILT, FX_MRES, NFX };
-#define NEFX 11   // OFF CHORUS FLANGER PHASER RING CRUSH ISOLATE VINYL WOW COMP AUTOPAN
+enum { FX_E1T, FX_E1A, FX_E1B, FX_E1C, FX_E2T, FX_E2A, FX_E2B, FX_E2C, FX_SCD, FX_SCR, FX_MFILT, FX_MRES, FX_INLV, FX_INBUS, FX_MCOMP, FX_INSEND, NFX };   // MOLA: the audio input and the master compressor (0 = off / the glue as before)
+#define NEFX 23   // OFF, then 22: CHORUS FLANGER PHASER RING CRUSH ISOLATE VINYL WOW COMP AUTOPAN, OVERDRIVE FUZZ EQ DELAY PING PONG LP HP COMB ROOM TREMOLO AUTOWAH DECIMATE
 #define P_BUS P_SEQ8   // each track's output: DIRECT, EFX 1, EFX 2
 #define P_SCK P_SEQ9   // each track's sidechain key: how much it ducks everything else
 enum { DIR_FWD, DIR_REV, DIR_PING, DIR_RND, DIR_STUT, NDIR };
@@ -151,14 +168,16 @@ enum { OPT_SET, OPT_MIN, OPT_MOUT, OPT_MAP, OPT_CLK, OPT_CLICK, OPT_COUNT, OPT_P
 #define SONG_SIZE_MOL6A ((int)((char*)&((Song6*)0)->opt - (char*)0))   // a MOL6 save from before the options
 #define SONG_SIZE_MOL6 ((int)sizeof(Song6))
 #define SONG_SIZE_MOL8 ((int)((char*)&((Song8*)0)->dir7 - (char*)0))   // the least a MOL8 save holds
-#define SONG_SIZE_MOL9 ((int)((char*)&((Song*)0)->dir7 - (char*)0))
+#define SONG_SIZE_MOL9 ((int)((char*)&((Song9*)0)->dir7 - (char*)0))
+#define SONG_SIZE_MOLA ((int)((char*)&((Song*)0)->dir7 - (char*)0))
 enum { TC_OFF, TC_32, TC_16T, TC_16, TC_8T, TC_8, NTC };
 extern const char* TC_NAMES[NTC];
 extern const float TC_GRID[NTC];   // in 16ths
 enum { X_ENS, X_EDEPTH, X_TAPE, X_BITS, X_RATE, X_VTONE, X_VDIFF, X_DTONE, NX };
 
 
-#define SONG_MAGIC 0x4D4F4C39   // "MOL9": OSC 2, 64 tables, the filter and mod envelope (engInit converts MOL2 .. MOL8)
+#define SONG_MAGIC 0x4D4F4C41   // "MOLA": Sound Structures, the AMP envelope, velocity / pressure mods (engInit converts MOL2 .. MOL9)
+#define SONG_MAGIC_MOL9 0x4D4F4C39
 #define SONG_MAGIC_MOL8 0x4D4F4C38
 #define SONG_MAGIC_MOL7 0x4D4F4C37
 #define SONG_SIZE_MOL7 ((int)((char*)&((Song7*)0)->dir - (char*)0))   // the least a MOL7 save holds
@@ -215,6 +234,20 @@ extern volatile u8 gSolo;   // MIX: soloed tracks (bit per track; not saved)
 int engSilent(int t);       // muted, or another track is soloed
 extern volatile int gSongIdx, gSongRep;   // SONG: the entry playing and its bar
 extern volatile float gStutLen;   // PERFORMANCE: STUTTER loop length in steps (0 = off)
+extern volatile float gPress[NTRK];   // pressure (aftertouch) per track, 0..1: MIDI aftertouch, or sliding on a held pad
+extern volatile float gCpuLoad;        // the platform's audio thread: render time / buffer time (for the header's meter)
+void engInput(const short* mono, int n);   // the audio input (3DS microphone, the browser's input): 16-bit mono at the engine's rate
+int engInputOn(void);
+void engSampleTable(int k);            // sample the input (1 s) into USER table k (0..3)
+int engSampleState(void);              // -1 idle, 0..99 percent recorded, 100 just finished (reading it clears it)
+int engUserTableFromPcm(int k, const short* pcm, int n);   // a .wav's samples into USER table k: whole cycles (2048 or 256 long) or any sound
+extern volatile float gInMeter;                  // is the input turned up (so the platform should run it)
+const char* engStructName(int s);      // "KICK SWEEP" ..
+const char* engStructShort(int s);     // "BD SWP" ..
+void engStructPick(int t, int s);
+const char* engMacroName(int t, int k);
+const char* engStructDiagram(int s);   // the structure's signal flow, for the top screen
+int engStructUsesInput(void);   // a structure's macro k on track t ("" with no structure)      // set track t's structure and its macros' defaults
 extern volatile float gVari;      // PERFORMANCE: VARISPEED (1 = as set)
 extern volatile int gPerfRand;    // PERFORMANCE: RANDOM, every track plays random steps
 static inline int pstep(float v, int n) { int i = (int)(v * (float)(n - 1) + 0.5f); return i < 0 ? 0 : i >= n ? n - 1 : i; }   // a 0..1 knob as one of n positions
@@ -267,5 +300,6 @@ int mm_itoa(int v, char* o);
 void mm_str(char* o, int n, const char* a, const char* b, const char* c);
 float mm_sin(float x);
 float mm_exp2(float x);
+float mm_log2(float x);
 
 #endif

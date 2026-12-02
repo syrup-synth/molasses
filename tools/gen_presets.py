@@ -4,7 +4,7 @@
 #   1 KICK  2 SNARE  3 CLAP  4 CLOSED HAT  5 OPEN HAT  6 TOM / LOW  7 PERC  8 FX
 import math, os
 
-NP = 96
+NP = 128
 P = dict(TABLE=0, POS=1, SCAN=2, STIME=3, FM=4, WAVE=5, WOCT=6, WDEC=7, TUNE=8, DROP=9, PTIME=10, SHAPE=11, BODY=12,
          DECAY=13, CLICK=14, DRIVE=15, NOISE=16, NDEC=17, COLOR=18, RES=19, NMODE=20, BURST=21, FILTER=22, CRUSH=23,
          LEVEL=24, PAN=25, SEND=26, CHOKE=27, VEL=28, LEN=29, RATE=30, XY=31,
@@ -13,7 +13,14 @@ P = dict(TABLE=0, POS=1, SCAN=2, STIME=3, FM=4, WAVE=5, WOCT=6, WDEC=7, TUNE=8, 
          DIR=48, RNDSTP=49, TSWING=50, DICE=51, GATE=52,
          O2=64, O2TAB=65, O2POS=66, O2SEMI=67, O2FINE=68, O2SCAN=69, O2STIME=70, O2SMODE=71,
          O1SMODE=72, O2DEC=73, O2FM=74, NTYPE=75, TICK=76, TTONE=77, TDEC=78,
-         FTYPE=80, FCUT=81, FRES=82, FGAIN=83, FENV=84, FATK=85, FDEC=86, FKEY=87, MDEST=88, MAMT=89, MATK=90, MDEC=91)
+         FTYPE=80, FCUT=81, FRES=82, FGAIN=83, FENV=84, FATK=85, FDEC=86, FKEY=87, MDEST=88, MAMT=89, MATK=90, MDEC=91, MLOOP=92,
+         DRIFT=53, STRUCT=96, LEGATO=97, SGLIDE=98, M1=104, AATK=112, ADEC=113, AREL=114, ACURV=115, ACLIP=116,
+         V1D=120, V1A=121, V2D=122, V2A=123, P1D=124, P1A=125, P2D=126, P2A=127)
+STRUCTS = ["OFF", "PUNCH KICK", "808 SUB", "WT STAB", "POLY CHORD", "FM HAT", "FM SNARE", "FM COWBELL", "FM ZAP", "FM CHIME", "FM TOM",
+           "RING RIDE", "IND HIT", "RING RIM", "XMOD TOM", "XMOD PERC", "CLAP BURST", "WIRE SNARE", "SHAKER", "TICK RIM", "NOISE RISER", "WT PLUCK", "EXT GATE",
+           "KICK 808", "KICK FM", "KICK SUB", "SNARE RES", "CLAP ROOM", "CYMBAL 6", "MEMBRANE", "STRING"]
+NTAB = 68
+MDESTS = ["PITCH", "O1 POS", "O2 POS", "O2 PITCH", "FM", "CUTOFF", "N.COLOR", "O2 LVL", "NOISE", "WAVE", "F.RES", "SCAN 1", "SCAN 2", "TICK", "DRIVE", "LEVEL", "PAN", "BODY"] + ["MACRO %d" % k for k in range(1, 9)]
 SKITS = ["808", "909", "LOFI", "CHIP", "PERC", "WAVE"]
 ROLE_SND = [0, 1, 4, 2, 3, 6, 8, 9]
 TABLES = ["BASIC", "METAL", "FORMANT", "HARMONIC", "FOLD", "PULSE", "BITS", "GRIT"]
@@ -25,9 +32,10 @@ def voice(name, table="BASIC", pos=0.0, scan=0.0, sweep=0.03, fm=0.0, wave=0.0, 
           noise=0.0, ndec=0.1, color=4000, res=0.2, mode="HP", burst=0, filt=None, crush=0.0,
           level=0.75, pan=0.0, send=0.3, choke=0, vel=0.6, xy=0.4,
           drum=0.0, skit="808", snd=None, penv=0, pdec=0.04, sdec=1.0, stone=0.0, sdrv=0.0,
-          bass=0.0, bwave="SQUELCH", cut=0.45, bres=0.55, env=0.45, bdec=0.18, acc=0.5, glide=0.35, ex=None):
+          bass=0.0, bwave="SQUELCH", cut=0.45, bres=0.55, env=0.45, bdec=0.18, acc=0.5, glide=0.35, ex=None,
+          st="OFF", mac=None, adec=None, adecp=None, aatk=0.0, arel=0.0, curve=0.0, clip=0.0, legato=0, sglide=0.0, vmod=None, pmod=None, bus=0):
     p = [0.0] * NP
-    p[P["TABLE"]] = TABLES.index(table) / 63
+    p[P["TABLE"]] = ALLTABLES.index(table) / (NTAB - 1)
     p[P["POS"]] = pos; p[P["SCAN"]] = cl(0.5 + scan / 2); p[P["STIME"]] = cl(lg(sweep / 0.004) / 8)
     p[P["FM"]] = fm; p[P["WAVE"]] = wave; p[P["WOCT"]] = (oct + 2) / 4; p[P["WDEC"]] = cl(lg(wdec / 0.05) / 5.32)
     p[P["TUNE"]] = cl((note - 24) / 72); p[P["DROP"]] = cl(drop / 48); p[P["PTIME"]] = cl(lg(fall / 0.004) / 6.6)
@@ -42,12 +50,25 @@ def voice(name, table="BASIC", pos=0.0, scan=0.0, sweep=0.03, fm=0.0, wave=0.0, 
     p[P["DICE"]] = 1.0
     # Phase 1 defaults: OSC 2 off, filter OFF, mod envelope at 0
     for k, v in dict(O2SEMI=0.5, O2FINE=0.5, O2SCAN=0.5, O2STIME=0.5, O2DEC=0.5, TTONE=0.6, TDEC=0.4, FCUT=0.8, FRES=0.2, FGAIN=0.5, FENV=0.5, FDEC=0.4, MAMT=0.5, MDEC=0.4).items(): p[P[k]] = v
+    # MOLA: the Sound Structure (macros raw 0..1; adec in seconds), AMP, velocity / pressure mods
+    for k in range(8): p[P["M1"] + k] = 0.5
+    p[P["ADEC"]] = 0.5; p[P["V1A"]] = p[P["V2A"]] = p[P["P1A"]] = p[P["P2A"]] = 0.5
+    p[P["STRUCT"]] = STRUCTS.index(st) / (len(STRUCTS) - 1)
+    if mac: 
+        for k, v in enumerate(mac): p[P["M1"] + k] = v
+    if adec is not None: p[P["ADEC"]] = cl(lg(adec / 0.005) / 10)
+    if adecp is not None: p[P["ADEC"]] = adecp   # raw: with a decay macro, 0.5 = as the macro says
+    p[56] = bus / 2   # BUS (P_SEQ8)
+    p[P["AATK"]] = aatk; p[P["AREL"]] = arel; p[P["ACURV"]] = curve; p[P["ACLIP"]] = clip; p[P["LEGATO"]] = legato; p[P["SGLIDE"]] = sglide
+    TGT = ["OFF"] + MDESTS
+    for (d, a), (kd, ka) in zip((vmod or []), (("V1D", "V1A"), ("V2D", "V2A"))): p[P[kd]] = TGT.index(d) / 65; p[P[ka]] = cl(0.5 + a / 2)
+    for (d, a), (kd, ka) in zip((pmod or []), (("P1D", "P1A"), ("P2D", "P2A"))): p[P[kd]] = TGT.index(d) / 65; p[P[ka]] = cl(0.5 + a / 2)
     for k, v in (ex or {}).items():   # Phase 1 knobs, raw 0..1 (tables / modes by name)
-        if k in ("O2TAB",): v = ALLTABLES.index(v) / 63
+        if k in ("O2TAB",): v = ALLTABLES.index(v) / (NTAB - 1)
         elif k in ("O2SMODE", "O1SMODE"): v = SMODES.index(v) / 15
-        elif k == "FTYPE": v = ["OFF", "LPF", "HPF", "BPF", "LSF", "HSF", "PEQ"].index(v) / 6
+        elif k == "FTYPE": v = ["OFF", "LPF", "HPF", "BPF", "LSF", "HSF", "PEQ", "NOTCH"].index(v) / 7
         elif k == "NTYPE": v = ["WHITE", "PINK", "BROWN", "PURPLE", "RES"].index(v) / 4
-        elif k == "MDEST": v = ["PITCH", "O1 POS", "O2 POS", "O2 PITCH", "FM", "CUTOFF", "N.COLOR", "O2 LVL", "NOISE", "WAVE"].index(v) / 9
+        elif k == "MDEST": v = MDESTS.index(v) / (len(MDESTS) - 1)
         elif k == "O2SEMI": v = (v + 24) / 48
         p[P[k]] = v
     # DRUM: Syrup's drum engine (snd None = the track role's drum, filled in below)
@@ -64,7 +85,7 @@ ALLTABLES = ["BASIC", "METAL", "FORMANT", "HARMONIC", "FOLD", "PULSE", "BITS", "
  "CR SINE", "CR SAW", "CR TRI", "CR SQUARE", "CR ORGAN", "CR VOX", "CR FM", "CR RATE", "FD SINE", "FD TRI", "FD SAW", "FD DUAL", "FD ASYM", "FD HARM", "FD PULSE", "FD WRAP",
  "SH TANH", "SH HARD", "SH CHEBY2", "SH CHEBY3", "SH CHEBY5", "SH SIGN", "SH RECT", "SH CUBIC", "DT PULSE", "DT SAWPW", "DT DOUBLE", "DT TRIPLE", "DT STAIR", "DT GATE", "DT PWM", "DT SKEW",
  "MO SIN-SAW", "MO SAW-SQR", "MO SQR-TRI", "MO TRI-SIN", "MO SIN-SQR", "MO VOWEL", "MO BELL", "MO SYNC", "FX SINSIN", "FX SIN3", "FX ODD", "FX EVEN", "FX FM2", "FX FM3", "FX RING", "FX PHASE",
- "GL STEPS", "GL HOLD", "GL MASK", "GL XOR", "GL SHUF", "GL DROP", "GL NOISE", "GL CHIRP"]
+ "GL STEPS", "GL HOLD", "GL MASK", "GL XOR", "GL SHUF", "GL DROP", "GL NOISE", "GL CHIRP", "USER 1", "USER 2", "USER 3", "USER 4"]
 def B303(name="303", **kw):   # the 303 layer alone, tuned to C2 (a step's NOTE 60 = C2)
     kw.setdefault("level", 0.8); kw.setdefault("send", 0.15); kw.setdefault("vel", 0.9)
     return V(name, note=36, bass=0.9, **kw)
@@ -203,6 +224,33 @@ KITS += [
    V("ZAP", note=72, body=0.8, decay=0.3, send=0.45, level=0.6, pan=-0.2,
      ex=dict(O2=0.7, O2TAB="MO SYNC", O2SMODE="SINE", O2SCAN=1.0, O2STIME=0.55, O2DEC=0.6, MDEST="PITCH", MAMT=0.15, MDEC=0.45, FTYPE="LPF", FCUT=0.4, FRES=0.75, FENV=1.0, FDEC=0.45))]),
  ("SQLCH", syrkit("808", extra=((6, "TOM"), (8, "COWBL"), (9, "CYMB")))[:7] + [B303("SQLCH")]),
+ ("BOOM", [   # Sound Structures, built for weight: a punch kick, a wire snare, FM hats, an FM tom, a tick rim, an 808 that slides
+   V("KICK", note=33, st="PUNCH KICK", mac=[0.22, 0.62, 0.3, 0.15, 0.5, 0.45, 0.35, 0.45], curve=0.35, clip=0.25, send=0.03, level=0.8, vel=0.5, vmod=[("MACRO 4", 0.5)]),
+   V("SNARE", note=50, st="WIRE SNARE", mac=[0.45, 0.3, 0.75, 0.35, 0.55, 0.45, 0.3, 0.2], adec=0.3, clip=0.15, send=0.3, level=0.8, vmod=[("MACRO 3", 0.4)]),
+   V("CLAP", note=48, st="CLAP BURST", mac=[0.5, 0.25, 0.55, 0.5, 0.45, 0.45, 0.1, 0.6], adec=0.8, send=0.45, level=0.8),
+   V("CHAT", note=62, st="FM HAT", mac=[0.62, 0.7, 0.15, 0.75, 0.35, 0.1, 0.4, 0.6], choke=1, pan=0.15, send=0.12, level=0.6, vmod=[("CUTOFF", 0.3)]),
+   V("OHAT", note=62, st="FM HAT", mac=[0.62, 0.7, 0.3, 0.72, 0.4, 0.55, 0.4, 0.6], choke=1, pan=-0.15, send=0.25, level=0.55),
+   V("TOM", note=43, st="FM TOM", mac=[0.45, 0.5, 0.25, 0.3, 0.15, 0.4, 0.5, 0.2], pan=-0.25, send=0.3, level=0.72),
+   V("PERC", note=60, st="TICK RIM", mac=[0.25, 0.2, 0.6, 0.65, 0.6, 0.4, 0.3, 0.38], pan=0.3, send=0.35, level=0.7, pmod=[("MACRO 4", 0.8)]),
+   V("808", note=36, st="808 SUB", mac=[0.65, 0.3, 0.35, 0.15, 0.2, 0.4, 0.55, 0.25], curve=0.5, clip=0.3, send=0.05, level=0.75, vel=0.4, pmod=[("MACRO 7", 0.6)])]),
+ ("XMOD", [   # FM and ring: an 808 kick, an FM snare, a room clap, a ring ride, a chime, a cowbell, a plucked string, a zap
+   V("KICK", note=33, st="KICK 808", mac=[0.28, 0.42, 0.45, 0.35, 0.0, 0.25, 0.45, 0.04], adecp=0.72, send=0.05, level=0.8),
+   V("SNARE", note=55, st="FM SNARE", mac=[0.45, 0.65, 0.1, 0.65, 0.65, 0.3, 0.55, 0.5], adec=0.3, send=0.35, level=0.78),
+   V("CLAP", note=48, st="CLAP ROOM", mac=[0.57, 0.4, 0.5, 0.5, 0.3, 0.45, 0.45, 0.0], adec=0.6, send=0.4, level=0.78),
+   V("RIDE", note=60, st="RING RIDE", mac=[0.75, 0.68, 0.7, 0.45, 0.3, 0.5, 0.25, 0.5], choke=1, pan=0.2, send=0.2, level=0.5),
+   V("CHIME", note=64, st="FM CHIME", mac=[0.55, 0.71, 0.55, 0.6, 0.15, 0.35, 0.65, 0.65], pan=-0.2, send=0.4, level=0.55),
+   V("COWBL", note=60, st="FM COWBELL", mac=[0.55, 0.33, 0.8, 0.6, 0.55, 0.35, 0.25, 0.3], pan=0.3, send=0.3, level=0.55),
+   V("STRNG", note=48, st="STRING", mac=[0.75, 0.4, 0.3, 0.3, 0.6, 0.3, 0.1, 0.0], adecp=0.8, pan=-0.3, send=0.4, level=0.7),
+   V("ZAP", note=40, st="FM ZAP", mac=[0.7, 0.85, 0.0, 0.5, 0.4, 0.35, 0.25, 0.2], send=0.5, level=0.6)]),
+ ("IND", [   # industrial: a sub kick, a resonant snare, an industrial hit, a shaker, a ring rim, a cross-mod tom and perc, chords on 8
+   V("KICK", note=31, st="KICK SUB", mac=[0.9, 0.3, 0.3, 0.6, 0.25, 0.5, 0.3, 0.2], adecp=0.62, send=0.04, level=0.82),
+   V("SNARE", note=52, st="SNARE RES", mac=[0.4, 0.6, 0.7, 0.5, 0.4, 0.65, 0.3, 0.2], adecp=0.5, send=0.35, level=0.75),
+   V("HIT", note=50, st="IND HIT", mac=[0.65, 0.6, 0.8, 0.65, 0.5, 0.6, 0.4, 0.5], send=0.4, level=0.62),
+   V("SHAKR", note=60, st="SHAKER", mac=[0.15, 0.75, 0.7, 0.6, 0.25, 0.5, 0.6, 0.75], choke=1, send=0.15, level=0.6),
+   V("RIM", note=60, st="RING RIM", mac=[0.65, 0.55, 0.7, 0.75, 0.35, 0.3, 0.6, 0.35], pan=0.25, send=0.3, level=0.6),
+   V("TOM", note=41, st="XMOD TOM", mac=[0.35, 0.45, 0.5, 0.2, 0.6, 0.35, 0.45, 0.3], pan=-0.25, send=0.3, level=0.72),
+   V("PERC", note=55, st="XMOD PERC", mac=[0.55, 0.5, 0.2, 0.4, 0.65, 0.4, 0.25, 0.4], pan=0.3, send=0.35, level=0.62),
+   V("CHORD", note=48, st="POLY CHORD", mac=[0.45, 0.35, 0.6, 0.15, 0.05, 0.4, 0.25, 0.5], adecp=0.72, send=0.35, level=0.55, bus=2)]),
 ]
 for _, vs in KITS:   # a DRUM SOUND left open: the track role's drum
     for t, (_, p) in enumerate(vs):

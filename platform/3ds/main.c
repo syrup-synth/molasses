@@ -87,7 +87,8 @@ int platSessWrite(int slot, const void* buf, int len) {
 int platSessTitle(int slot, char* t) {
 	char p[64]; sessPath(slot, p); t[0] = 0; FILE* f = fopen(p, "rb"); if (!f) return 0;
 	u32 m = 0; int ok = fread(&m, 4, 1, f) == 1;
-	if (ok && m == SONG_MAGIC && fseek(f, (long)offsetof(Song, title), SEEK_SET) == 0 && fread(t, 1, 16, f) == 16) t[15] = 0; else t[0] = 0;
+	long at = m == SONG_MAGIC ? (long)offsetof(Song, title) : m == SONG_MAGIC_MOL9 ? (long)offsetof(Song9, title) : -1;
+	if (ok && at >= 0 && fseek(f, at, SEEK_SET) == 0 && fread(t, 1, 16, f) == 16) t[15] = 0; else t[0] = 0;
 	fclose(f); return ok;
 }
 int platSessDelete(int slot) { char p[64]; sessPath(slot, p); return remove(p) == 0; }
@@ -131,8 +132,30 @@ static void tapSwitch(int want) {
 		MICU_StartSampling(MICU_ENCODING_PCM16_SIGNED, MICU_SAMPLE_RATE_16360, 0, gMicSize, true);
 	}
 }
+// ---- INPUT: the microphone (or a headset's mic on the jack) at the engine's rate, into engInput (INPUT, SAMPLE, EXT GATE)
+static u8* gInBufM; static u32 gInSize, gInPos; static int gInOn;
+static void inSwitch(int want) {
+	if (want == gInOn) return;
+	if (gInOn) { MICU_StopSampling(); micExit(); free(gInBufM); gInBufM = NULL; }
+	gInOn = 0;
+	if (!want) return;
+	gInBufM = (u8*)memalign(0x1000, 0x30000);
+	if (!gInBufM || R_FAILED(micInit(gInBufM, 0x30000))) { free(gInBufM); gInBufM = NULL; return; }
+	gInSize = micGetSampleDataSize(); gInPos = 0; gInOn = 1;
+	MICU_SetGain(0x40);
+	MICU_StartSampling(MICU_ENCODING_PCM16_SIGNED, MICU_SAMPLE_RATE_32730, 0, gInSize, true);
+}
+static void inPoll(void) {
+	if (!gInOn) return;
+	u32 end = micGetLastSampleOffset(); static s16 tmp[2048]; int n = 0;
+	while (gInPos != end) { tmp[n++] = *(s16*)(gInBufM + gInPos); gInPos = (gInPos + 2) % gInSize; if (n == 2048) { engInput(tmp, n); n = 0; } }
+	if (n) engInput(tmp, n);
+}
 static void tapPoll(float dt) {
-	tapSwitch(gTapSrc ? gTapSrc : gMutate ? 1 : 0);   // MUTATE needs the shake sensor too
+	int inWant = engInputOn(); if (inWant && gTapCur == 2) tapSwitch(0);   // the input has the mic: TAP by mic waits
+	if (!inWant) inSwitch(0);
+	tapSwitch(inWant && gTapSrc == 2 ? 0 : gTapSrc ? gTapSrc : gMutate ? 1 : 0);   // MUTATE needs the shake sensor too
+	if (inWant) { inSwitch(1); inPoll(); }
 	if (gTapHold > 0) { gTapHold -= dt; }
 	float sens = gTapSens;   // 0.25 .. 1
 	if (gTapCur == 1) {   // the change in acceleration between frames: a knock spikes it
@@ -192,7 +215,7 @@ int main(void) {
 		}
 		gspWaitForVBlank();
 	}
-	tapSwitch(0);
+	tapSwitch(0); inSwitch(0);
 	linkExit(); midiExit();
 	if (dirty) songSave();
 	if (gAudioOK) audioExit();

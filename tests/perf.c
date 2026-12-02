@@ -10,10 +10,10 @@ static void check(int ok, const char* what) { printf("%s: %s\n", what, ok ? "ok"
 static void run(int n) { while (n > 0) { int k = n > 4096 ? 4096 : n; engRenderF(L, R, k); n -= k; } }
 int main(void) {
 	const float SR = 32728; gSong.magic = 0; engInit(SR); engSetBpm(120); float sps = SR * 60.f / 120.f / 4.f;
-	gSong.dir[0] = DIR_REV; int ok = engStepIdx(0, 0, 16) == 15 && engStepIdx(0, 17, 16) == 14; check(ok, "REV");
-	gSong.dir[0] = DIR_PING; ok = 1; int want[20] = {0, 1, 2, 3, 2, 1, 0, 1, 2, 3, 2, 1}; for (int j = 0; j < 12; j++) ok &= engStepIdx(0, j, 4) == want[j]; check(ok, "PING-PONG");
-	gSong.dir[0] = DIR_RND; ok = 1; int seen[16] = {0}; for (int j = 0; j < 200; j++) { int k = engStepIdx(0, j, 16); ok &= k >= 0 && k < 16 && k == engStepIdx(0, j, 16); seen[k] = 1; } for (int k = 0; k < 16; k++) ok &= seen[k]; check(ok, "RANDOM (in range, every step, repeatable)");
-	gSong.dir[0] = DIR_FWD;
+	gSong.p[0][P_DIR] = (float)DIR_REV / (NDIR - 1); int ok = engStepIdx(0, 0, 16) == 15 && engStepIdx(0, 17, 16) == 14; check(ok, "REV");
+	gSong.p[0][P_DIR] = (float)DIR_PING / (NDIR - 1); ok = 1; int want[20] = {0, 1, 2, 3, 2, 1, 0, 1, 2, 3, 2, 1}; for (int j = 0; j < 12; j++) ok &= engStepIdx(0, j, 4) == want[j]; check(ok, "PING-PONG");
+	gSong.p[0][P_DIR] = (float)DIR_RND / (NDIR - 1); ok = 1; int seen[16] = {0}; for (int j = 0; j < 200; j++) { int k = engStepIdx(0, j, 16); ok &= k >= 0 && k < 16 && k == engStepIdx(0, j, 16); seen[k] = 1; } for (int k = 0; k < 16; k++) ok &= seen[k]; check(ok, "RANDOM (in range, every step, repeatable)");
+	gSong.p[0][P_DIR] = (float)DIR_FWD / (NDIR - 1);
 	// SONG: P1 x2, P3 x1, ONCE
 	gSong.songOn = 1; gSong.chainN = 2; gSong.chainPat[0] = 0; gSong.chainRep[0] = 1; gSong.chainPat[1] = 2; gSong.chainRep[1] = 0; gSong.chainLoop = 0;
 	gSong.curPat = 5; engTransport(1); run(64); int p0 = gSong.curPat;
