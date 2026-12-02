@@ -72,6 +72,21 @@ static void histUndo(int redo) {
 static const char *gNote1, *gNote2;
 void uiNotice(const char* a, const char* b) { gNote1 = a; gNote2 = b; }
 static float gFlash[NTRK], gFlashTap;
+static float gLvl[NTRK], gLvlL, gLvlR, gPeakHold[NTRK], gPeakT[NTRK];   // meters: 0..1 on a -48..0 dB scale
+static float dbNorm(float p) {   // peak -> 0..1 for -48..0 dB (log2 from the float's bits, no libm)
+	if (p < 0.004f) return 0;
+	union { float f; u32 u; } v; v.f = p; float l2 = (float)((int)((v.u >> 23) & 255) - 127); v.u = (v.u & 0x007FFFFF) | 0x3F800000; float m = v.f;
+	l2 += (m - 1.f) * (1.3466f - 0.3466f * (m - 1.f));   // log2 of the mantissa, close enough for a meter
+	float db = 6.0206f * l2; return db <= -48.f ? 0 : db >= 0 ? 1 : (db + 48.f) / 48.f;
+}
+static void meterTick(float dt) {   // instant rise, ~30 dB/s fall, peak hold for 1 s
+	for (int t = 0; t < NTRK; t++) { float n = dbNorm(gMeter[t]); gMeter[t] = 0;
+		gLvl[t] = n > gLvl[t] ? n : gLvl[t] - dt * 0.65f; if (gLvl[t] < 0) gLvl[t] = 0;
+		if (n >= gPeakHold[t]) { gPeakHold[t] = n; gPeakT[t] = 1.f; } else if ((gPeakT[t] -= dt) <= 0) gPeakHold[t] -= dt * 0.65f; if (gPeakHold[t] < 0) gPeakHold[t] = 0; }
+	float l = dbNorm(gMeterL), r = dbNorm(gMeterR); gMeterL = gMeterR = 0;
+	gLvlL = l > gLvlL ? l : gLvlL - dt * 0.65f; gLvlR = r > gLvlR ? r : gLvlR - dt * 0.65f; if (gLvlL < 0) gLvlL = 0; if (gLvlR < 0) gLvlR = 0;
+}
+static u32 meterCol(float n, u32 c) { return n > 0.94f ? 0xFF3B30 : n > 0.82f ? 0xFFD23F : c; }   // -3 dB red, -9 dB yellow
 
 static u32* FB; static int FW;
 
@@ -270,7 +285,7 @@ static void drawFader(int t, int x, int y, int sel) {   // MIX: a tall thick fad
 	int fh = (int)(*s.v * (float)(th - 6));
 	rect(tx + 3, ty + th - 3 - fh, tw - 6, fh, mix(C_BG, c, 0.5f));
 	rect(tx - 2, ty + th - 7 - fh, tw + 4, 7, c); rect(tx - 2, ty + th - 4 - fh, tw + 4, 1, C_BG);   // the cap
-	rect(x + 35, ty + th - (int)(gFlash[t] * (float)th), 3, (int)(gFlash[t] * (float)th), c);   // hit light
+	{ int mh = (int)(gLvl[t] * (float)th), ph = (int)(gPeakHold[t] * (float)th); rect(x + 34, ty, 4, th, 0x0C0805); rect(x + 34, ty + th - mh, 4, mh, meterCol(gLvl[t], c)); if (ph > 0) rect(x + 34, ty + th - ph, 4, 1, C_WHITE); }   // level meter
 	char nm[8]; int k = 0; for (; s.name[k] && k < 5; k++) nm[k] = s.name[k]; nm[k] = 0;
 	text7C(x + 20, y + h - 12, nm, mut ? C_DIM : sel ? C_AMBER : C_DIM);
 }
@@ -442,7 +457,8 @@ static void drawTop(u32* top) {
 			if (gPadMode && t == gCurT && si == gCurS) { frame(x - 1, y, CELL_W + 2, ROW_H - 1, C_AMBER); frame(x, y + 1, CELL_W, ROW_H - 3, C_AMBER); }
 		}
 		if (len > 16) { char pg[4] = {(char)('1' + base / 16), '/', (char)('0' + (len + 15) / 16), 0}; text(GRID_X + 16 * CELL_W + 4, y + 8, pg, C_DIM); }
-		else { int mh = (int)(gFlash[t] * (float)(ROW_H - 9)); rect(GRID_X + 16 * CELL_W + 6, y + 4, 4, ROW_H - 9, 0x1A110B); rect(GRID_X + 16 * CELL_W + 6, y + ROW_H - 5 - mh, 4, mh, c); }   // hit meter, rising from the bottom
+		else { int mx = GRID_X + 16 * CELL_W + 6, mt = ROW_H - 9, mh = (int)(gLvl[t] * (float)mt), ph = (int)(gPeakHold[t] * (float)mt);   // level meter (-48..0 dB), with a peak hold
+			rect(mx, y + 4, 5, mt, 0x1A110B); rect(mx, y + 4 + mt - mh, 5, mh, meterCol(gLvl[t], c)); if (ph > 0) rect(mx, y + 4 + mt - ph, 5, 1, C_WHITE); }
 	}
 	// footer: what you're touching (or the step), the XY, the selected track's wave at its POS
 	int fy = ROW_Y + NTRK * ROW_H + 1; rect(0, fy, TOPW, SCRH - fy, C_PANEL);
@@ -457,6 +473,7 @@ static void drawTop(u32* top) {
 		char l[48]; mm_str(l, 48, gSong.name[gTrk], " - ", gEdit >= 0 ? "STEP EDIT" : gPadMode ? "PAD: SEQUENCER" : PG_NAME[gPage]); text(4, fy + 2, l, C_TEXT);
 		textN(4, fy + 12, gEdit >= 0 ? "SLIDE TO TONE/SHAPE: LOCK  B: DONE" : gPadMode ? "PAD: MOVE  A: STEP  HOLD A: EDIT" : "HOLD STEP: EDIT  X: PAD MODE", 37, C_DIM);
 	}
+	{ int x0 = 296, y0 = fy + 2, h = 18; for (int ch = 0; ch < 2; ch++) { float n = ch ? gLvlR : gLvlL; int mh = (int)(n * (float)h); rect(x0 + ch * 4, y0, 3, h, 0x0C0805); rect(x0 + ch * 4, y0 + h - mh, 3, mh, meterCol(n, C_AMBER)); } }   // master L / R
 	// XY dot
 	{ int x0 = 306, y0 = fy + 1, w = 20, h = 20; frame(x0, y0, w, h, C_LINE); pset(x0 + w / 2, y0 + h / 2, C_LINE);
 	  rect(x0 + w / 2 - 1 + (int)(gXYx * 8.f), y0 + h / 2 - 1 - (int)(gXYy * 8.f), 3, 3, C_AMBER); }
@@ -850,6 +867,7 @@ int uiUpdate(const UiIn* in) {
 	while (gRptRd != gRptW) { RptHit hh = gRptLog[gRptRd & 63]; gRptRd++;
 		if (gRec) { int par = gOvrPar[hh.t]; recHit(hh.t, hh.at, gRptVel[hh.t], par, gOvrVal[hh.t], 1); } }
 	if (gFlashTap > 0) gFlashTap -= dt * 4.f;
+	meterTick(dt);
 	// hit flashes
 	for (int t = 0; t < NTRK; t++) { if (gHitFlash[t]) { gFlash[t] = 1; gHitFlash[t] = 0; } else gFlash[t] -= dt * 5.f; if (gFlash[t] < 0) gFlash[t] = 0; }
 	if (gToastT > 0) gToastT -= dt;

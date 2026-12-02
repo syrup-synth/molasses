@@ -15,6 +15,7 @@ volatile int gHitFlash[NTRK];
 volatile int gPlayStep[NTRK];
 volatile int gQueuedPat = -1;
 volatile int gFill;
+volatile float gMeter[NTRK], gMeterL, gMeterR;
 const char* TC_NAMES[NTC] = {"OFF", "1/32", "1/16T", "1/16", "1/8T", "1/8"};
 const float TC_GRID[NTC] = {0.f, 0.5f, 2.f / 3.f, 1.f, 4.f / 3.f, 2.f};
 volatile u32 gRptMask; volatile float gRptG16 = 1.f; volatile double gRptFrom[NTRK];
@@ -366,6 +367,7 @@ static void voiceStart(int t, float vel, const Step* st, int si) {
 
 static float gBusL[CHUNK], gBusR[CHUNK], gSend[CHUNK];
 
+static float gPkT;   // the loudest sample of the voice being run (for its track's meter)
 static void voiceRun(Voice* v, int off, int n) {
 	for (int i = off; i < off + n; i++) {
 		if ((v->t & (CTRL - 1)) == 0 && v->t) voiceCtrl(v);
@@ -421,6 +423,7 @@ static void voiceRun(Voice* v, int off, int n) {
 		if (v->crushL > 0) y = (float)mfloor(y * v->crushL + 0.5f) / v->crushL;
 		y *= v->vel * v->fade;
 		if (v->dying) { v->fade *= v->fadeC; }
+		{ float a = y * v->gl, b = y * v->gr; a = a < 0 ? -a : a; b = b < 0 ? -b : b; if (a > gPkT) gPkT = a; if (b > gPkT) gPkT = b; }
 		gBusL[i] += y * v->gl; gBusR[i] += y * v->gr; gSend[i] += y * v->send;
 		v->t++;
 	}
@@ -496,6 +499,7 @@ static void fxRun(float* l, float* r, int n, float sps) {
 		float g = pk > 0.5f ? 0.5f / pk + (1.f - 0.5f / pk) * 0.4f : 1.f;   // 2.5:1 over -6 dB
 		gComp = g < gComp ? g + (gComp - g) * catt : g + (gComp - g) * crel;
 		l[i] = mtanh(yl * gComp * 1.15f) * vol; r[i] = mtanh(yr * gComp * 1.15f) * vol;
+		{ float a = fabsf_(l[i]), b = fabsf_(r[i]); if (a > gMeterL) gMeterL = a; if (b > gMeterR) gMeterR = b; }
 	}
 }
 
@@ -589,7 +593,7 @@ static void renderChunk(float* l, float* r, int n) {
 	int at = 0;
 	for (int e = 0; e <= ne; e++) {
 		int upto = e < ne ? ev[e].off : n; if (upto > n) upto = n; if (upto < at) upto = at;
-		if (upto > at) for (int t = 0; t < NTRK; t++) for (int k = 0; k < 2; k++) if (gV[t][k].on) voiceRun(&gV[t][k], at, upto - at);
+		if (upto > at) for (int t = 0; t < NTRK; t++) { gPkT = 0; for (int k = 0; k < 2; k++) if (gV[t][k].on) voiceRun(&gV[t][k], at, upto - at); if (gPkT > gMeter[t]) gMeter[t] = gPkT; }
 		at = upto;
 		if (e < ne) {
 #ifdef MOL_TEST

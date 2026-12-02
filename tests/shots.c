@@ -43,6 +43,7 @@ int main(int argc, char** argv) {
 			gSong.tc = TC_8; gSong.tcStrength = 100; while (engPos16() < 12.6 && engPos16() > -1) step(1); tap(90, 170, 1);   // 1/8 grid
 			const Step* r = gSong.pat[0].s[0]; for (int i = 0; i < 16; i++) if (r[i].on) printf("step %d vel %d nudge %d\n", i, r[i].vel, r[i].nudge); }
 		else { tap(30, 220, 1); in.touch = 1; in.tx = 100; in.ty = 100; step(2); } }
+	if (!strcmp(sc, "meters")) { float pk[NTRK] = {0}; for (int f = 0; f < 240; f++) { for (int k = 0; k < NTRK; k++) if (gMeter[k] > pk[k]) pk[k] = gMeter[k]; step(1); } for (int k = 0; k < NTRK; k++) printf("%s peak %.2f\n", gSong.name[k], pk[k]); in.down = K_R; step(1); in.down = K_R; step(1); step(30); }
 	if (!strcmp(sc, "master")) { in.down = K_R; step(1); in.down = K_R; step(1); step(30); drag(60, 150, 120); step(8); }
 	if (!strcmp(sc, "step")) { tap(130, 5, 2); tap(130, 30, 30); drag(220, 120, 80); in.cx = 0.8f; step(10); in.cx = 0; }
 	uiDraw(top, bot); save(argv[1]); return 0;

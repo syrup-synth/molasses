@@ -52,6 +52,7 @@ enum { COND_1_2, COND_2_2, COND_1_3, COND_2_3, COND_3_3, COND_1_4, COND_2_4, CON
 	COND_FILL, COND_NOTFILL, COND_PRE, COND_NOTPRE, NCOND };
 extern const char* COND_NAMES[NCOND];
 extern volatile int gFill;   // FILL held
+extern volatile float gMeter[NTRK], gMeterL, gMeterR;   // peaks since the UI last read them (it zeroes them)
 
 // what the touch XY page (and the circle pad) moves
 enum { XYT_POS, XYT_TUNE, XYT_DECAY, XYT_FM, XYT_COLOR, XYT_FILTER, XYT_DRIVE, XYT_SEND, NXYT };
