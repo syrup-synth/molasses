@@ -17,10 +17,10 @@
 #define C_WHITE 0xFFF4E0
 static const u32 TCOL[NTRK] = {0xFF5A36, 0xFFA62B, 0xFFD23F, 0x9BE564, 0x3FD2C7, 0x4F8CFF, 0xB06CFF, 0xFF5FA8};
 
-enum { PG_TONE, PG_SHAPE, PG_MASTER, PG_FX, PG_COLOR, PG_KITS, PG_XY, PG_LINK, NPG };
+enum { PG_TONE, PG_SHAPE, PG_MASTER, PG_FX, PG_COLOR, PG_PADS, PG_KITS, PG_XY, PG_LINK, NPG };
 #define PG_STEP 90   // step edit: the step's own knobs, at the front of the strip
 #define NSTRIP 5   // TONE, SHAPE, MIX, FX, COLOR: the knob strip
-static const char* PG_NAME[NPG] = {"TONE", "SHAPE", "MIX", "FX", "COLOR", "KITS", "XY", "LINK"};
+static const char* PG_NAME[NPG] = {"TONE", "SHAPE", "MIX", "FX", "COLOR", "PADS", "KITS", "XY", "LINK"};
 
 // SYRUP LINK settings (the platform does the radio work; see platform/3ds/link.c)
 int gLinkMode, gLinkAvail; float gLinkOffsetMs = -25.f, gLinkRx = 99.f; int gLinkPeers; const char* gLinkMsg = "";
@@ -28,6 +28,12 @@ static float gLinkV[2] = {0, 0.375f};   // the sliders: mode, delay (-100..+100 
 static const char* LINK_N[5] = {"OFF", "HOST", "JOIN", "IR OUT", "IR IN"};
 
 static int gTrk, gPage, gEdit = -1, gSel = -1;
+// ---- MPC-style recording: REC, TC (timing correct) + strength, NOTE REPEAT, 16 LEVELS, TAP (shake sensor / mic)
+int gTapSrc = 1, gTapAvail; float gTapSens = 0.75f, gUiLatency = 0.03f;
+static int gRec, gRpt, gLvMode, gRptRd, gPadDown = -1;   // gLvMode: what the 16 pads vary
+static const char* LV_N[4] = {"VEL", "TUNE", "DECAY", "FILTER"};
+static const int LV_P[4] = {-1, P_TUNE, P_DECAY, P_FILTER};
+static const char* TAP_N[3] = {"OFF", "SHAKE", "MIC"};
 static int gPadMode, gCurT, gCurS;   // circle pad: 0 XY, 1 SEQ (a cursor on the top screen's sequencer)   // selected track, page, step being edited, last slider touched
 static int gTouchKind, gTouchIdx; static float gTouchT; static int gTouchX0, gTouchY0, gTouchLastY, gTouchMoved;
 static float gTapT[4]; static int gTapN; static float gTime; static int gXUsed;
@@ -65,7 +71,7 @@ static void histUndo(int redo) {
 }
 static const char *gNote1, *gNote2;
 void uiNotice(const char* a, const char* b) { gNote1 = a; gNote2 = b; }
-static float gFlash[NTRK];
+static float gFlash[NTRK], gFlashTap;
 
 static u32* FB; static int FW;
 
@@ -205,6 +211,7 @@ static int gStepPg;   // which 16 steps the bottom row shows
 #define SL_H 89
 
 static void drawKits(void);
+static void drawPads(void);
 static int stepAt(int x, int y) { if (y < STEP_Y || y >= STEP_Y + STEP_H + 1 || x >= 16 * STEP_W) return -1; return gStepPg * 16 + x / STEP_W; }
 
 // knobs: a ring of the value (270 degrees, from bottom left), a pointer, the value above and the name below
@@ -356,6 +363,7 @@ static void drawBottom(u32* bot) {
 	if (stripPage()) drawStrip();
 	if (gPage == PG_KITS && gEdit < 0) drawKits();
 	if (gPage == PG_XY && gEdit < 0) drawXY();
+	if (gPage == PG_PADS && gEdit < 0) drawPads();
 	if (gPage == PG_LINK && gEdit < 0) {
 		for (int i = 0; i < 2; i++) { Slot sl = slot(i); drawKnob(&sl, i * 40, KN_Y, gSel == i && gSelPage == gPage, 0); }
 		int x = 92, y = SL_Y + 8; u32 st = C_DIM; const char* l1 = gLinkMsg && gLinkMsg[0] ? gLinkMsg : "LINK OFF";
@@ -390,15 +398,16 @@ static void drawTop(u32* top) {
 	FB = top; FW = TOPW; rect(0, 0, TOPW, SCRH, C_BG);
 	// header: name, transport, pattern, tempo, pages
 	rect(0, 0, TOPW, 15, C_PANEL);
-	text(4, 4, "MOLASSES", C_AMBER);
-	if (gPlaying) { for (int k = 0; k < 7; k++) rect(80 + k, 4 + k / 2, 1, 8 - (k / 2) * 2, C_AMBER); }
-	else rect(80, 4, 7, 7, C_DIM);
-	char b[32], n[8]; mm_itoa(gSong.curPat + 1, n); mm_str(b, 32, "P", n, 0); text7(94, 4, b, C_TEXT);
-	if (gQueuedPat >= 0) { mm_itoa(gQueuedPat + 1, n); mm_str(b, 32, ">", n, 0); text7(110, 4, b, C_AMBER); }
-	mm_itoa((int)engBpm(), n); mm_str(b, 32, n, "BPM", 0); text7(118, 4, b, C_TEXT);
+	text7(4, 4, "MOLASSES", C_AMBER);
+	if (gPlaying) { for (int k = 0; k < 7; k++) rect(71 + k, 4 + k / 2, 1, 8 - (k / 2) * 2, C_AMBER); }
+	else rect(71, 4, 7, 7, C_DIM);
+	char b[32], n[8]; mm_itoa(gSong.curPat + 1, n); mm_str(b, 32, "P", n, 0); text7(82, 4, b, C_TEXT);
+	if (gRec) { for (int k = 0; k < 7; k++) rect(62, 4 + k, 7, 1, 0xFF3B30); }   // REC
+	if (gQueuedPat >= 0) { mm_itoa(gQueuedPat + 1, n); mm_str(b, 32, ">", n, 0); text7(96, 4, b, C_AMBER); }
+	mm_itoa((int)engBpm(), n); mm_str(b, 32, n, "\x0e", 0); text7(gQueuedPat >= 0 ? 112 : 100, 4, b, C_TEXT);   // tempo, with a note sign
 	if (gFill) { rect(80, 1, 30, 13, C_AMBER); text7(82, 4, "FILL", C_BG); }
 	{ int x = 400 - 4; for (int p = NPG - 1; p >= 0; p--) { const char* nm = gEdit >= 0 && p == gPage ? "STEP" : PG_NAME[p]; int w = slen(nm) * 7; x -= w;
-		int on = p == gPage; if (on) rect(x - 3, 1, w + 5, 13, mix(C_BG, C_AMBER, gEdit >= 0 ? 0.6f : 0.35f)); text7(x, 4, nm, on ? C_WHITE : C_DIM); x -= 5; } }
+		int on = p == gPage; if (on) rect(x - 3, 1, w + 5, 13, mix(C_BG, C_AMBER, gEdit >= 0 ? 0.6f : 0.35f)); text7(x, 4, nm, on ? C_WHITE : C_DIM); x -= 4; if (p) rect(x + 1, 5, 1, 6, C_LINE); x -= 1; } }
 	// the sequencer: every track, its own length and playhead
 	for (int t = 0; t < NTRK; t++) {
 		int y = ROW_Y + t * ROW_H, sel = t == gTrk, mut = (gSong.mute >> t) & 1, len = engTrackLen(t);
@@ -511,6 +520,97 @@ static void drawKits(void) {
 	}
 }
 
+// ---------------------------------------------------------------- PADS: 16 levels, REC, NOTE REPEAT, TC, TAP
+static double flr(double x) { long i = (long)x; return (double)i > x ? (double)(i - 1) : (double)i; }
+static long rnd(double x) { return (long)flr(x + 0.5); }
+static double nowPos16(void) { double p = engPos16(); return p < 0 ? p : p - (double)gUiLatency * (double)engBpm() * 4.0 / 60.0; }   // what you heard when you hit
+// put a hit into the pattern, MPC-style: swing taken out, then pulled toward the TC grid by the strength
+static void recHit(int t, double pos16, float vel, int lockPar, float lockVal, int exact) {
+	if (!gRec || pos16 < 0) return;
+	double rm = engTrackRate(t), p = pos16 / rm, sw = gSong.m[M_SWING] * 0.5;
+	long k = (long)flr(p), best = k; double bd = 1e9;
+	for (long s2 = k - 1; s2 <= k + 1; s2++) { double ex = (double)s2 + ((s2 & 1) ? sw : 0), d = p - ex; d = d < 0 ? -d : d; if (d < bd) { bd = d; best = s2; } }
+	double m = (double)best + (p - ((double)best + ((best & 1) ? sw : 0)));   // musical (unswung) position
+	if (!exact && gSong.tc != TC_OFF) { double g = TC_GRID[gSong.tc] / rm, q = (double)rnd(m / g) * g; m += (q - m) * (double)gSong.tcStrength / 100.0; }
+	long st = rnd(m); double nud = m - (double)st; if (nud > 0.45) nud = 0.45; if (nud < -0.45) nud = -0.45;
+	int len = engTrackLen(t), si = (int)(((st % len) + len) % len);
+	Step* s = &gSong.pat[gSong.curPat].s[t][si];
+	int v = (int)(vel * 127.f + 0.5f); v = v < 1 ? 1 : v > 127 ? 127 : v;
+	if (!s->on || v > s->vel) s->vel = (u8)v;
+	s->on = 1; s->nudge = (s8)(int)(nud * 133.3); s->ratchet = 1; s->chance = 100;
+	if (lockPar >= 0) engLockSet(gSong.curPat, t, si, lockPar, lockVal);
+	gChanged = 1;
+}
+static float padLevel(int i, int* par, float* val) {   // pad 0..15 -> the velocity, or a parameter value
+	*par = LV_P[gLvMode];
+	if (gLvMode == 0) return (float)(i + 1) / 16.f;
+	if (gLvMode == 1) { float v = gSong.p[gTrk][P_TUNE] + (float)(i - 8) / 72.f; *val = v < 0 ? 0 : v > 1 ? 1 : v; }   // -8..+7 semitones
+	else *val = (float)i / 15.f;
+	return 0.85f;
+}
+// a hit from a pad, a track button, A or TAP: plays now, records if REC, starts NOTE REPEAT if RPT
+static void liveHit(int t, float vel, int par, float val) {
+	gOvrPar[t] = par; gOvrVal[t] = val; engAudition(t, vel);
+	double p = nowPos16(); recHit(t, p, vel, par, val, 0);
+	if (gRpt && p >= 0) { float g = gSong.tc != TC_OFF ? TC_GRID[gSong.tc] : 1.f; gRptG16 = g; gRptVel[t] = vel; gRptFrom[t] = engPos16() + g * 0.5; gRptMask |= 1u << t; }
+}
+static void liveRelease(int t) { gRptMask &= ~(1u << t); gOvrPar[t] = -1; }
+void uiTapHit(float vel) {   // the platform heard a tap (shake sensor or mic)
+	if (!gTapSrc) return;
+	gFlashTap = 1.f; liveHit(gTrk, vel < 0.1f ? 0.1f : vel > 1 ? 1 : vel, -1, 0); gOvrPar[gTrk] = -1;
+}
+static void applyTC(void) {   // TC on what's already in the pattern (hold the TC button)
+	if (gSong.tc == TC_OFF) { toast("TC IS OFF", 0); return; }
+	Pattern* pat = &gSong.pat[gSong.curPat]; double str = (double)gSong.tcStrength / 100.0;
+	for (int t = 0; t < NTRK; t++) {
+		int len = engTrackLen(t); double g = TC_GRID[gSong.tc] / engTrackRate(t);
+		for (int i = 0; i < len; i++) { Step* s = &pat->s[t][i]; if (!s->on) continue;
+			double m = (double)i + (double)s->nudge / 133.3, q = (double)rnd(m / g) * g; m += (q - m) * str;
+			long ns = rnd(m); double nud = m - (double)ns; int ni = (int)(((ns % len) + len) % len);
+			if (ni != i && !pat->s[t][ni].on) {   // moves to a free step (its locks go with it)
+				pat->s[t][ni] = *s; mm_set(s, 0, sizeof(*s)); s->vel = 100; s->ratchet = 1; s->chance = 100; s = &pat->s[t][ni];
+				Lock* L = gSong.locks[gSong.curPat]; for (int k = 0; k < gSong.nlocks[gSong.curPat]; k++) if (L[k].trk == t && L[k].step == i) L[k].step = (u8)ni;
+			} else nud = m - (double)i;
+			if (nud > 0.45) nud = 0.45; if (nud < -0.45) nud = -0.45;
+			s->nudge = (s8)(int)(nud * 133.3);
+		}
+	}
+	gChanged = 1; toast("TC APPLIED: ", TC_NAMES[gSong.tc]);
+}
+#define PAD_W 60
+#define PAD_H 36
+#define PB_Y 208
+static int padsHit(int x, int y, int* kind) {
+	if (y >= PB_Y) { *kind = 13; return x / 80; }          // REC, RPT, TC, STR
+	if (x >= 4 * PAD_W) { *kind = 14; return (y - SL_Y) / 48; }   // MODE, TAP, SENS
+	int col = x / PAD_W, row = 3 - (y - SL_Y) / PAD_H; if (row < 0) row = 0; if (row > 3) row = 3;
+	*kind = 12; return row * 4 + col;   // pad 1 is bottom left, like an MPC
+}
+static void drawPads(void) {
+	rect(0, SL_Y, BOTW, SCRH - SL_Y, C_BG);
+	u32 c = TCOL[gTrk];
+	for (int i = 0; i < 16; i++) {
+		int x = (i % 4) * PAD_W + 1, y = SL_Y + (3 - i / 4) * PAD_H + 1, down = i == gPadDown, par; float val = 0, vel = padLevel(i, &par, &val);
+		float lv = gLvMode == 0 ? vel : (float)i / 15.f;
+		rect(x, y, PAD_W - 2, PAD_H - 2, down ? c : mix(C_PANEL, c, 0.12f + 0.3f * lv));
+		frame(x, y, PAD_W - 2, PAD_H - 2, down ? C_WHITE : mix(C_LINE, c, 0.5f));
+		char l[12]; if (gLvMode == 0) mm_itoa((int)(vel * 127.f + 0.5f), l); else if (gLvMode == 1) { int k = 0, sm = i - 8; if (sm > 0) l[k++] = '+'; mm_itoa(sm, l + k); } else engFmtParam(par, val, l, 12);
+		text7C(x + PAD_W / 2 - 1, y + 13, l, down ? C_BG : C_TEXT);
+		char pn[4]; mm_itoa(i + 1, pn); text7(x + 2, y + 2, pn, down ? C_BG : C_DIM);
+	}
+	const char* RB[3] = {"MODE", "TAP", "SENS"}; char v3[3][12];
+	mm_str(v3[0], 12, LV_N[gLvMode], 0, 0); mm_str(v3[1], 12, gTapAvail ? TAP_N[gTapSrc] : "3DS", 0, 0); { int k = mm_itoa((int)(gTapSens * 100.f + 0.5f), v3[2]); v3[2][k++] = '%'; v3[2][k] = 0; }
+	for (int b = 0; b < 3; b++) { int x = 4 * PAD_W + 2, y = SL_Y + b * 48 + 1; u32 fc = b == 1 && gFlashTap > 0 ? mix(C_PANEL, C_AMBER, gFlashTap) : C_PANEL;
+		rect(x, y, BOTW - x - 2, 45, fc); frame(x, y, BOTW - x - 2, 45, C_LINE); text7C(x + 38, y + 9, RB[b], C_DIM); text7C(x + 38, y + 25, v3[b], C_TEXT); }
+	const char* BB[4] = {"REC", "RPT", "TC", "STR"}; char vb[4][12];
+	mm_str(vb[0], 12, gRec ? "ON" : "OFF", 0, 0); mm_str(vb[1], 12, gRpt ? "ON" : "OFF", 0, 0); mm_str(vb[2], 12, TC_NAMES[gSong.tc], 0, 0);
+	{ int k = mm_itoa(gSong.tcStrength, vb[3]); vb[3][k++] = '%'; vb[3][k] = 0; }
+	for (int b = 0; b < 4; b++) { int x = b * 80 + 1, on = (b == 0 && gRec) || (b == 1 && gRpt);
+		u32 fc = on ? (b == 0 ? 0x8A1F1A : mix(C_PANEL, C_AMBER, 0.4f)) : C_PANEL;
+		rect(x, PB_Y, 78, SCRH - PB_Y - 1, fc); frame(x, PB_Y, 78, SCRH - PB_Y - 1, b == 0 && gRec ? 0xFF3B30 : C_AMBER);
+		char l[24]; mm_str(l, 24, BB[b], " ", vb[b]); text7C(x + 39, PB_Y + 11, l, C_TEXT); }
+}
+
 // ---------------------------------------------------------------- input
 static void closeStep(void);
 static void selectTrack(int t) { gTrk = (t + NTRK) % NTRK; gStepPg = 0; closeStep(); }
@@ -561,11 +661,16 @@ static void touchXY(int x, int y) {
 }
 static void touchDown(int x, int y) {
 	gTouchX0 = x; gTouchY0 = y; gTouchLastY = y; gTouchT = 0; gTouchMoved = 0; gTouchKind = 0;
-	if (y < STRIP_H) { gTouchKind = 1; gTouchIdx = x / 40; return; }
+	if (y < STRIP_H) { gTouchKind = 1; gTouchIdx = x / 40; if (gRec || gRpt) { liveHit(gTouchIdx, 0.85f, -1, 0); gTouchKind = 15; } return; }
 	if (y >= STEP_Y && y < STEP_Y + STEP_H && x >= 16 * STEP_W) { if (engTrackLen(gTrk) > 16) { gStepPg ^= 1; gEdit = -1; } return; }
 	int si = stepAt(x, y);
 	if (si >= 0) { gTouchKind = 2; gTouchIdx = si; gRamp = 0; mm_cpy(gRampWas, gSong.pat[gSong.curPat].s[gTrk], sizeof(gRampWas)); return; }
 	if (y >= SL_Y && gPage == PG_KITS && gEdit < 0) { int k = 0, i = kitsHit(x, y, &k); if (i >= 0) { gTouchKind = k; gTouchIdx = i; } return; }
+	if (y >= SL_Y && gPage == PG_PADS && gEdit < 0) {
+		int k = 0, i = padsHit(x, y, &k); gTouchKind = k; gTouchIdx = i;
+		if (k == 12) { int par; float val = 0, vel = padLevel(i, &par, &val); gPadDown = i; liveHit(gTrk, vel, par, val); }
+		return;
+	}
 	if (y >= SL_Y && gPage == PG_XY && gEdit < 0) {
 		if (y >= XY_BTN_Y) { gTouchKind = 10; gTouchIdx = x >= 160; return; }
 		gTouchKind = 11; gXYTouch = 1; touchXY(x, y); return;
@@ -601,6 +706,7 @@ static void touchHeld(int x, int y, float dt) {
 	}
 	if (gTouchKind == 8) touchScroll(x);
 	if (gTouchKind == 11) touchXY(x, y);
+	if (gTouchKind == 13 && gTouchIdx == 2 && !gTouchMoved && gTouchT >= 0.5f) { applyTC(); gTouchKind = 0; }   // hold TC: apply it to the pattern
 	if (gTouchKind == 3 && !gTouchMoved && gTouchT >= 0.5f) {   // hold a locked knob: unlock it
 		Slot s = slotP(gTouchPage, gTouchIdx); if (s.kind == 9 && s.locked) { engLockClear(gSong.curPat, gTrk, gEdit, s.idx); toast("UNLOCKED ", s.name); gChanged = 1; gTouchKind = 0; } }
 	if (gTouchKind == 2 && gEdit < 0 && (gRamp || (dx > 13 || dx < -13))) { gRamp = 1; rampTo(x, y); }
@@ -623,6 +729,19 @@ static void touchUp(void) {
 	else if (gTouchKind == 7) histUndo(gTouchIdx);
 	else if (gTouchKind == 10) { gSong.xyTarget[gTouchIdx] = (u8)((gSong.xyTarget[gTouchIdx] + 1) % NXYT); gChanged = 1; }
 	else if (gTouchKind == 11) gXYTouch = 0;   // springs back
+	else if (gTouchKind == 12) { liveRelease(gTrk); gPadDown = -1; }
+	else if (gTouchKind == 15) { liveRelease(gTouchIdx); selectTrack(gTouchIdx); }
+	else if (gTouchKind == 13) {
+		if (gTouchIdx == 0) { gRec ^= 1; toast(gRec ? "REC: HITS GO INTO THE PATTERN" : "REC OFF", 0); }
+		if (gTouchIdx == 1) { gRpt ^= 1; toast(gRpt ? "NOTE REPEAT: HOLD A PAD" : "NOTE REPEAT OFF", 0); }
+		if (gTouchIdx == 2 && gTouchT < 0.5f) { gSong.tc = (u8)((gSong.tc + 1) % NTC); gChanged = 1; }
+		if (gTouchIdx == 3) { static const u8 ST[6] = {50, 60, 70, 80, 90, 100}; int k = 0; while (k < 6 && ST[k] <= gSong.tcStrength) k++; gSong.tcStrength = ST[k % 6]; gChanged = 1; }
+	}
+	else if (gTouchKind == 14) {
+		if (gTouchIdx == 0) gLvMode = (gLvMode + 1) % 4;
+		if (gTouchIdx == 1) { if (!gTapAvail) toast("TAP: ON THE 3DS / 2DS", 0); else { gTapSrc = (gTapSrc + 1) % 3; toast("TAP: ", gTapSrc == 1 ? "HIT THE CONSOLE" : gTapSrc == 2 ? "TAP THE MIC (HEADPHONES HELP)" : "OFF"); } }
+		if (gTouchIdx == 2) { gTapSens += 0.25f; if (gTapSens > 1.01f) gTapSens = 0.25f; }
+	}
 	else if (gTouchKind == 4) buttonPress(gTouchIdx);
 	gTouchKind = 0;
 }
@@ -662,7 +781,7 @@ int uiUpdate(const UiIn* in) {
 				if (s->on) { if (!s->vel) s->vel = 100; if (!s->ratchet) s->ratchet = 1; if (!s->chance) s->chance = 100; if (!gPlaying) engAudition(gCurT, (float)s->vel / 127.f); } gChanged = 1; }
 			aHeld = 0;
 		}
-	} else if (d & K_A) engAudition(gTrk, 1.f);
+	} else { if (d & K_A) liveHit(gTrk, 1.f, -1, 0); if (in->up & K_A) liveRelease(gTrk); }
 	if (d & K_Y) { gSong.mute ^= (u8)(1 << gTrk); gChanged = 1; toast(gSong.name[gTrk], (gSong.mute >> gTrk) & 1 ? " MUTED" : " ON"); }
 	// X: tap = circle pad mode (XY / SEQ); B + X: tap tempo; X + left / right: copy the pattern
 	if (d & K_X) gXUsed = 0;
@@ -706,6 +825,9 @@ int uiUpdate(const UiIn* in) {
 	else if (in->touch && was) touchHeld(in->tx, in->ty, dt);
 	else if (!in->touch && was) touchUp();
 	was = in->touch;
+	while (gRptRd != gRptW) { RptHit hh = gRptLog[gRptRd & 63]; gRptRd++;
+		if (gRec) { int par = gOvrPar[hh.t]; recHit(hh.t, hh.at, gRptVel[hh.t], par, gOvrVal[hh.t], 1); } }
+	if (gFlashTap > 0) gFlashTap -= dt * 4.f;
 	// hit flashes
 	for (int t = 0; t < NTRK; t++) { if (gHitFlash[t]) { gFlash[t] = 1; gHitFlash[t] = 0; } else gFlash[t] -= dt * 5.f; if (gFlash[t] < 0) gFlash[t] = 0; }
 	if (gToastT > 0) gToastT -= dt;

@@ -70,6 +70,7 @@ async function boot() {
     L.set(new Float32Array(mem.buffer, M.lPtr(), n)); R.set(new Float32Array(mem.buffer, M.rPtr(), n));
   };
   node.connect(ctx.destination);
+  M.setLatency((ctx.baseLatency || 0) + (ctx.outputLatency || 0) + 1024 / ctx.sampleRate);
   let last = performance.now();
   const loop = t => {
     const dt = Math.min(0.1, (t - last) / 1000); last = t;

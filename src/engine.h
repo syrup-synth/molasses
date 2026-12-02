@@ -72,8 +72,11 @@ typedef struct {
 	Lock locks[NPAT][NLOCK];
 	u8 nlocks[NPAT];
 	u8 xyTarget[2];    // XYT_*
-	u8 spare[2];
+	u8 tc, tcStrength; // MPC-style timing correct: TC_* and strength 0..100 (were spare bytes in MOL5)
 } Song;
+enum { TC_OFF, TC_32, TC_16T, TC_16, TC_8T, TC_8, NTC };
+extern const char* TC_NAMES[NTC];
+extern const float TC_GRID[NTC];   // in 16ths
 enum { X_ENS, X_EDEPTH, X_TAPE, X_BITS, X_RATE, X_VTONE, X_VDIFF, X_DTONE, NX };
 
 
@@ -126,6 +129,14 @@ Lock* engLockFind(int pat, int trk, int step, int par);      // the lock, or 0
 int engLockSet(int pat, int trk, int step, int par, float v);   // 0 = the pool is full
 void engLockClear(int pat, int trk, int step, int par);      // par -1: every lock on the step
 int engStepHasLocks(int pat, int trk, int step);
+double engPos16(void);                               // the transport position (16ths) of the audio being rendered now
+// NOTE REPEAT (MPC-style): held tracks retrigger on the TC grid; every repeat is logged for recording
+extern volatile u32 gRptMask; extern volatile float gRptG16; extern volatile double gRptFrom[NTRK];
+extern volatile float gRptVel[NTRK];   // the repeat's velocity (the held pad's level)
+extern volatile int gOvrPar[NTRK]; extern volatile float gOvrVal[NTRK];   // a held 16-LEVELS pad: one parameter set for hits that aren't from steps (-1 = none)
+float engTrackRate(int t);   // the track's step length in 16ths
+typedef struct { int t; double at; } RptHit;
+extern RptHit gRptLog[64]; extern volatile int gRptW;
 void engLinkFollow(int step, int mod, int bpm, double offset16);   // SYRUP LINK: follow a host's step / tempo
 
 // tiny helpers (no libc)

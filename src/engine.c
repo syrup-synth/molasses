@@ -15,6 +15,12 @@ volatile int gHitFlash[NTRK];
 volatile int gPlayStep[NTRK];
 volatile int gQueuedPat = -1;
 volatile int gFill;
+const char* TC_NAMES[NTC] = {"OFF", "1/32", "1/16T", "1/16", "1/8T", "1/8"};
+const float TC_GRID[NTC] = {0.f, 0.5f, 2.f / 3.f, 1.f, 4.f / 3.f, 2.f};
+volatile u32 gRptMask; volatile float gRptG16 = 1.f; volatile double gRptFrom[NTRK];
+RptHit gRptLog[64]; volatile int gRptW;
+volatile float gRptVel[NTRK] = {0.85f, 0.85f, 0.85f, 0.85f, 0.85f, 0.85f, 0.85f, 0.85f};
+volatile int gOvrPar[NTRK] = {-1, -1, -1, -1, -1, -1, -1, -1}; volatile float gOvrVal[NTRK];
 const char* COND_NAMES[NCOND] = {"1:2", "2:2", "1:3", "2:3", "3:3", "1:4", "2:4", "3:4", "4:4", "1ST", "!1ST", "FILL", "!FILL", "PRE", "!PRE"};
 const char* XYT_NAMES[NXYT] = {"POS", "TUNE", "DECAY", "FM", "COLOR", "FILTER", "DRIVE", "SEND"};
 static const int XYT_P[NXYT] = {P_POS, P_TUNE, P_DECAY, P_FM, P_COLOR, P_FILTER, P_DRIVE, P_SEND};
@@ -302,6 +308,7 @@ static void voiceStart(int t, float vel, const Step* st, int si) {
 		const Lock* L = gSong.locks[gSong.curPat]; int nl = gSong.nlocks[gSong.curPat];
 		for (int k = 0; k < nl; k++) if (L[k].trk == t && L[k].step == si && L[k].par < NP) Pl[L[k].par] = (float)L[k].val / 255.f;
 	}
+	if (si < 0 && !st && gOvrPar[t] >= 0 && gOvrPar[t] < NP) Pl[gOvrPar[t]] = gOvrVal[t];   // a held 16-LEVELS pad
 	{   // XY (touch page or circle pad): each axis moves its target, as much as the track's XY knob says
 		float xy = Pl[P_XY];
 		for (int a = 0; a < 2; a++) { float ax = a ? gXYy : gXYx; int tg = gSong.xyTarget[a] % NXYT; float span = tg == XYT_TUNE ? 0.17f : 0.5f;
@@ -543,6 +550,17 @@ static int gatherEvents2(double from, double p0, double p1, float sps16, Ev* ev,
 			}
 		}
 	}
+	// NOTE REPEAT: held tracks on the TC grid, from just after the press
+	if (gRptMask) for (int t = 0; t < NTRK; t++) if ((gRptMask >> t) & 1) {
+		double g = gRptG16 > 0.1f ? gRptG16 : 1.0, st = from > gRptFrom[t] ? from : gRptFrom[t];
+		long k0 = (long)(st / g); if ((double)k0 * g < st) k0++;
+		for (long k = k0; (double)k * g < p1; k++) {
+			double e = (double)k * g;
+			if ((gSong.mute >> t) & 1) continue;
+			if (ne < maxEv) { ev[ne].off = (int)floorx((e - p0) / sps16 + 0.5); ev[ne].t = t; ev[ne].vel = gRptVel[t]; ev[ne].st = 0; ev[ne].at = e; ev[ne].si = -1; ne++;
+				RptHit* h = &gRptLog[gRptW & 63]; h->t = t; h->at = e; __sync_synchronize(); gRptW++; }
+		}
+	}
 	// sort by offset
 	for (int i = 1; i < ne; i++) { Ev k = ev[i]; int j = i - 1; while (j >= 0 && ev[j].off > k.off) { ev[j + 1] = ev[j]; j--; } ev[j + 1] = k; }
 	return ne;
@@ -620,6 +638,8 @@ void engLinkFollow(int step, int mod, int bpm, double offset16) {
 	double c = d * 0.3; if (c > 0.08) c = 0.08; if (c < -0.08) c = -0.08;
 	gLkPos = c; gLkCmd = 3;
 }
+float engTrackRate(int t) { return RATE_M[pstep(gSong.p[t][P_RATE], 5)]; }
+double engPos16(void) { return gPlaying ? gPos16 : -1.0; }
 int engStepNow(void) { return gPlaying ? (int)((long)gPos16 & 255) : -1; }
 
 void engAudition(int t, float vel) { if (t >= 0 && t < NTRK) gAud[t] = vel; }
@@ -660,7 +680,7 @@ void engSongDefault(Song* s) {
 	for (int p = 0; p < NPAT; p++) for (int t = 0; t < NTRK; t++) for (int i = 0; i < NSTEP; i++) { Step* st = &s->pat[p].s[t][i]; st->vel = 100; st->ratchet = 1; st->chance = 100; }
 	s->m[M_BPM] = (92.f - 40.f) / 200.f; s->m[M_SWING] = 0.18f; s->m[M_DLY] = 0.32f; s->m[M_DTIME] = 0.4f; s->m[M_DFB] = 0.45f;
 	s->m[M_VERB] = 0.5f; s->m[M_VSIZE] = 0.55f; s->m[M_VOL] = 0.85f;
-	engColorDefault(s); s->x[X_TAPE] = 0.2f; s->xyTarget[0] = XYT_POS; s->xyTarget[1] = XYT_TUNE;
+	engColorDefault(s); s->x[X_TAPE] = 0.2f; s->xyTarget[0] = XYT_POS; s->xyTarget[1] = XYT_TUNE; s->tc = TC_16; s->tcStrength = 100;
 	// pattern 1: a starting groove, so PLAY makes a beat
 	Pattern* p = &s->pat[0];
 	put(p, 0, 0, 120); put(p, 0, 7, 90); put(p, 0, 10, 110);
@@ -688,6 +708,8 @@ void engInit(float sampleRate) {
 	if (gSong.magic == SONG_MAGIC_MOL4) {   // MOL4: no lock pool or XY targets yet
 		mm_set(gSong.locks, 0, sizeof(gSong.locks)); mm_set(gSong.nlocks, 0, sizeof(gSong.nlocks));
 		gSong.xyTarget[0] = XYT_POS; gSong.xyTarget[1] = XYT_TUNE; gSong.magic = SONG_MAGIC;
+	}
+	if (gSong.tc >= NTC || (gSong.tc == 0 && gSong.tcStrength == 0)) { gSong.tc = TC_16; gSong.tcStrength = 100;   // a MOL5 save from before TC
 	}
 	if (gSong.magic != SONG_MAGIC) engSongDefault(&gSong);
 }

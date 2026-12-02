@@ -34,6 +34,8 @@ The 808 kit uses the TR-808's own recipe: a bridged-T kick at 56 Hz, a snare fro
 
 **XY** page: a big touch pad that moves the kit; tap X: / Y: to pick what each axis moves (POS, TUNE, DECAY, FM, COLOR, FILTER, DRIVE, SEND). Each track's XY knob sets how much it follows. It springs back when you let go; the circle pad does the same in XY mode.
 
+**PADS** page (MPC-style): 16 LEVELS: the 16 pads play the selected track at 16 velocities, or 16 TUNE / DECAY / FILTER values (MODE), and those record as locks. REC: pads, the track buttons, A and TAP hits go into the pattern while it plays. TC (timing correct): OFF, 1/32, 1/16T, 1/16, 1/8T, 1/8; STR: how hard hits are pulled to it (50-100%); swing stays 50-75% like an MPC. Hold TC to apply it to the pattern already there. RPT: NOTE REPEAT: hold a pad (or track button, or A) and it repeats on the TC grid, recording if REC is on. TAP (3DS / 2DS): hit the console (SHAKE, the shake sensor) or tap the mic (MIC; headphones stop the speaker setting it off); how hard you hit is the velocity; SENS sets how small a knock counts.
+
 **UNDO**: SELECT undoes the last edit (12 deep), SELECT + R redoes; UNDO / REDO are also on the KITS page.
 
 | Control | Does |

@@ -25,5 +25,6 @@ EXPORT int frame(u32 held, int touch, int tx, int ty, float cx, float cy, float 
 	in.touch = touch; in.tx = tx; in.ty = ty; in.cx = cx; in.cy = cy; in.sx = 0; in.sy = 0; in.dt = dt;
 	int ch = uiUpdate(&in); uiDraw(gTop, gBot); return ch;
 }
+EXPORT void setLatency(float s) { gUiLatency = s; }
 EXPORT int playing(void) { return gPlaying; }
 EXPORT void resetSong(void) { engSongDefault(&gSong); }

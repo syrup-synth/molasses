@@ -20,5 +20,8 @@ cc -O2 -o "$out/kits" tests/kits.c src/engine.c src/fx3p.c -lm && "$out/kits" > 
 cc -O2 -o "$out/fx" tests/fx.c src/engine.c src/fx3p.c -lm && "$out/fx"
 cc -O2 -o "$out/render" tests/render.c src/engine.c src/fx3p.c -lm && "$out/render" "$out/groove.wav"
 cc -O2 -o "$out/shots" tests/shots.c src/ui.c src/engine.c src/fx3p.c -lm
-for s in tone shape master fx color step lock xy seq kits link; do "$out/shots" "$out/$s.ppm" $s; python3 -c "from PIL import Image; Image.open('$out/$s.ppm').save('$out/$s.png')"; done
+for s in tone shape master fx color step lock xy seq pads kits link; do "$out/shots" "$out/$s.ppm" $s; python3 -c "from PIL import Image; Image.open('$out/$s.ppm').save('$out/$s.png')"; done
+# MPC-style recording: REC + timing correct (1/16 full, 1/16 at 50%, 1/8)
+"$out/shots" "$out/rec.ppm" rec > "$out/rec.txt"
+grep -q "step 4 vel 127 nudge 0" "$out/rec.txt" && grep -q "step 9 vel 8 nudge 2" "$out/rec.txt" && grep -q "step 12 vel 16 nudge 0" "$out/rec.txt" && echo "recording + TC ok"
 echo "all tests passed"

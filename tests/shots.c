@@ -32,6 +32,17 @@ int main(int argc, char** argv) {
 	if (!strcmp(sc, "xy")) { for (int k = 0; k < 6; k++) { in.down = K_R; step(1); } step(20); tap(260, 160, 1); in.touch = 1; in.tx = 250; in.ty = 90; step(3); }
 	if (!strcmp(sc, "seq")) { in.down = K_X; step(1); in.up = K_X; step(1); in.up = 0; in.cy = -1; step(12); in.cy = 0; in.cx = 1; step(20); in.cx = 0; step(1);
 		in.down = K_A; in.held = K_A; step(1); in.held = 0; step(2); printf("cursor %d,%d\n", 0, 0); }
+	if (!strcmp(sc, "pads") || !strcmp(sc, "rec")) { gUiLatency = 0; for (int k = 0; k < 5; k++) { in.down = K_R; step(1); } step(20);
+		if (!strcmp(sc, "rec")) {
+			mm_set(&gSong.pat[0].s[0], 0, sizeof(gSong.pat[0].s[0])); engSetBpm(120); gSong.m[M_SWING] = 0;
+			tap(30, 220, 1);   // REC on
+			engTransport(1); step(1);   // play from the top
+			while (engPos16() < 4.30 && engPos16() > -1) step(1);
+			tap(210, 70, 1);   // pad 16 (top right): velocity 127
+			gSong.tcStrength = 50; while (engPos16() < 9.30 && engPos16() > -1) step(1); tap(30, 170, 1);   // pad 1 (bottom left), half strength
+			gSong.tc = TC_8; gSong.tcStrength = 100; while (engPos16() < 12.6 && engPos16() > -1) step(1); tap(90, 170, 1);   // 1/8 grid
+			const Step* r = gSong.pat[0].s[0]; for (int i = 0; i < 16; i++) if (r[i].on) printf("step %d vel %d nudge %d\n", i, r[i].vel, r[i].nudge); }
+		else { tap(30, 220, 1); in.touch = 1; in.tx = 100; in.ty = 100; step(2); } }
 	if (!strcmp(sc, "master")) { in.down = K_R; step(1); in.down = K_R; step(1); step(30); drag(60, 150, 120); step(8); }
 	if (!strcmp(sc, "step")) { tap(130, 5, 2); tap(130, 30, 30); drag(220, 120, 80); in.cx = 0.8f; step(10); in.cx = 0; }
 	uiDraw(top, bot); save(argv[1]); return 0;
