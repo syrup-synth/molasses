@@ -1892,6 +1892,10 @@ static const int ROLE_SND[NTRK] = {0, 1, 4, 2, 3, 6, 8, 9};   // the DRUM row's 
 static void bassRowDefault(float* p) {   // 303 off; SQUELCH as Syrup has it
 	p[P_BASS] = 0; p[P_BWAVE] = 0; p[P_BCUT] = 0.45f; p[P_BRES] = 0.55f; p[P_BENV] = 0.45f; p[P_BDEC] = 0.431f; p[P_BACC] = 0.5f; p[P_GLIDE] = 0.35f;
 }
+int engParamBipolar(int p) {
+	switch (p) { case P_PAN: case P_SCAN: case P_O2SCAN: case P_FENV: case P_MAMT: case P_V1A: case P_V2A: case P_P1A: case P_P2A: case P_O2SEMI: case P_O2FINE: case P_FKEY: case P_FGAIN: return 1; }
+	return 0;
+}
 static void structRowDefault(float* p) {   // no structure (the layers), its macros centred; AMP as before; no velocity / pressure mods
 	for (int k = P_STRUCT; k < NP; k++) p[k] = 0;
 	for (int k = 0; k < 8; k++) p[P_M1 + k] = 0.5f;

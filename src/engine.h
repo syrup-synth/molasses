@@ -195,6 +195,7 @@ typedef struct {
 	const char* help;   // shown on the top screen
 	int steps;          // 0 = continuous; otherwise number of positions
 } ParamInfo;
+int engParamBipolar(int p);   // centre = none / zero (PAN, SCAN, F.ENV, mod amounts ..): dials draw from the middle
 
 extern const ParamInfo PINFO[NP];
 extern const ParamInfo MINFO[NM];

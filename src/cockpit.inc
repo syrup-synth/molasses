@@ -81,14 +81,27 @@ static const int CSN[NCT] = {6, 7, 10, 3, 4, 3, 7, 4};
 
 static u32 gHeldKeys;
 static int gCock = 1, gTab = CT_SND, gSub[NCT], gGrid, gCSel = -1;   // the cockpit, its tab, sub-pages, matrix mode, dial last touched
-static int gLHeld, gYHeld, gHoldStep = -1, gBrowse, gBrowseSel, gSnipDiv = 2; static float gLT, gRT, gYT, gSelT; static int gLUsed, gRUsed, gYUsed;
+static int gBrowse, gBrowseSel, gSnipDiv = 2; static float gSelT;
+// everything that's "being held right now": one struct, cleared whenever a modal opens or the screen changes, so
+// nothing stays stuck (a held step, a hold timer, FUNC, P-LOCK, pressure)
+typedef struct { int lHeld, yHeld, holdStep, lUsed, rUsed, yUsed, recHold; float lT, rT, yT, recT; } CockHeld;
+static CockHeld CK = {0, 0, -1, 0, 0, 0, 0, 0, 0, 0, 0};
+#define gLHeld CK.lHeld
+#define gYHeld CK.yHeld
+#define gHoldStep CK.holdStep
+#define gLUsed CK.lUsed
+#define gRUsed CK.rUsed
+#define gYUsed CK.yUsed
+#define gLT CK.lT
+#define gRT CK.rT
+#define gYT CK.yT
 static float gOptV[4];   // option dials (scale, key) as 0..1
 static int gPadT[8]; static int gPadY0[8];   // 4D pads: the touch's start
 #define CT_H 22    // tabs 0..21
-#define CP_Y 22    // sub-pages 22..40: < five pills >
-#define CP_H 18
-#define CD_Y 42    // dials 42..133
-#define CD_H 92
+#define CP_Y 22    // sub-pages 22..45: [<] five pills [>], and which page of them
+#define CP_H 24
+#define CD_Y 46    // dials 46..133
+#define CD_H 88
 #define CM_Y 137   // the matrix: 137..236
 #define CM_X 39
 #define CM_W 35
@@ -173,34 +186,34 @@ static void ring(int cx, int cy, int r0, int r1, float v, u32 on, u32 off, int b
 static void drawDial(int j) {
 	Slot s = cSlot(j); int x = j * 80, y = CD_Y, sel = gCSel == j;
 	if (sel) rect(x + 1, y, 78, CD_H, 0x12161E);
-	if (j > 0) rect(x, y + 4, 1, 84, C_LINE);
+	if (j > 0) rect(x, y + 4, 1, 80, C_LINE);
 	if (s.kind == 30) {   // an action: a big button
 		u32 bc = s.idx >= A_SMP1 && s.idx <= A_SMP4 && engSampleState() >= 0 && engSampleState() < 100 ? 0x5A1C1C : C_ELEV;
-		rrect(x + 8, y + 20, 64, 52, bc); rframe(x + 8, y + 20, 64, 52, C_AMBER); text7C(x + 40, y + 42, s.name, C_WHITE);
+		rrect(x + 8, y + 18, 64, 52, bc); rframe(x + 8, y + 18, 64, 52, C_AMBER); text7C(x + 40, y + 40, s.name, C_WHITE);
 		return;
 	}
 	if (!s.v) return;
 	char val[16]; cFmt(&s, val);
 	u32 col = s.kind == 1 ? C_AMBER : s.kind == 10 ? 0xB98CFF : s.kind == 7 ? 0xE08A5A : s.kind == 3 ? TCOL[s.idx] : s.kind == 2 ? C_GREEN : s.kind == 5 ? C_CYAN : gTab == CT_MOD ? C_GREEN : gTab == CT_SND || gTab == CT_AMP ? C_AMBER : TCOL[gTrk];
 	if (s.kind == 9) col = s.locked ? C_WHITE : mix(C_BG, C_AMBER, 0.45f);
-	int bip = s.kind == 0 && (s.idx == P_PAN || s.idx == P_SCAN || s.idx == P_O2SCAN || s.idx == P_FENV || s.idx == P_MAMT || s.idx == P_V1A || s.idx == P_V2A || s.idx == P_P1A || s.idx == P_P2A || s.idx == P_O2SEMI);
+	int bip = (s.kind == 0 || s.kind == 9) && engParamBipolar(s.idx);
 	char nm[12]; int k = 0; for (; s.name[k] && k < 10; k++) nm[k] = s.name[k]; nm[k] = 0;
 	if (s.kind == 9 && s.locked) { rrect(x + 8, y + 4, 64, 11, C_WHITE); text7C(x + 40, y + 6, nm, C_DARK); }   // locked: inverted, like Elektron
 	else text7C(x + 40, y + 6, nm, sel ? C_AMBER : C_DIM);
-	int cx = x + 40, cy = y + 46;
+	int cx = x + 40, cy = y + 43;
 	ring(cx, cy, 20, 23, *s.v, col, 0x242C3A, bip);   // a thick 270-degree arc
 	if (s.steps > 1 && s.steps <= 16) for (int q = 0; q < s.steps; q++) { float a = -2.3562f + 4.7124f * (float)q / (float)(s.steps - 1); pset(cx + (int)(mm_sin(a) * 26.f), cy - (int)(mm_sin(a + 1.5708f) * 26.f), C_LINE); }
 	{ float a = -2.3562f + 4.7124f * *s.v, sx = mm_sin(a), sy = -mm_sin(a + 1.5708f);   // the needle
 	  for (int q = 0; q <= 18; q++) { int px = cx + (int)(sx * (float)q), py = cy + (int)(sy * (float)q); rect(px, py, 2, 2, C_WHITE); } }
 	rect(cx - 2, cy - 2, 5, 5, C_PANEL);   // the hub
-	text(cx - slen(val) * 4, y + 76, val, C_WHITE);
+	text(cx - slen(val) * 4, y + 73, val, C_WHITE);
 }
 static void drawFuncBar(void) {   // Y held: FUNC
 	static const char* F[8] = {"COPY", "PASTE", "CLEAR", "RANDOM", "UNDO", "REDO", "FILL", "TAP"};
 	rect(0, CD_Y, BOTW, CD_H, C_BG);
-	for (int b = 0; b < 8; b++) { int x = (b % 4) * 80 + 3, y = CD_Y + 1 + (b / 4) * 46, on = b == 6 && gFill;
-		rrect(x, y, 74, 43, on ? C_CYAN : C_ELEV); rframe(x, y, 74, 43, C_CYAN); text7C(x + 37, y + 12, F[b], on ? C_DARK : C_WHITE);
-		text7C(x + 37, y + 26, b < 2 ? (gHoldStep >= 0 ? "STEP" : "TRACK") : b == 2 ? "TRACK" : b == 3 ? "MUTATE" : b == 6 ? "HOLD" : "", C_DIM); }
+	for (int b = 0; b < 8; b++) { int x = (b % 4) * 80 + 3, y = CD_Y + 1 + (b / 4) * 44, on = b == 6 && gFill;
+		rrect(x, y, 74, 41, on ? C_CYAN : C_ELEV); rframe(x, y, 74, 41, C_CYAN); text7C(x + 37, y + 11, F[b], on ? C_DARK : C_WHITE);
+		text7C(x + 37, y + 25, b < 2 ? (gHoldStep >= 0 ? "STEP" : "TRACK") : b == 2 ? "TRACK" : b == 3 ? "MUTATE" : b == 6 ? "HOLD" : "", C_DIM); }
 }
 static int stepPgShown(void) { int len = engTrackLen(gTrk), np = (len + 15) / 16; if (gStepPg >= np) gStepPg = 0; return gStepPg; }
 static int stepPgView(void) { int pg = stepPgShown(); if (gPlaying && gHoldStep < 0 && gEdit < 0 && engTrackLen(gTrk) > 16) pg = gPlayStep[gTrk] / 16; return pg; }
@@ -210,8 +223,11 @@ static void drawMatrix(void) {
 	  rrect(2, CM_Y, 34, CM_PH, C_ELEV); rframe(2, CM_Y, 34, CM_PH, mc); text7C(19, CM_Y + 14, GRID_N[gGrid], mc);
 	  if (gGrid == 0) { int len = engTrackLen(gTrk), np = (len + 15) / 16; char p[6] = {(char)('1' + stepPgView()), '/', (char)('0' + np), 0}; text7C(19, CM_Y + 28, p, C_DIM); }
 	  else text7C(19, CM_Y + 28, "PAD", C_DIM);
-	  rrect(2, CM_Y + CM_RH, 34, CM_PH, gRec ? 0x3A1717 : C_PANEL); rframe(2, CM_Y + CM_RH, 34, CM_PH, gRec ? C_REC : C_LINE);
-	  if (gRec) rect(8, CM_Y + CM_RH + 21, 4, 4, C_REC); text7(gRec ? 14 : 9, CM_Y + CM_RH + 20, "REC", gRec ? C_REC : C_DIM); }
+	  { float hp = CK.recHold ? CK.recT / 0.4f : 0; if (hp > 1) hp = 1;   // REC: hold it (a stray tap next to step 9 does nothing)
+	    rrect(2, CM_Y + CM_RH, 34, CM_PH, gRec ? 0x3A1717 : C_PANEL); if (hp > 0) rect(3, CM_Y + CM_RH + CM_PH - 3, (int)(32.f * hp), 2, C_REC);
+	    rframe(2, CM_Y + CM_RH, 34, CM_PH, gRec ? C_REC : C_LINE);
+	    if (gRec) rect(8, CM_Y + CM_RH + 15, 4, 4, C_REC); text7(gRec ? 14 : 9, CM_Y + CM_RH + 14, "REC", gRec ? C_REC : C_DIM); text7C(19, CM_Y + CM_RH + 28, "HOLD", C_LINE); }
+	  rect(37, CM_Y - 1, 1, CM_RH + CM_PH + 2, C_LINE); }
 	u32 c = TCOL[gTrk];
 	if (gGrid == 0) {   // STEP: 16 steps of the track
 		int len = engTrackLen(gTrk), pg = stepPgView(); const Step* st = gSong.pat[gSong.curPat].s[gTrk];
@@ -223,11 +239,8 @@ static void drawMatrix(void) {
 			float vv = (float)st[i].vel / 127.f;
 			rrect(x, y, w, CM_PH, on ? mix(C_PANEL, c, 0.4f + 0.6f * vv) : C_PANEL);
 			rframe(x, y, w, CM_PH, head ? C_WHITE : lk ? C_AMBER : i == gEdit ? C_AMBER : C_LINE);
-			if (head || i == gEdit) rframe(x + 1, y + 1, w - 2, CM_PH - 2, head ? C_WHITE : C_AMBER);
 			char n[4]; mm_itoa(i + 1, n); text7(x + w - 4 - slen(n) * 7, y + CM_PH - 11, n, on ? C_DARK : C_DIM);
 			if (lk) text7(x + 5, y + 4, "P", C_DARK);
-			if (on && st[i].ratchet > 1) for (int r = 0; r < st[i].ratchet; r++) rect(x + 5 + r * 3, y + 14, 2, 2, C_DARK);
-			if (on && st[i].chance < 100) text7(x + w - 11, y + 4, "%", C_DARK);
 		}
 	} else if (gGrid == 1) {   // MUTE: select on top, ON / OFF / SOLO below (Y + tap: solo)
 		for (int t = 0; t < NTRK; t++) {
@@ -256,13 +269,15 @@ static void drawCockpit(u32* bot) {
 		int x = t * 40, on = t == gTab; rect(x, 0, 39, CT_H, on ? C_AMBER : C_PANEL);
 		text7C(x + 20, 7, CT_N[t], on ? C_DARK : C_DIM);
 	}
-	{ int n = CSN[gTab], cur = gSub[gTab] % n, pg = cur / 5, first = pg * 5;   // sub-pages: five at a time, < > page them
-	  rect(0, 40, BOTW, 1, C_LINE);
-	  text7(9, 27, "<", n > 5 || cur > 0 ? C_DIM : C_LINE); text7(305, 27, ">", n > 5 || cur < n - 1 ? C_DIM : C_LINE);
+	{ int n = CSN[gTab], cur = gSub[gTab] % n, pg = cur / 5, first = pg * 5, npg = (n + 4) / 5;   // sub-pages: five at a time; [<] [>] step through them
+	  rect(0, CP_Y + CP_H - 1, BOTW, 1, C_LINE);
+	  for (int side = 0; side < 2; side++) { int x = side ? 296 : 1; rrect(x, CP_Y + 2, 23, 19, C_ELEV); rframe(x, CP_Y + 2, 23, 19, C_LINE); text7(x + 8, CP_Y + 8, side ? ">" : "<", C_TEXT); }
 	  for (int k = first; k < first + 5 && k < n; k++) {
-		int x = 25 + (k - first) * 54, on = k == cur;
-		if (on) rrect(x + 2, 24, 50, 14, gTab == CT_MOD ? C_GREEN : C_AMBER);
-		char nm[8]; int q = 0; for (; CS[gTab][k].nm[q] && q < 7; q++) nm[q] = CS[gTab][k].nm[q]; nm[q] = 0; text7C(x + 27, 27, nm, on ? C_DARK : C_DIM); } }
+		int x = 26 + (k - first) * 54, on = k == cur;
+		rrect(x + 1, CP_Y + 2, 52, 16, on ? (gTab == CT_MOD ? C_GREEN : C_AMBER) : C_PANEL);
+		char nm[8]; int q = 0; for (; CS[gTab][k].nm[q] && q < 7; q++) nm[q] = CS[gTab][k].nm[q]; nm[q] = 0; text7C(x + 27, CP_Y + 6, nm, on ? C_DARK : C_DIM); }
+	  if (npg > 1) for (int q = 0; q < npg; q++) rect(160 - npg * 5 + q * 10 + 2, CP_Y + 20, 6, 2, q == pg ? C_AMBER : C_LINE);   // page dots
+	}
 	if (gYHeld) drawFuncBar();
 	else for (int j = 0; j < 4; j++) drawDial(j);
 	drawMatrix();
@@ -286,8 +301,14 @@ static void drawBrowse(void) {   // SELECT: a modal over the dimmed screen
 		text7(BR_X + 12, y + 6, BR_N[i], sel ? C_WHITE : C_TEXT); }
 	text7C(BR_X + BR_W / 2, BR_Y + BR_H - 14, "A: OPEN  B: CLOSE  HOLD SEL: SAVE", C_DIM);
 }
+static void cockReset(void) {   // a modal opened / the screen changed: let go of everything held
+	if (CK.holdStep >= 0 || gEdit >= 0) closeStep();
+	CK = (CockHeld){0, 0, -1, 0, 0, 0, 0, 0, 0, 0, 0}; gFill = 0; gStutLen = 0;
+	for (int t = 0; t < NTRK; t++) gPress[t] = 0;
+	gTouchKind = 0; gCSel = -1;
+}
 static void browseOpen(int i) {
-	gBrowse = 0;
+	gBrowse = 0; cockReset();
 	if (BR_PG[i] < 0) { menuOpen(MN_MAIN); return; }
 	gCock = 0; closeStep(); gPage = BR_PG[i]; gSel = -1; if (gPage == PG_MASTER) gScroll = gScrollT = (float)(PG_MASTER * 8);
 	toast(BR_N[i], "  (B: BACK)");
@@ -300,19 +321,20 @@ static void cTouchDown(int x, int y) {
 	if (gBrowse) { if (x >= BR_X && x < BR_X + BR_W && y >= BR_Y + 26 && y < BR_Y + 26 + NBR * 21) { gBrowseSel = (y - BR_Y - 26) / 21; gTouchKind = 40; } else if (x < BR_X || x >= BR_X + BR_W || y < BR_Y || y >= BR_Y + BR_H) gBrowse = 0; return; }
 	if (y < CT_H) { gTab = x / 40; gCSel = -1; return; }
 	if (y >= CP_Y && y < CP_Y + CP_H + 1) { int n = CSN[gTab], cur = gSub[gTab] % n;
-		if (x < 25) gSub[gTab] = (cur + n - 1) % n; else if (x >= 295) gSub[gTab] = (cur + 1) % n;
-		else { int k = (cur / 5) * 5 + (x - 25) / 54; if (k < n) gSub[gTab] = k; }
+		if (x < 26) gSub[gTab] = (cur + n - 1) % n; else if (x >= 294) gSub[gTab] = (cur + 1) % n;
+		else { int k = (cur / 5) * 5 + (x - 26) / 54; if (k < n) gSub[gTab] = k; }
 		gCSel = -1; return; }
-	if (y >= CD_Y && y < CD_Y + CD_H) {
+	if (y >= CD_Y && y < CD_Y + CD_H - 2) {
 		int j = x / 80; if (j > 3) j = 3;
-		if (gYHeld) { gTouchKind = 41; gTouchIdx = ((y - CD_Y) / 46 > 1 ? 1 : (y - CD_Y) / 46) * 4 + j; return; }
+		if (gYHeld) { gTouchKind = 41; gTouchIdx = ((y - CD_Y) / 44 > 1 ? 1 : (y - CD_Y) / 44) * 4 + j; return; }
 		Slot s = cSlot(j);
 		if (s.kind == 30) { gTouchKind = 42; gTouchIdx = s.idx; return; }
 		if (!s.v) return;
 		gTouchKind = 43; gTouchIdx = j; gCSel = j; gSelT = 2.f; return;
 	}
 	if (y >= CM_Y - 2) {
-		if (x < CM_X - 1) { gTouchKind = y < CM_Y + CM_RH - 2 ? 44 : 45; return; }   // the mode pill / REC
+		if (x < CM_X - 3) { gTouchKind = y < CM_Y + CM_RH - 2 ? 44 : 45; CK.recT = 0; CK.recHold = 0; return; }   // the mode pill / REC (a 2 px no-man's-land before the grid)
+		if (x < CM_X) return;
 		int col = (x - CM_X) / CM_W; if (col > 7) col = 7;
 		int row = (y - CM_Y) / CM_RH; if (row > 1) row = 1;
 		if (gGrid == 0) {
@@ -357,6 +379,7 @@ static void cTouchHeld(int x, int y, float dt) {
 			if (st->vel != v) { st->vel = (u8)v; gChanged = 1; char n[8]; mm_itoa(v, n); toast("VELOCITY ", n); }
 		} else if (!gTouchMoved && gTouchT >= 0.3f && gHoldStep < 0) { openStep(gTouchIdx); gHoldStep = gTouchIdx; }   // hold: the dials are the step's
 	}
+	if (gTouchKind == 45 && !gTouchMoved) { CK.recT += dt; if (CK.recT >= 0.4f && !CK.recHold) { CK.recHold = 1; gRec ^= 1; toast(gRec ? "REC: HITS GO INTO THE PATTERN" : "REC OFF", 0); } }
 	if (gTouchKind == 47) { float pr = (float)(gPadY0[gTouchIdx] - y) / 60.f; if (pr < 0) pr = -pr; gPress[gTouchIdx] = pr > 1 ? 1 : pr; }   // 4D: pressure
 }
 static void cTouchUp(void) {
@@ -382,7 +405,7 @@ static void cTouchUp(void) {
 		break; }
 	case 42: cAction(gTouchIdx); break;
 	case 44: gGrid = (gGrid + 1) % 3; if (gGrid == 0) { int np = (engTrackLen(gTrk) + 15) / 16; (void)np; } toast("MATRIX: ", gGrid == 0 ? "STEPS" : gGrid == 1 ? "SELECT / MUTE (Y: SOLO)" : "4D PADS (SLIDE = PRESSURE)"); break;
-	case 45: gRec ^= 1; toast(gRec ? "REC: HITS GO INTO THE PATTERN" : "REC OFF", 0); break;
+	case 45: if (!CK.recHold) toast("HOLD REC TO ARM / DISARM IT", 0); CK.recHold = 0; CK.recT = 0; break;
 	case 46:
 		if (gHoldStep >= 0) { gHoldStep = -1; if (!gLHeld) closeStep(); }
 		else if (gVelDrag) gVelDrag = 0;
@@ -406,7 +429,7 @@ static int cockpitUpdate(const UiIn* in) {
 		static float selT; static int selUsed;
 		if (d & K_SELECT) { selT = 0; selUsed = 0; }
 		if (h & K_SELECT) { selT += dt; if (selT > 0.6f && !selUsed) { selUsed = 1; if (gSong.slot) sessSave(gSong.slot); else menuOpen(MN_SAVE); } }
-		if ((u & K_SELECT) && !selUsed) { if (!gCock) { gCock = 1; toast("COCKPIT", 0); } else { gBrowse = 1; gBrowseSel = 0; } }
+		if ((u & K_SELECT) && !selUsed) { cockReset(); if (!gCock) { gCock = 1; toast("COCKPIT", 0); } else { gBrowse = 1; gBrowseSel = 0; } }
 		// L: P-LOCK while held; a quick tap = the tab to the left
 		if (d & K_L) { gLHeld = 1; gLT = 0; gLUsed = 0; }
 		if (h & K_L) gLT += dt;
@@ -427,7 +450,7 @@ static int cockpitUpdate(const UiIn* in) {
 		// A: play the track (records with REC); B: back
 		if (d & K_A) liveHit(gTrk, 1.f, -1, 0);
 		if (u & K_A) liveRelease(gTrk);
-		if (d & K_B) { if (!gCock) gCock = 1; else if (gEdit >= 0 && !in->touch) { closeStep(); gHoldStep = -1; } }
+		if (d & K_B) { if (!gCock) { gCock = 1; cockReset(); } else if (gEdit >= 0 && !in->touch) { closeStep(); gHoldStep = -1; } }
 		// the D-pad
 		if (gYHeld) {   // FUNC + D-pad: patterns (left / right), step pages (up / down), BPM with the C-stick
 			if (d & (K_DLEFT | K_DRIGHT)) { int cur = gQueuedPat >= 0 ? gQueuedPat : gSong.curPat, np = (cur + (d & K_DRIGHT ? 1 : NPAT - 1)) % NPAT; engPatternQueue(np); closeStep(); gChanged = 1; gYUsed = 1;
@@ -578,20 +601,33 @@ static void drawContext(int x, int y, int w, int h) {
 		}
 	}
 }
-static int cockFooter(int fy) {   // the top screen's footer, for the cockpit: what's going on, then the key pills (left of the scope)
+static void stepInspect(char* l, int n) {   // the held / edited step, in words: the details the pads don't show
+	const Step* st = &gSong.pat[gSong.curPat].s[gTrk][gEdit]; char a[8], b[8], c[8], d[8], e[8];
+	mm_itoa(gEdit + 1, a); mm_itoa(st->vel, b); mm_itoa(st->ratchet ? st->ratchet : 1, c); mm_itoa(st->chance > 100 ? 100 : st->chance ? st->chance : 100, d);
+	int lk = engStepHasLocks(gSong.curPat, gTrk, gEdit); for (int q = 0; q < NL; q++) lk += st->lock[q] != 0; mm_itoa(lk, e);
+	char t[64]; mm_str(t, 64, "STEP ", a, "  VEL "); int k = slen(t); mm_str(t + k, 64 - k, b, "  ROLL ", c); k = slen(t); mm_str(t + k, 64 - k, "  PROB ", d, "%"); k = slen(t);
+	if (lk) mm_str(t + k, 64 - k, "  LOCKS ", e, 0);
+	mm_str(l, n, t, 0, 0);
+}
+static int cockFooter(int fy) {   // the top screen's footer, for the cockpit: what's going on, then the keys that matter right now
 	if (!gCock) return 0;
-	int toast = gToastT > 0;
-	if (gLHeld) { text7(5, fy + 4, gEdit >= 0 ? "P-LOCK: TURN A DIAL (HOLD IT = UNLOCK)" : "P-LOCK: TAP A STEP, THEN TURN A DIAL", 0xFF2A85); }
-	else if (gCSel >= 0 && gSelT > 0) { Slot s = cSlot(gCSel); char v[16]; cFmt(&s, v); char l[64]; mm_str(l, 64, s.name, " ", v); if (!toast) text7(5, fy + 4, l, C_AMBER); textN(5, fy + 15, s.help, 36, C_DIM); return 1; }
-	else if (!toast) { const CSub* c = &CS[gTab][gSub[gTab] % CSN[gTab]]; char l[64];
-		if (gGrid == 2) mm_str(l, 64, "4D PADS: HEIGHT = VELOCITY, SLIDE = PRESSURE", 0, 0);
-		else if (gGrid == 1) mm_str(l, 64, "MUTE: TAP TOGGLE, Y + TAP = SOLO", 0, 0);
-		else if (gHoldStep >= 0) mm_str(l, 64, "STEP: D-PAD = NUDGE / ROLL", 0, 0);
-		else mm_str(l, 64, CT_N[gTab], " - ", c->full);
-		char t[42]; int k = 0; for (; l[k] && k < 41; k++) t[k] = l[k]; t[k] = 0; text7(5, fy + 4, t, C_AMBER); }
-	int px = 5; pill(px, fy + 15, "Y", "FUNC", C_CYAN); px += drawPillW("Y", "FUNC");
-	pill(px, fy + 15, "L", "P-LOCK", 0xFF2A85); px += drawPillW("L", "P-LOCK");
-	pill(px, fy + 15, "X", "SNIP", C_AMBER); px += drawPillW("X", "SNIP");
-	pill(px, fy + 15, "SEL", "MENU", C_GREEN);
+	int toast = gToastT > 0; char l[64];
+	if (gLHeld) mm_str(l, 64, gEdit >= 0 ? "P-LOCK: TURN A DIAL (HOLD IT = UNLOCK)" : "P-LOCK: TAP A STEP, THEN TURN A DIAL", 0, 0);
+	else if (gCSel >= 0 && gSelT > 0) { Slot s = cSlot(gCSel); char v[16]; cFmt(&s, v); mm_str(l, 64, s.name, " ", v); if (!toast) text7(5, fy + 4, l, C_AMBER); textN(5, fy + 15, s.help, 36, C_DIM); return 1; }
+	else if (gEdit >= 0) stepInspect(l, 64);
+	else if (gYHeld) mm_str(l, 64, "FUNC: TAP A BUTTON (D-PAD: PATTERN / PAGE)", 0, 0);
+	else if (gGrid == 2) mm_str(l, 64, "4D PADS: HEIGHT = VELOCITY, SLIDE = PRESSURE", 0, 0);
+	else if (gGrid == 1) mm_str(l, 64, "MUTE: TOP = SELECT, BOTTOM = ON / OFF", 0, 0);
+	else { const CSub* c = &CS[gTab][gSub[gTab] % CSN[gTab]]; mm_str(l, 64, CT_N[gTab], " - ", c->full); }
+	if (!toast) { l[41] = 0; text7(5, fy + 4, l, gLHeld ? 0xFF2A85 : gEdit >= 0 ? C_WHITE : C_AMBER); }
+	int px = 5; const char* K[4]; const char* T[4]; u32 C[4]; int n = 0;
+	#define PL(k, t, c) do { K[n] = k; T[n] = t; C[n] = c; n++; } while (0)
+	if (gHoldStep >= 0) { PL("D-PAD", "NUDGE/ROLL", C_CYAN); PL("B", "+TAP CLEAR", C_REC); PL("L", "+DIAL LOCK", 0xFF2A85); }
+	else if (gYHeld) { PL("D-PAD", "PATTERN", C_CYAN); PL("HOLD Y", "RELOAD", C_AMBER); }
+	else if (gGrid == 1) { PL("Y", "+TAP SOLO", C_SOLO); PL("R", "HOLD: MODE", C_DIM); PL("SEL", "MENU", C_GREEN); }
+	else if (gGrid == 2) { PL("A", "PLAY", C_GREEN); PL("R", "HOLD: MODE", C_DIM); PL("SEL", "MENU", C_GREEN); }
+	else { PL("Y", "FUNC", C_CYAN); PL("L", "+TAP LOCK", 0xFF2A85); PL("X", "SNIP", C_AMBER); PL("SEL", "MENU", C_GREEN); }
+	#undef PL
+	for (int i = 0; i < n; i++) { int w = drawPillW(K[i], T[i]); if (px + w > 294) break; pill(px, fy + 15, K[i], T[i], C[i]); px += w; }
 	return 1;
 }
