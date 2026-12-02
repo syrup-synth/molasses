@@ -1125,7 +1125,9 @@ static void sessRename(void) {
 	else toast("RENAME: NO KEYBOARD HERE", 0);
 }
 void uiMenu(void);
-static void menuOpen(int m) { gMenu = m; gMenuSel = m == MN_MAIN ? 0 : (gSong.slot ? gSong.slot - 1 : 0); gMenuConfirm = -1; if (m != MN_MAIN) sessScan(); }
+#define LIST_N 8   // slots shown at a time (the list scrolls)
+static int gMenuTop;   // the first slot shown
+static void menuOpen(int m) { gMenu = m; gMenuSel = m == MN_MAIN ? 0 : (gSong.slot ? gSong.slot - 1 : 0); gMenuConfirm = -1; gMenuTop = gMenuSel < LIST_N ? 0 : gMenuSel - LIST_N + 1; if (m != MN_MAIN) sessScan(); }
 static void menuPick(int i) {   // a choice on the main menu, or a slot (0..15) on a list
 	if (gMenu == MN_MAIN) {
 		switch (i) {
@@ -1146,38 +1148,71 @@ static void menuPick(int i) {   // a choice on the main menu, or a slot (0..15) 
 	if (gMenu == MN_DEL) { if (!gSessHas[k]) return; if (gMenuConfirm != i) { gMenuConfirm = i; toast("TAP AGAIN TO DELETE IT", 0); return; }
 		platSessDelete(k); if (gSong.slot == k) gSong.slot = 0; sessScan(); gMenuConfirm = -1; toast("DELETED", 0); }
 }
-#define MB_X 40
-#define MB_W 240
+#define MB_X 8
+#define MB_W 262
 #define MB_Y 34
 #define MB_H 22
+// the right side: UP, OK, DOWN (hold an arrow and it repeats)
+#define RC_X 276
+#define RC_W 42
+#define RU_Y 24
+#define RU_H 76
+#define RO_Y (RU_Y + RU_H + 4)
+#define RO_H 36
+#define RD_Y (RO_Y + RO_H + 4)
+#define RD_H 76
 static int menuHit(int x, int y) {
+	if (x >= RC_X) { if (y >= RU_Y && y < RU_Y + RU_H) return -3; if (y >= RO_Y && y < RO_Y + RO_H) return -5; if (y >= RD_Y && y < RD_Y + RD_H) return -4; return -1; }
 	if (gMenu == MN_MAIN) { if (x < MB_X || x >= MB_X + MB_W || y < MB_Y) return -1; int i = (y - MB_Y) / (MB_H + 2); return i < MN_N ? i : -1; }
 	if (y >= SCRH - 24 && x < 100) return -2;   // BACK
-	if (y < 24 || y >= 24 + 8 * 23) return -1;
-	return ((y - 24) / 23) + (x >= BOTW / 2 ? 8 : 0);
+	if (y < 24 || y >= 24 + LIST_N * 23 || x >= MB_X + MB_W) return -1;
+	int i = gMenuTop + (y - 24) / 23; return i < NSESS ? i : -1;
+}
+static void menuMove(int dir) {   // up / down: the selection, the list following it
+	int n = gMenu == MN_MAIN ? MN_N : NSESS;
+	gMenuSel = (gMenuSel + dir + n) % n; gMenuConfirm = -1;
+	if (gMenu != MN_MAIN) { if (gMenuSel < gMenuTop) gMenuTop = gMenuSel; if (gMenuSel >= gMenuTop + LIST_N) gMenuTop = gMenuSel - LIST_N + 1; }
 }
 void uiMenu(void) { menuOpen(MN_MAIN); }   // the platform opens it when Molasses starts
 static int menuInput(const UiIn* in) {   // the menu takes all input while it's open
 	u32 d = in->down;
-	static int down = 0, hit = -1;
-	if (in->touch && !down) { down = 1; hit = menuHit(in->tx, in->ty); if (hit >= 0 && gMenu != MN_MAIN) gMenuSel = hit; else if (hit >= 0) gMenuSel = hit; }
-	if (!in->touch && down) { down = 0; if (hit == -2) menuOpen(MN_MAIN); else if (hit >= 0 && hit == menuHit(in->tx, in->ty)) menuPick(hit); hit = -1; }
-	int n = gMenu == MN_MAIN ? MN_N : NSESS;
-	if (d & K_DDOWN) { gMenuSel = (gMenuSel + 1) % n; gMenuConfirm = -1; }
-	if (d & K_DUP) { gMenuSel = (gMenuSel + n - 1) % n; gMenuConfirm = -1; }
-	if (gMenu != MN_MAIN && (d & (K_DLEFT | K_DRIGHT))) gMenuSel = (gMenuSel + 8) % 16;
+	static int down = 0, hit = -1; static float held;
+	if (in->touch && !down) { down = 1; held = 0; hit = menuHit(in->tx, in->ty);
+		if (hit >= 0) { gMenuSel = hit; }
+		if (hit == -3 || hit == -4) menuMove(hit == -3 ? -1 : 1); }
+	else if (in->touch && down && (hit == -3 || hit == -4)) {   // holding an arrow: it repeats
+		float was = held; held += in->dt;
+		if (held > 0.4f && (int)((held - 0.4f) / 0.09f) != (int)((was - 0.4f) / 0.09f)) menuMove(hit == -3 ? -1 : 1);
+	}
+	if (!in->touch && down) { down = 0;
+		if (hit == -2) menuOpen(MN_MAIN);
+		else if (hit == -5) menuPick(gMenuSel);
+		else if (hit >= 0 && hit == menuHit(in->tx, in->ty)) menuPick(hit);
+		hit = -1; }
+	if (d & K_DDOWN) menuMove(1);
+	if (d & K_DUP) menuMove(-1);
+	if (gMenu != MN_MAIN && (d & (K_DLEFT | K_DRIGHT))) menuMove(d & K_DLEFT ? -LIST_N : LIST_N);
 	if (d & K_A) menuPick(gMenuSel);
 	if (d & K_B) { if (gMenu == MN_MAIN) gMenu = MN_OFF; else menuOpen(MN_MAIN); }
 	if (d & K_START) gMenu = MN_OFF;
 	return gChanged;
 }
+static void drawArrow(int cx, int cy, int up, u32 c) { for (int r = 0; r < 12; r++) { int w = r * 2 + 1, y = up ? cy - 6 + r : cy + 6 - r; rect(cx - r, y, w, 1, c); } }
+static void drawMenuSide(void) {   // UP, OK, DOWN on the right
+	static const int Y[3] = {RU_Y, RO_Y, RD_Y}, H[3] = {RU_H, RO_H, RD_H};
+	for (int b = 0; b < 3; b++) {
+		rect(RC_X, Y[b], RC_W, H[b], b == 1 ? mix(C_PANEL, C_AMBER, 0.3f) : C_PANEL); frame(RC_X, Y[b], RC_W, H[b], b == 1 ? C_AMBER : C_LINE);
+		if (b == 1) text7C(RC_X + RC_W / 2, Y[b] + H[b] / 2 - 3, "OK", C_WHITE); else drawArrow(RC_X + RC_W / 2, Y[b] + H[b] / 2, b == 0, C_TEXT);
+	}
+}
 static void drawMenu(u32* bot) {
 	rect(0, 0, BOTW, SCRH, 0x140D08);
+	drawMenuSide();
 	if (gMenu == MN_MAIN) {
-		text7C(BOTW / 2, 10, "MOLASSES", C_AMBER);
+		text7C(MB_X + MB_W / 2, 10, "MOLASSES", C_AMBER);
 		char t[40]; mm_str(t, 40, gSong.title[0] ? gSong.title : "UNTITLED", 0, 0);
 		if (gSong.slot) { char n[8]; n[0] = ' '; n[1] = '('; n[2] = (char)('0' + gSong.slot / 10); n[3] = (char)('0' + gSong.slot % 10); n[4] = ')'; n[5] = 0; int k = slen(t); mm_str(t + k, 40 - k, n, 0, 0); }
-		text7C(BOTW / 2, 21, t, C_DIM);
+		text7C(MB_X + MB_W / 2, 21, t, C_DIM);
 		for (int i = 0; i < MN_N; i++) {
 			int y = MB_Y + i * (MB_H + 2), sel = i == gMenuSel, conf = i == gMenuConfirm;
 			u32 bg = conf ? 0x8A1F1A : sel ? mix(C_PANEL, C_AMBER, 0.45f) : C_PANEL;
@@ -1187,18 +1222,22 @@ static void drawMenu(u32* bot) {
 			if (conf) l = i == 1 ? "TAP AGAIN: START OVER" : "TAP AGAIN: QUIT";
 			text7C(MB_X + MB_W / 2, y + 7, l, sel || conf ? C_WHITE : C_TEXT);
 		}
-		text7C(BOTW / 2, SCRH - 12, "START: CLOSE   D-PAD + A: PICK", C_DIM);
+		text7C(MB_X + MB_W / 2, SCRH - 12, "START: CLOSE   B: BACK", C_DIM);
 		return;
 	}
 	const char* hd = gMenu == MN_LOAD ? "LOAD A SESSION" : gMenu == MN_SAVE ? "SAVE TO WHICH SLOT?" : "DELETE WHICH SESSION?";
-	text7C(BOTW / 2, 8, hd, gMenu == MN_DEL ? 0xFF6A40 : C_AMBER);
-	for (int i = 0; i < NSESS; i++) {
-		int k = i + 1, x = (i / 8) * (BOTW / 2) + 2, y = 24 + (i % 8) * 23, w = BOTW / 2 - 4, sel = i == gMenuSel, conf = i == gMenuConfirm, cur = k == gSong.slot;
+	text7C(MB_X + MB_W / 2, 8, hd, gMenu == MN_DEL ? 0xFF6A40 : C_AMBER);
+	for (int r = 0; r < LIST_N; r++) {
+		int i = gMenuTop + r; if (i >= NSESS) break;
+		int k = i + 1, x = MB_X, y = 24 + r * 23, w = MB_W - 6, sel = i == gMenuSel, conf = i == gMenuConfirm, cur = k == gSong.slot;
 		u32 bg = conf ? 0x8A1F1A : sel ? mix(C_PANEL, C_AMBER, 0.45f) : gSessHas[k] ? C_PANEL : 0x1A110B;
 		rect(x, y, w, 21, bg); frame(x, y, w, 21, sel ? C_AMBER : cur ? 0x3FD2C7 : C_LINE);
-		char n[24]; sessName(k, n); textN(x + 6, y + 7, n, 21, gSessHas[k] ? (sel || conf ? C_WHITE : C_TEXT) : C_DIM);
+		char n[24]; sessName(k, n); textN(x + 8, y + 7, n, 30, gSessHas[k] ? (sel || conf ? C_WHITE : C_TEXT) : C_DIM);
+		if (cur) text7(x + w - 40, y + 7, "NOW", 0x3FD2C7);
 	}
-	rect(2, SCRH - 24, 96, 20, C_PANEL); frame(2, SCRH - 24, 96, 20, C_LINE); text7C(50, SCRH - 18, "BACK (B)", C_TEXT);
+	{ int ty = 24, th = LIST_N * 23 - 2, bh = th * LIST_N / NSESS, by = ty + (th - bh) * gMenuTop / (NSESS - LIST_N);   // where the list is
+	  rect(MB_X + MB_W - 3, ty, 3, th, 0x2A1C12); rect(MB_X + MB_W - 3, by, 3, bh, C_AMBER); }
+	rect(MB_X, SCRH - 24, 96, 20, C_PANEL); frame(MB_X, SCRH - 24, 96, 20, C_LINE); text7C(MB_X + 48, SCRH - 18, "BACK (B)", C_TEXT);
 }
 
 int uiUpdate(const UiIn* in) {

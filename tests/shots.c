@@ -33,7 +33,7 @@ int main(int argc, char** argv) {
 	if (!strcmp(sc, "efx")) { for (int k = 0; k < 8; k++) { in.down = K_R; step(1); } step(30); drag(20, 110, 90); drag(60, 110, 70); drag(180, 110, 100); drag(20, 190, 150); drag(140, 190, 180); }
 	if (!strcmp(sc, "mfx")) { for (int k = 0; k < 9; k++) { in.down = K_R; step(1); } step(30); drag(20, 110, 80); drag(100, 110, 140); drag(20, 190, 150); }
 	if (!strcmp(sc, "menu")) { uiMenu(); step(10); }
-	if (!strcmp(sc, "menuload")) { uiMenu(); step(2); tap(160, 34 + 4 * 24 + 10, 2); step(10); }
+	if (!strcmp(sc, "menuload")) { uiMenu(); step(2); tap(140, 34 + 4 * 24 + 10, 2); step(5); for (int k = 0; k < 10; k++) tap(296, 180, 2); step(10); }
 	if (!strcmp(sc, "veldrag")) { drag(10, 40, 20); drag(48, 40, 58); }
 	if (!strcmp(sc, "drum")) { in.down = K_R; step(1); in.down = K_R; step(1); in.down = K_R; step(1); in.down = K_R; step(1); step(30); drag(20, 110, 40); drag(60, 110, 60); }
 	if (!strcmp(sc, "fx")) { for (int k = 0; k < 7; k++) { in.down = K_R; step(1); } step(30); }
