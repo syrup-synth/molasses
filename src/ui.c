@@ -56,9 +56,8 @@ static const int LV_P[5] = {-1, P_TUNE, P_DECAY, P_FILTER, -1};
 #define LV_NOTES 4   // the pads play notes, CyDrums-style: a scale from KEY in OCT; they record into the steps'NOTE
 static int gRecNote, gRecSlide;   // the note a live hit records (0 = none)
 static const char* TAP_N[3] = {"OFF", "SHAKE", "MIC"};
-static int gPadMode, gCurT, gCurS;   // circle pad: 0 XY, 1 SEQ (a cursor on the top screen's sequencer)   // selected track, page, step being edited, last slider touched
 static int gTouchKind, gTouchIdx; static float gTouchT; static int gTouchX0, gTouchY0, gTouchLastY, gTouchMoved;
-static float gTapT[4]; static int gTapN; static float gTime; static int gXUsed;
+static float gTapT[4]; static int gTapN; static float gTime;
 static int gCopyOk; static Step gClip; static int gClipLock[NP];
 static char gToast[48]; static float gToastT;
 static int gMenu;   // the START menu (sessions) is open
@@ -482,17 +481,6 @@ static void drawBottom(u32* bot) {
 #define GRID_X 50
 #define CELL_W 21
 
-static void drawWaveMini(int x, int y, int w, int h, int t) {
-	const float* P = gSong.p[t]; int tb = (int)(P[P_TABLE] * (NTAB - 1) + 0.5f);
-	float fp = P[P_POS] * (TFR - 1); int f0 = (int)fp; float ff = fp - (float)f0; int f1 = f0 + 1 < TFR ? f0 + 1 : f0;
-	rect(x, y, w, h, 0x0B0E13); rect(x, y + h / 2, w, 1, C_LINE);
-	int py = -1;
-	for (int i = 0; i < w; i++) {
-		int k = i * TLEN / w; float v = gTables[tb][f0][k] + (gTables[tb][f1][k] - gTables[tb][f0][k]) * ff;
-		int yy = y + h / 2 - (int)(v * (float)(h / 2 - 2));
-		if (py >= 0) lineV(x + i, py, yy, TCOL[t]); else pset(x + i, yy, TCOL[t]); py = yy;
-	}
-}
 
 static void rrect(int x, int y, int w, int h, u32 c) { rect(x + 1, y, w - 2, 1, c); rect(x, y + 1, w, h - 2, c); rect(x + 1, y + h - 1, w - 2, 1, c); }   // 1 px rounded corners
 static void rframe(int x, int y, int w, int h, u32 c) { rect(x + 1, y, w - 2, 1, c); rect(x + 1, y + h - 1, w - 2, 1, c); rect(x, y + 1, 1, h - 2, c); rect(x + w - 1, y + 1, 1, h - 2, c); }
