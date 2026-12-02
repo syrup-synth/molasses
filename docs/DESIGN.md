@@ -7,7 +7,9 @@ Matt's feature list for a 3DS drum and groove synth: CyDrums' best ideas, plus f
 - ⬜ = not started
 - ↔ = Molasses does it differently, and why
 
-Last checked: 2 Dec 2026.
+Last checked: 2 Dec 2026 (the cockpit and MOLA engine).
+
+Also in docs/: UI.md (the screen spec), SIGNAL_FLOW.md, PAGES.md, STRUCTURES.md and concept.png.
 
 ## 1. Core sound engine (per track)
 
@@ -17,25 +19,25 @@ Last checked: 2 Dec 2026.
 | Start / end position, scan speed | ✅ | POS is where the scan settles, SCAN is how far it travels, SWEEP / SPEED is how fast. |
 | Scan curve (linear / exp / log) | ✅ | 16 scan modes per oscillator, including FWD, EXP and LOG. |
 | Scan direction (fwd, rev, ping-pong, one-shot, loop) | ✅ | FWD / REV are one-shot, SAW / RAMP loop, TRI is ping-pong. Also SINE, RANDOM, SMOOTH, STEP 2–8 and BOUNCE. |
-| User wavetables from SD (.wav) | ⬜ | Planned: load `sdmc:/3ds/molasses/tables/*.wav` into USER slots, and sample the mic into a USER table. |
+| User wavetables | ✅ | 4 USER tables, saved with the session. OSC > USER samples 1 s of the input into one. The engine also takes a .wav's cycles (2048 or 256 long); an SD file picker is ⬜. |
 | Tick oscillator, 1–20 ms | ✅ | TICK, T.TONE and T.DEC on the O2 page. |
-| Tick shapes (pulse, saw, burst, HF click) | ⬜ | Only a sine tick so far. The spare O2-page slot is reserved for a T.TYPE knob. |
+| Tick shapes (pulse, saw, burst, HF click) | 🔨 | The TICK RIM structure has all four. The TICK layer is still a sine. |
 | Noise colours (white, pink, brown, band-pass / resonant) | ✅ | N.TYPE: WHITE PINK BROWN PURPLE RES. MODE adds LP / BP / HP, GB chip noise, 808 metal and bell. |
-| 16–22 Sound Structures with 6–8 macros | 🔨 | 22 written: 5 kicks, 3 snares, 2 claps, rim, 6 metal, tom, membrane, pluck, synth, zap. Each has 8 named macros. |
-| Filter (LPF, HPF, BPF, notch, shelves) | ✅ | LPF HPF BPF LSF HSF PEQ are done. NOTCH is ⬜. |
+| 16–22 Sound Structures with 6–8 macros | ✅ | STR-01 to STR-22 follow docs/STRUCTURES.md, plus 8 extras. Each has 8 named macros and a signal-flow diagram. |
+| Filter (LPF, HPF, BPF, notch, shelves) | ✅ | LPF HPF BPF LSF HSF PEQ NOTCH. |
 | Filter AD envelope with invert | ✅ | F.ATK / F.DEC. F.ENV is bipolar, so turning it below centre inverts the envelope. |
-| ADR amp envelope with curve | 🔨 | AMP page: A.ATK A.DEC A.REL CURVE. |
-| Post-amp soft clip | 🔨 | AMP page: CLIP. DRIVE (4 types) already runs after the envelopes. |
+| ADR amp envelope with curve | ✅ | AMP > ENV: A.ATK A.DEC A.REL CURVE. |
+| Post-amp soft clip | ✅ | AMP > CLIP. |
 
 ## 2. "4D" expressive modulation
 
 | Feature | Status | Notes |
 | --- | --- | --- |
-| Touch velocity (tap height) and pressure (slide while held) | ⬜ | Next, on the PADS page. |
-| Velocity → 2 targets | 🔨 | MOD page: V1 / V2. |
-| Pressure → 2 targets | 🔨 | MOD page: P1 / P2. Sources are MIDI poly aftertouch, channel pressure and pad slides. |
-| Loopable mod envelope / LFO | 🔨 | M.LOOP: ONE or LOOP. One target now. A second target (M2) is ⬜. |
-| 40+ targets | 🔨 | 65 targets. Wavetable index, positions, scan, tick, FM, cutoff and all 8 macros move live. |
+| Touch velocity (tap height) and pressure (slide while held) | ✅ | Matrix 4D mode. |
+| Velocity → 2 targets | ✅ | MOD > VEL. |
+| Pressure → 2 targets | ✅ | MOD > PRESS. Sources are MIDI poly aftertouch, channel pressure and 4D pad slides. |
+| Loopable mod envelope / LFO | ✅ | MOD > M.ENV: ONE or LOOP. One target; a second is ⬜. |
+| 40+ targets | ✅ | 65 targets. |
 | Gyro / accelerometer → pressure or macro | ⬜ | Shake-to-mutate already uses the accelerometer. TILT as a pressure source is planned. |
 
 ## 3. Track architecture and mixing
@@ -43,18 +45,18 @@ Last checked: 2 Dec 2026.
 | Feature | Status | Notes |
 | --- | --- | --- |
 | 8 tracks | ✅ | |
-| Track 8 mono or 4-voice poly (chords) | ⬜ | Planned: a CHORD knob, a chord per step, and up to 4 voices. |
+| Track 8 mono or 4-voice poly (chords) | ✅ | The POLY CHORD structure plays 4 voices from one note on any track. P-lock CHORD per step for changes. |
 | Choke groups | ✅ | CHOKE A / B / C. |
-| Glide / legato | 🔨 | SND page: LEGATO, GLIDE. SLIDE steps glide too. The 303 layer already slides. |
+| Glide / legato | ✅ | SND > MAC+ and CFG > VOICE. SLIDE steps glide; 808 SUB slides on its own. |
 | Scale quantization for melodic tracks | ✅ | The pads' NOTES mode has 12 scales, a key and an octave. |
-| 2 insert FX buses, 16–20 effects | 🔨 | E1 / E2 each pick from 10 effects. Going to 22: overdrive, fuzz, EQ, delay, ping-pong, LP / HP, comb, room, tremolo, autowah, decimate. |
+| 2 insert FX buses, 16–20 effects | ✅ | 22 effects. INS 1 into INS 2 in series is ⬜. |
 | Global reverb send | ✅ | SEND to the Rings reverb and the tape delay. |
 | Sidechain compressor | ✅ | SC key tracks duck everything else. Per-target ducking (any track → any track) is ⬜. |
-| Mic / line-in through inserts, reverb and sidechain | ⬜ | Planned: an INPUT on the MFX page with level, bus (DRY / E1 / E2) and 12-bit. |
+| Mic / line-in through inserts, reverb and sidechain | ✅ | EFX > EXT: level, bus (DRY / E1 / E2, 12-bit), send. Headset mic works on the jack. |
 | Master filter | ✅ | MF page. |
-| Master compressor / limiter | ↔ | A fixed glue compressor and soft clipper. An amount knob is planned. |
+| Master compressor / limiter | ✅ | MIX > MASTER > COMP: GLUE up to hard. |
 | VariSpeed | ✅ | SONG page VARI. |
-| Snip Loop (beat repeat) | ↔ | Sequencer STUTTER, 1/4 to 1/32. An audio-buffer snip on X is planned with the button map. |
+| Snip Loop (beat repeat) | ↔ | Hold X: loops the sequencer's last 1/4 to 1/32 (L + X sets it). It's not an audio buffer. |
 
 ## 4. Step sequencer and generative tools
 
@@ -67,21 +69,21 @@ Last checked: 2 Dec 2026.
 | Nudge (micro-timing) | ✅ | ±45% of a step. |
 | Probability | ✅ | 0–100% per step, plus Elektron-style trig conditions. |
 | Track swing | ✅ | |
-| Humanize (timing and velocity drift) | 🔨 | SEQ page DRIFT does timing. Velocity drift is ⬜. |
-| Mutate / randomize | ✅ | Shake to mutate the track. A FUNC randomize is planned with the button map. |
-| Pattern reload safety net | ✅ | MARK / REVERT. Y-hold reload is planned with the button map. |
+| Humanize (timing and velocity drift) | 🔨 | CFG > GEN > DRIFT does timing. Velocity drift is ⬜. |
+| Mutate / randomize | ✅ | FUNC > RANDOM, CFG > MUTATE, or shake. |
+| Pattern reload safety net | ✅ | MARK, then RELOAD or hold Y. |
 
 ## 5. Dual-screen UI and ergonomics
 
 | Feature | Status | Notes |
 | --- | --- | --- |
 | Live wavetable / scan display (top) | ✅ | A mini wave view of the selected track. |
-| Structure block diagram (top) | ⬜ | Planned for the SND page. |
+| Structure block diagram (top) | ✅ | SND tab. Plus per-tab views: 2.5D wavetables, filter curve, mod slots, ADR, insert chain. |
 | 8-track mixer graph + playheads | ✅ | Every track shows its own playhead and length. The MIX page has meters. |
-| 7 parameter pages (CFG OSC SND FLT MOD AMP EFX) | ↔ | Molasses has more, smaller pages (TN O2 FL SH SN AM MD …), 16 knobs on each. SND, AMP and MOD are being added. |
-| 4 big dials per sub-page | ↔ | 8 knobs per row, 2 rows. The strip scrolls. |
-| 2×8 pad grid: steps / mute / velocity pads | ↔ | PADS page (drums or notes). Steps are on the top screen. Mute / solo is on MIX. |
-| Hardware shortcuts (L p-lock, Y FUNC, X snip, circle pad vari / filter, D-pad rolls) | 🔨 | Switching to the doc's button map. |
+| 7 parameter pages (CFG OSC SND FLT MOD AMP EFX) | ✅ | The cockpit: those 7 plus MIX, each in sub-pages. |
+| 4 big dials per sub-page | ✅ | |
+| 2×8 pad grid: steps / mute / velocity pads | ✅ | STEP, MUTE (Y = solo), 4D. |
+| Hardware shortcuts (L p-lock, Y FUNC, X snip, circle pad vari / filter, D-pad rolls) | ✅ | The doc's button map; holding a step, the D-pad nudges and rolls it. |
 
 ## 6. Storage and connectivity
 

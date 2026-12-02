@@ -184,7 +184,7 @@ const ParamInfo PINFO[NP] = {
 	{"LEGATO", "LEGATO: a new note carries on from the last one (no new attack)", 2},
 	{"GLIDE", "GLIDE: the pitch slides from the last note (OFF: only SLIDE steps, quickly)", 0},
 	{"", "", 0}, {"", "", 0}, {"", "", 0}, {"", "", 0}, {"", "", 0},
-	{"M1", "MACRO 1 (its name follows the structure)", 0}, {"M2", "MACRO 2", 0}, {"M3", "MACRO 3", 0}, {"M4", "MACRO 4", 0},
+	{"M1", "MACRO 1 OF THE STRUCTURE", 0}, {"M2", "MACRO 2", 0}, {"M3", "MACRO 3", 0}, {"M4", "MACRO 4", 0},
 	{"M5", "MACRO 5", 0}, {"M6", "MACRO 6", 0}, {"M7", "MACRO 7", 0}, {"M8", "MACRO 8", 0},
 	{"A.ATK", "AMP ATTACK (a structure's envelope)", 0},
 	{"A.DEC", "AMP DECAY (a structure's envelope)", 0},
@@ -1387,7 +1387,8 @@ void engFmtFx(int i, float v, char* o) {
 // the master filter (MFX): one knob, low-pass to the left of centre, high-pass to the right
 static float gMfIc[2][2];
 static void mfxFilter(float* L, float* R, int n) {
-	float v = gSong.fx[FX_MFILT]; if (v > 0.48f && v < 0.52f) return;
+	float v = gSong.fx[FX_MFILT]; { float pf = gPerfFilt; if (pf > 0.06f || pf < -0.06f) v = pf > 0 ? 0.52f + (pf - 0.06f) / 0.94f * 0.4f : 0.48f + (pf + 0.06f) / 0.94f * 0.42f; }   // the circle pad wins while it's pushed
+	if (v > 0.48f && v < 0.52f) return;
 	int hp = v > 0.5f; float fc = hp ? 20.f * mm_exp2((v - 0.52f) / 0.48f * 9.f) : 20000.f * mm_exp2(-(0.48f - v) / 0.48f * 9.f);
 	if (fc > SR * 0.45f) fc = SR * 0.45f;
 	float g = tanTurns(fc / (2.f * SR)), k = 2.f - 1.9f * gSong.fx[FX_MRES], a1 = 1.f / (1.f + g * (g + k)), a2 = g * a1, a3 = g * a2;
@@ -1481,7 +1482,7 @@ static float stepsPerSample(void) { float v = gVari; v = v < 0.5f ? 0.5f : v > 2
 
 // does step j of track t play this time round? probability, or a trig condition (Elektron's set)
 volatile int gSongIdx, gSongRep, gPerfRand; volatile float gStutLen, gVari = 1.f;
-volatile float gPress[NTRK], gCpuLoad;
+volatile float gPress[NTRK], gCpuLoad, gPerfFilt, gScGR = 1.f;
 volatile int gStutStep[NTRK] = {-1, -1, -1, -1, -1, -1, -1, -1};
 int engStepIdx(int t, long j, int len) {   // FWD, REV, PING-PONG, RANDOM (in RND STEP blocks; the same each time round), STUT
 	if (len < 1) return 0;
@@ -1770,8 +1771,8 @@ static void renderChunk(float* l, float* r, int n) {
 				if (pass == 1) {
 					gCurDuck = anyKey && dep > 0.005f;
 					if (gCurDuck) { float rel = sexp(-1.f / ((0.03f + gSong.fx[FX_SCR] * gSong.fx[FX_SCR] * 0.8f) * SR));
-						for (int i = at; i < upto; i++) { float k = gKeyBuf[i]; gScEnv = k > gScEnv ? k : gScEnv * rel; float tg = gScEnv * 1.6f; tg = tg > 1 ? 1 : tg; gDuckG[i] = 1.f - dep * 0.94f * tg; } }
-					else for (int i = at; i < upto; i++) gScEnv *= 0.999f;
+						for (int i = at; i < upto; i++) { float k = gKeyBuf[i]; gScEnv = k > gScEnv ? k : gScEnv * rel; float tg = gScEnv * 1.6f; tg = tg > 1 ? 1 : tg; gDuckG[i] = 1.f - dep * 0.94f * tg; } gScGR = gDuckG[upto - 1]; }
+					else { for (int i = at; i < upto; i++) gScEnv *= 0.999f; gScGR = 1.f; }
 				}
 				for (int t = 0; t < NTRK; t++) {
 					float key = gSong.p[t][P_SCK]; int isKey = key > 0.01f; if (isKey) anyKey = 1;

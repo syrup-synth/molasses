@@ -29,7 +29,9 @@ static void audThread(void* a) {
 	(void)a;
 	while (gAudRun) {
 		for (int i = 0; i < NBUF; i++) if (gWb[i].status == NDSP_WBUF_DONE) {
+			u64 t0 = svcGetSystemTick();
 			engRender(gWb[i].data_pcm16, BUFN);
+			{ float load = (float)(svcGetSystemTick() - t0) / ((float)BUFN / DSPRATE * (float)SYSCLOCK_ARM11); gCpuLoad += (load - gCpuLoad) * 0.05f; }   // the header's CPU meter
 			DSP_FlushDataCache(gWb[i].data_pcm16, BUFN * 4);
 			ndspChnWaveBufAdd(0, &gWb[i]);
 		}

@@ -469,8 +469,8 @@ static void drawBottom(u32* bot) {
 }
 
 // ---------------------------------------------------------------- top screen
-#define ROW_Y 18
-#define ROW_H 24
+#define ROW_Y 17
+#define ROW_H 17
 #define GRID_X 52
 #define CELL_W 20
 
@@ -486,6 +486,7 @@ static void drawWaveMini(int x, int y, int w, int h, int t) {
 	}
 }
 
+static void drawContext(int x, int y, int w, int h); static int cockFooter(int fy);
 static void drawTop(u32* top) {
 	FB = top; FW = TOPW; rect(0, 0, TOPW, SCRH, C_BG);
 	// header: name, transport, pattern, tempo, pages
@@ -498,9 +499,16 @@ static void drawTop(u32* top) {
 	if (gQueuedPat >= 0) { mm_itoa(gQueuedPat + 1, n); mm_str(b, 32, ">", n, 0); text7(62, 4, b, C_AMBER); }
 	mm_itoa((int)engBpm(), n); mm_str(b, 32, n, "\x0e", 0); text7(gQueuedPat >= 0 ? 78 : 66, 4, b, gVari != 1.f ? C_AMBER : C_TEXT);   // tempo, with a note sign
 	if (gFill) { rect(46, 1, 30, 13, C_AMBER); text7(48, 4, "FILL", C_BG); }
-	{ static const char* PG_TAB[NPG] = {"TN", "O2", "FL", "SH", "DR", "SQ", "MX", "FX", "E1", "MF", "CL", "PD", "KT", "SG", "XY", "LK"};   // the header's short names   // the header's short names
-	  int x = 400 - 3; for (int p = NPG - 1; p >= 0; p--) { const char* nm = gEdit >= 0 && p == gPage ? "STEP" : PG_TAB[p]; int w = slen(nm) * 7; x -= w;
-		int on = p == gPage; if (on) rect(x - 2, 1, w + 3, 13, mix(C_BG, C_AMBER, gEdit >= 0 ? 0.6f : 0.35f)); text7(x, 4, nm, on ? C_WHITE : C_DIM); x -= 2; if (p) rect(x, 5, 1, 6, C_LINE); x -= 2; } }
+	{   // the track, its structure, swing, the CPU
+		char l[48], n2[6]; mm_itoa(gTrk + 1, n2); mm_str(l, 48, "T", n2, " "); int k = slen(l); for (int q = 0; gSong.name[gTrk][q] && q < 6; q++) l[k++] = gSong.name[gTrk][q]; l[k] = 0;
+		text7(112, 4, l, TCOL[gTrk]);
+		int st = pstep(gSong.p[gTrk][P_STRUCT], NSTRUCT);
+		if (st) { char sn[8]; mm_itoa(st, sn); mm_str(l, 48, st < 10 ? "STR-0" : "STR-", sn, " "); k = slen(l); mm_str(l + k, 30, engStructName(st), 0, 0); } else mm_str(l, 48, "LAYERS", 0, 0);
+		if (slen(l) > 21) l[21] = 0;
+		int bend = 179 + slen(l) * 7 + 3; rect(176, 2, bend - 176, 11, mix(C_BG, TCOL[gTrk], 0.25f)); text7(179, 4, l, C_WHITE);
+		int cpu = (int)(gCpuLoad * 100.f + 0.5f); mm_itoa(cpu, n2); mm_str(l, 48, "CPU ", n2, "%"); int cx0 = TOPW - 4 - slen(l) * 7; text7(cx0, 4, l, cpu > 85 ? 0xFF3B30 : cpu > 65 ? C_AMBER : C_DIM);
+		{ int sw = 50 + (int)(gSong.m[M_SWING] * 25.f + 0.5f); mm_itoa(sw, n2); mm_str(l, 48, "SW", n2, "%"); int sx = cx0 - 8 - slen(l) * 7; if (sx > bend + 4) text7(sx, 4, l, C_DIM); }
+	}
 	// the sequencer: every track, its own length and playhead
 	for (int t = 0; t < NTRK; t++) {
 		int y = ROW_Y + t * ROW_H, sel = t == gTrk, mut = engSilent(t), len = engTrackLen(t);
@@ -508,7 +516,7 @@ static void drawTop(u32* top) {
 		if (sel) rect(0, y, TOPW, ROW_H - 1, 0x2A1C12);
 		rect(0, y, 4, ROW_H - 1, (gSolo >> t) & 1 ? 0xFFD54A : mut ? C_LINE : c);
 		char nm[8]; int k = 0; for (; gSong.name[t][k] && k < 5; k++) nm[k] = gSong.name[t][k]; nm[k] = 0;
-		text(7, y + 8, nm, mut ? C_DIM : sel ? C_WHITE : C_TEXT);
+		text(7, y + 5, nm, mut ? C_DIM : sel ? C_WHITE : C_TEXT);
 		// which 16 to show: the page with the playhead (or the step being edited)
 		int ps = gPlaying ? gPlayStep[t] : 0; if (sel && gEdit >= 0) ps = gEdit;
 		if (gPadMode) ps = gCurS;
@@ -539,14 +547,16 @@ static void drawTop(u32* top) {
 			if (sel && si == gEdit) frame(x, y + 1, CELL_W, ROW_H - 3, C_AMBER);
 			if (gPadMode && t == gCurT && si == gCurS) { frame(x - 1, y, CELL_W + 2, ROW_H - 1, C_AMBER); frame(x, y + 1, CELL_W, ROW_H - 3, C_AMBER); }
 		}
-		if (len > 16) { char pg[4] = {(char)('1' + base / 16), '/', (char)('0' + (len + 15) / 16), 0}; text(GRID_X + 16 * CELL_W + 4, y + 8, pg, C_DIM); }
+		if (len > 16) { char pg[4] = {(char)('1' + base / 16), '/', (char)('0' + (len + 15) / 16), 0}; text7(GRID_X + 16 * CELL_W + 2, y + 5, pg, C_DIM); }
 		else { int mx = GRID_X + 16 * CELL_W + 6, mt = ROW_H - 9, mh = (int)(gLvl[t] * (float)mt), ph = (int)(gPeakHold[t] * (float)mt);   // level meter (-48..0 dB), with a peak hold
 			rect(mx, y + 4, 5, mt, 0x1A110B); rect(mx, y + 4 + mt - mh, 5, mh, meterCol(gLvl[t], c)); if (ph > 0) rect(mx, y + 4 + mt - ph, 5, 1, C_WHITE); }
 	}
 	// footer: what you're touching (or the step), the XY, the selected track's wave at its POS
-	int fy = ROW_Y + NTRK * ROW_H + 1; rect(0, fy, TOPW, SCRH - fy, C_PANEL);
+	drawContext(0, ROW_Y + NTRK * ROW_H + 1, TOPW, 62);   // what the cockpit's tab is about
+	int fy = ROW_Y + NTRK * ROW_H + 64; rect(0, fy, TOPW, SCRH - fy, C_PANEL);
 	if (gNote1) { text(4, fy + 2, gNote1, 0xFF5A36); text(4, fy + 12, gNote2, C_TEXT); }
-	else if (gToastT > 0) text(4, fy + 6, gToast, C_AMBER);
+	else if (gToastT > 0) textN(4, fy + 6, gToast, 36, C_AMBER);
+	else if (cockFooter(fy)) {}
 	else if (gSel >= 0) {
 		Slot s = selSlot(); char v[16]; slotFmt(&s, v); char l[64];
 		mm_str(l, 64, s.name, " ", v);
@@ -657,7 +667,7 @@ static void markTake(void) { mm_cpy(gMark.p, gSong.p, sizeof(gMark.p)); mm_cpy(g
 static void markRevert(void) {
 	if (!gMarkSet) { toast("REVERT: MARK FIRST", 0); return; }
 	histBegin(); mm_cpy(gSong.p, gMark.p, sizeof(gMark.p)); mm_cpy(gSong.m, gMark.m, sizeof(gMark.m)); mm_cpy(gSong.x, gMark.x, sizeof(gMark.x)); mm_cpy(gSong.dtype, gMark.dtype, sizeof(gMark.dtype)); mm_cpy(gSong.fx, gMark.fx, sizeof(gMark.fx));
-	gChanged = 1; toast("REVERTED TO THE MARK (SELECT UNDOES)", 0);
+	gChanged = 1; toast("RELOADED THE MARK (FUNC UNDO)", 0);
 }
 static const char* DIR_N[NDIR] = {"FWD", "REV", "PING", "RND", "STUT"};
 static int songHit(int x, int y, int* kind) {
@@ -831,7 +841,7 @@ void uiShake(float amt) {   // a sustained shake: the selected track mutates, as
 	for (int k = 0; k < 9; k++) { float sp = MP[k] == P_TUNE ? 0.06f : 0.35f, v = gSong.p[t][MP[k]] + (mrand() - 0.5f) * sp * amt; gSong.p[t][MP[k]] = v < 0 ? 0 : v > 1 ? 1 : v; }
 	if (mrand() < 0.15f * amt) gSong.p[t][P_TABLE] = (float)(int)(mrand() * NTAB) / (NTAB - 1);
 	gChanged = 1; toast("MUTATED ", gSong.name[t]);
-	{ int k = slen(gToast); mm_str(gToast + k, 20, " (SELECT: UNDO)", 0, 0); }
+	{ int k = slen(gToast); mm_str(gToast + k, 20, " (FUNC: UNDO)", 0, 0); }
 }
 static void applyTC(void) {   // TC on what's already in the pattern (hold the TC button)
 	if (gSong.tc == TC_OFF) { toast("TC IS OFF", 0); return; }
@@ -1117,7 +1127,7 @@ static void sessLoad(int k) {
 }
 static void sessNew(void) {
 	engTransport(0); histBegin(); engSongDefault(&gSong); engSongFix();
-	gEdit = -1; gStepPg = 0; gKitSel = 0; markTake(); gMarkFlash = 0; toast("NEW SESSION (SELECT UNDOES)", 0); gMenu = MN_OFF; gChanged = 1;
+	gEdit = -1; gStepPg = 0; gKitSel = 0; markTake(); gMarkFlash = 0; toast("NEW SESSION (FUNC: UNDO)", 0); gMenu = MN_OFF; gChanged = 1;
 }
 static void sessRename(void) {
 	char b[16]; mm_str(b, 16, gSong.title, 0, 0);
@@ -1240,9 +1250,11 @@ static void drawMenu(u32* bot) {
 	rect(MB_X, SCRH - 24, 96, 20, C_PANEL); frame(MB_X, SCRH - 24, 96, 20, C_LINE); text7C(MB_X + 48, SCRH - 18, "BACK (B)", C_TEXT);
 }
 
+#include "cockpit.inc"
+
 int uiUpdate(const UiIn* in) {
 	float dt = in->dt; gTime += dt; gChanged = 0;
-	if (!(in->down & K_SELECT)) histBegin();
+	histBegin();
 	gLinkV[0] = (float)gLinkMode / 4.f;   // the platform can turn LINK off (no host found)
 	if (gMidiPortN > 1) { int p = gSong.opt[OPT_PORT]; gMidiPort = p < gMidiPortN ? p : 0; }
 	midiToSliders(); gRecOn = gRec;
@@ -1250,80 +1262,7 @@ int uiUpdate(const UiIn* in) {
 	{ int a = gMidiAct; gMidiAct = 0; for (int k = 0; k < 2; k++) { if (a >> k & 1) gMidiLitT[k] = 0.12f; else if (gMidiLitT[k] > 0) gMidiLitT[k] -= dt; } gMidiLit = (gMidiLitT[0] > 0) | (gMidiLitT[1] > 0) << 1; }
 	{ static int rd; while (rd != gMidiLogW) { MidiHit hh = gMidiLog[rd & 63]; rd++; if (gRec && hh.at >= 0) recHit(hh.t, hh.at, hh.vel, -1, 0, 0); } }
 	if (gMenu) { if (gToastT > 0) gToastT -= dt; return menuInput(in); }
-	u32 d = in->down, h = in->held;
-	if (d & K_START) { menuOpen(MN_MAIN); return 0; }   // START: the menu (sessions)
-	// transport (D-pad up): one PLAY for everything
-	if (d & K_DUP) transport();
-	gFill = gPlaying && (h & K_DDOWN);   // hold D-pad down: FILL (steps with the FILL condition play)
-	// patterns: left / right (with X held: copy this pattern there)
-	if (d & (K_DLEFT | K_DRIGHT)) {
-		int cur = gQueuedPat >= 0 ? gQueuedPat : gSong.curPat, np = (cur + (d & K_DRIGHT ? 1 : NPAT - 1)) % NPAT;
-		if (h & K_X) { gSong.pat[np] = gSong.pat[gSong.curPat]; mm_cpy(gSong.locks[np], gSong.locks[gSong.curPat], sizeof(gSong.locks[0])); gSong.nlocks[np] = gSong.nlocks[gSong.curPat];
-			char n[4]; mm_itoa(np + 1, n); toast("COPIED TO PAT ", n); gXUsed = 1; }
-		engPatternQueue(np); closeStep(); gChanged = 1;
-	}
-	// pages and tracks
-	if (h & K_SELECT) { }   // SELECT + R is REDO
-	else if (h & K_B) { if (d & K_L) selectTrack(gTrk - 1); if (d & K_R) selectTrack(gTrk + 1); }
-	else if (gEdit >= 0) {   // step edit: L / R slide the strip a page (STEP, TONE, SHAPE ...)
-		if (d & K_L) { gScrollT -= 8; if (gScrollT < 0) gScrollT = 0; } if (d & K_R) { gScrollT += 8; if (gScrollT > (float)(NCOL - 8)) gScrollT = (float)(NCOL - 8); } }
-	else { if (d & K_L) { gPage = (gPage + NPG - 1) % NPG; gSel = -1; if (stripPage()) gScrollT = (float)(gPage * 8); } if (d & K_R) { gPage = (gPage + 1) % NPG; gSel = -1; if (stripPage()) gScrollT = (float)(gPage * 8); } }
-	if (d & K_ZL) selectTrack(gTrk - 1);
-	if (d & K_ZR) selectTrack(gTrk + 1);
-	if ((d & K_B) && gEdit >= 0) closeStep();
-	if (gPadMode) {   // SEQ: A places / removes the step under the cursor; hold A: edit it
-		static float aT; static int aHeld;
-		if (d & K_A) { aT = 0; aHeld = 1; }
-		if (aHeld && (h & K_A)) { aT += dt; if (aT >= 0.35f && aHeld == 1) { gTrk = gCurT; openStep(gCurS); aHeld = 2; } }
-		if (aHeld && !(h & K_A)) {
-			if (aHeld == 1 && gCurS < engTrackLen(gCurT)) { Step* s = &gSong.pat[gSong.curPat].s[gCurT][gCurS]; s->on ^= 1;
-				if (s->on) { if (!s->vel) s->vel = 100; if (!s->ratchet) s->ratchet = 1; if (!s->chance) s->chance = 100; if (!gPlaying) engAudition(gCurT, (float)s->vel / 127.f); } gChanged = 1; }
-			aHeld = 0;
-		}
-	} else { if (d & K_A) liveHit(gTrk, 1.f, -1, 0); if (in->up & K_A) liveRelease(gTrk); }
-	if (d & K_Y) { gSong.mute ^= (u8)(1 << gTrk); gChanged = 1; toast(gSong.name[gTrk], (gSong.mute >> gTrk) & 1 ? " MUTED" : " ON"); }
-	// X: tap = circle pad mode (XY / SEQ); B + X: tap tempo; X + left / right: copy the pattern
-	if (d & K_X) gXUsed = 0;
-	if ((d & K_X) && (h & K_B)) {
-		gXUsed = 1;
-		if (gTapN && gTime - gTapT[(gTapN - 1) & 3] > 2.f) gTapN = 0;
-		gTapT[gTapN & 3] = gTime; gTapN++;
-		if (gTapN >= 3) { int n = gTapN > 4 ? 4 : gTapN; float span = gTapT[(gTapN - 1) & 3] - gTapT[(gTapN - n) & 3]; float bpm = 60.f * (float)(n - 1) / span;
-			if (bpm >= 40 && bpm <= 240) { engSetBpm((int)(bpm + 0.5f)); gChanged = 1; char nb[8]; mm_itoa((int)(bpm + 0.5f), nb); toast("TAP ", nb); } }
-	}
-	if ((in->up & K_X) && !gXUsed) { gPadMode ^= 1; if (gPadMode) { gCurT = gTrk; gCurS = gStepPg * 16; } toast(gPadMode ? "PAD: SEQUENCER CURSOR" : "PAD: XY", 0); }
-	if ((d & K_SELECT)) histUndo(0);   // SELECT: UNDO
-	if ((h & K_SELECT) && (d & K_R)) histUndo(1);   // SELECT + R: REDO
-	// circle pad: XY over the kit, or velocity / nudge on the step being edited
-	float cx = in->cx, cy = in->cy; if (cx * cx + cy * cy < 0.02f) cx = cy = 0;
-	if (gEdit >= 0) {
-		if (cx || cy) { gStepVal[0] += cy * dt * 0.9f; gStepVal[1] += cx * dt * 0.9f;
-			for (int k = 0; k < 2; k++) gStepVal[k] = gStepVal[k] < 0 ? 0 : gStepVal[k] > 1 ? 1 : gStepVal[k];
-			valsToStep(); gChanged = 1; }
-		gXYx = gXYy = 0;
-	} else if (gPadMode) {   // SEQ: the cursor moves a cell, then repeats while held
-		static float rep; static int lastDir;
-		int dir = 0; if (cx > 0.5f) dir = 1; else if (cx < -0.5f) dir = 2; else if (cy > 0.5f) dir = 3; else if (cy < -0.5f) dir = 4;
-		if (dir && dir != lastDir) rep = 0;
-		if (dir) { rep -= dt; if (rep <= 0) { rep = lastDir == dir ? 0.09f : 0.3f;
-			int len = engTrackLen(gCurT);
-			if (dir == 1) gCurS = (gCurS + 1) % len; if (dir == 2) gCurS = (gCurS + len - 1) % len;
-			if (dir == 3) gCurT = (gCurT + NTRK - 1) % NTRK; if (dir == 4) gCurT = (gCurT + 1) % NTRK;
-			if (gCurS >= engTrackLen(gCurT)) gCurS = engTrackLen(gCurT) - 1;
-			if (gTrk != gCurT) { gTrk = gCurT; closeStep(); }
-			gStepPg = gCurS / 16; } }
-		lastDir = dir;
-		gXYx = gXYy = 0;
-	} else { gXYx = cx; gXYy = cy; }
-	if (gXYTouch) { gXYx = gXYtx; gXYy = gXYty; }   // the XY page's pad wins while touched
-	// C-stick: the slider last touched
-	if (gSel >= 0 && (in->sy > 0.25f || in->sy < -0.25f)) { Slot s = selSlot(); if (s.v) { float nv = *s.v + in->sy * dt * (s.steps > 1 && s.steps < 40 ? 1.5f : 0.6f); slotSet(&s, s.steps > 1 ? (in->sy > 0 ? nv : nv) : nv); if (s.steps > 1) *s.v = quant(*s.v, s.steps), (void)0; } }
-	// touch
-	static int was;
-	if (in->touch && !was) touchDown(in->tx, in->ty);
-	else if (in->touch && was) touchHeld(in->tx, in->ty, dt);
-	else if (!in->touch && was) touchUp();
-	was = in->touch;
+	cockpitUpdate(in);   // the buttons (docs/UI.md), the cockpit's touch, or a browser page's
 	while (gRptRd != gRptW) { RptHit hh = gRptLog[gRptRd & 63]; gRptRd++;
 		if (gRec) { int par = gOvrPar[hh.t]; recHit(hh.t, hh.at, gRptVel[hh.t], par, gOvrVal[hh.t], 1); } }
 	if (gFlashTap > 0) gFlashTap -= dt * 4.f;
@@ -1340,4 +1279,4 @@ int uiUpdate(const UiIn* in) {
 	return gChanged;
 }
 
-void uiDraw(u32* top, u32* bot) { drawTop(top); if (gMenu) { FB = bot; FW = BOTW; drawMenu(bot); } else drawBottom(bot); }
+void uiDraw(u32* top, u32* bot) { drawTop(top); if (gMenu) { FB = bot; FW = BOTW; drawMenu(bot); } else if (gCock) drawCockpit(bot); else { drawBottom(bot); if (gBrowse) drawBrowse(); } }

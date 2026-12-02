@@ -76,7 +76,7 @@ async function boot() {
   node = ctx.createScriptProcessor(1024, 0, 2);
   node.onaudioprocess = e => {
     const L = e.outputBuffer.getChannelData(0), R = e.outputBuffer.getChannelData(1), n = L.length;
-    M.render(n);
+    const c0 = performance.now(); M.render(n); M.setCpu((performance.now() - c0) / (n / ctx.sampleRate * 1000));
     L.set(new Float32Array(mem.buffer, M.lPtr(), n)); R.set(new Float32Array(mem.buffer, M.rPtr(), n));
     midiSend(e.playbackTime || ctx.currentTime, M.sampleClock() - n);
   };

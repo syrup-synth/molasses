@@ -24,34 +24,73 @@ Install: scan the QR code with FBI (Remote Install → Scan QR Code). Sound need
 
 - **303: Syrup's SQUELCH as an instrument** on any track (DRUM page, second row): SQUELCH is Syrup's patch (a narrow pulse in two detuned voices, a sync saw that chatters at 7 Hz, Syrup's DIRTY filter); SAW and SQUARE are a 303's oscillators through Syrup's ACID filter. CUT, RES, ENV, DEC, ACC (hard hits, velocity 92 and up, open it further and stack like a 303's accents), GLIDE. The ACID and SQLCH kits put it on track 8, and the ACID and SQUELCH beats have basslines.
 
+## Sound Structures (SND tab)
+
+Like CyDrums, a track can be built from a **Sound Structure**: a fixed routing of the two wavetable oscillators (WT1 = the OSC 1 table, WT2 = OSC 2), noise, tick and envelopes for one family of drums, with 8 macros named for what they do. The top screen draws the structure's signal flow. STRUCT OFF is the classic layer voice (WAVE + BODY + NOISE + CLICK).
+
+- **A, dual-osc / bass / synth:** 01 PUNCH KICK, 02 808 SUB (glides between notes, its own release), 03 WT STAB (stereo), 04 POLY CHORD (4 voices from one note: OCT, 5TH, MIN7, MAJ7, SUS2, 9TH).
+- **B, 2-op FM:** 05 FM HAT, 06 FM SNARE, 07 FM COWBELL, 08 FM ZAP, 09 FM CHIME, 10 FM TOM.
+- **C, ring and cross mod:** 11 RING RIDE, 12 IND HIT, 13 RING RIM, 14 XMOD TOM, 15 XMOD PERC.
+- **D, burst / noise / wavetable / external:** 16 CLAP BURST (stereo bursts), 17 WIRE SNARE, 18 SHAKER, 19 TICK RIM (PULSE, HALF-SAW, BURST and HF CLICK ticks), 20 NOISE RISER, 21 WT PLUCK, 22 EXT GATE (the microphone through a gate, or playing the wavetables).
+- **Extras:** 23 KICK 808, 24 KICK FM, 25 KICK SUB, 26 SNARE RES, 27 CLAP ROOM, 28 CYMBAL 6, 29 MEMBRANE, 30 STRING (Karplus-Strong).
+
+Picking a structure sets its macros to how it was designed. The structure's amp is the **AMP** tab's ADR envelope (A.ATK, A.DEC, A.REL, CURVE from EXP towards fuller, and CLIP, a clipper after everything); when a structure has its own decay macro, A.DEC scales it. LEGATO and GLIDE carry a note into the next one. The full spec is in `docs/STRUCTURES.md`, the design in `docs/DESIGN.md`.
+
+**MOD** tab: velocity to two targets, pressure to two targets (MIDI aftertouch, or sliding on a held 4D pad), and the mod envelope, which can LOOP like an LFO. 65 targets, including every macro, the wavetable positions, scan, tick, FM and cutoff; the live ones keep moving while a note sounds.
+
+**Inserts** (EFX tab): 22 effects on two buses: CHORUS, FLANGER, PHASER, RING, CRUSH, ISOLATE, VINYL, WOW, COMP, AUTOPAN, OVERDRIVE, FUZZ, EQ, DELAY, PING PONG, LOW PASS, HIGH PASS, COMB, ROOM, TREMOLO, AUTOWAH, DECIMATE. The filter has NOTCH too.
+
+**External in** (EFX tab, EXT): the 3DS microphone, or a headset mic on the headphone jack (it's a 4-pole headset jack; to sample a line source use a TRRS splitter and a line-to-mic attenuator), or the browser's input. Level, bus (DRY, EFX 1, EFX 2, or 12-bit versions of each), send to the reverb; the sidechain ducks it and the master filter and compressor get it. **SAMPLE** (OSC tab, USER): one second of the input becomes USER 1-4, a 16-frame wavetable saved with the session. A `.wav` wavetable (2048- or 256-sample cycles) can go into a USER table too. **DRIFT** (CFG): hits land a little early or late.
+
+## The cockpit (bottom screen) and the buttons
+
+Tabs along the top: **CFG** (sequence, generative, voice, MIDI, sync), **OSC**, **SND**, **FLT**, **MOD**, **AMP**, **EFX**, **MIX**. Each has sub-pages (the pills under the tabs) of 4 big dials: drag a dial up / down. Under them, the 2x8 **matrix**, in one of three modes (tap the mode pill, or hold R): **STEP** (the track's 16 steps: tap = on / off, drag straight up / down = velocity, hold = the dials become the step's VEL / NUDGE / ROLL / PROB and the D-pad nudges / rolls it), **MUTE** (top row selects a track, bottom row mutes; Y + tap = solo) and **4D** (8 tall pads: where you tap is the velocity, sliding while you hold is pressure). REC sits under the mode pill.
+
+| Button | Does | With a modifier |
+| --- | --- | --- |
+| START | play / stop | |
+| SELECT | the browser: KITS, SONG, PADS, XY, LINK & MIDI, PROJECT (sessions), MIXER | hold: save the session |
+| A | play the track (records with REC) | |
+| B | back (from a browser page, a step) | B + tap a step: clear it |
+| X | hold: SNIP LOOP (loops the last 1/4 .. 1/32) | L + X: its length |
+| Y | FUNC: COPY, PASTE, CLEAR, RANDOM, UNDO, REDO, FILL (hold), TAP tempo | Y + D-pad: pattern (left / right), step page (up / down); hold Y alone: RELOAD (back to MARK) |
+| L | hold: P-LOCK (L + tap a step, then turn any dial; hold a locked dial to unlock) | tap: the tab to the left |
+| R | tap: the next tab | hold: the matrix's mode |
+| D-pad | left / right: sub-page; up / down: track | holding a step: nudge / roll |
+| circle pad | x: VARISPEED, y: the master filter (up = high-pass, down = low-pass); both spring back | L + circle pad: fine-tune the dial |
+| ZL / ZR, C-stick | track; the last dial | |
+
+The top screen keeps every track's steps and playhead, and under them shows what the tab is about: the two wavetables in 2.5D (OSC), the structure's signal flow (SND), the filter's curve with its envelope's reach (FLT), the mod slots live (MOD), the ADR shape and meters (AMP), the insert chain, input and sidechain meters (EFX), all 128 steps (CFG). The header has the track, its structure, swing and a CPU meter.
+
 ## Notes (CyDrums' way)
 
 There's no separate bass sequencer: like CyDrums, every step can hold a NOTE, so any track plays melodies.
 
 - **Step edit**: NOTE (the step's pitch; blank = the track's own TUNE) and SLIDE (glide into it from the last note, legato, like a 303's slide). The top screen shows each note's name in its step; slides get a bar from the left.
 - **PADS → MODE: NOTES**: the 16 pads play the track's notes from KEY in OCT, CHROMATIC or in a scale (MAJOR, MINOR, DORIAN, PHRYGIAN, LYDIAN, MIXOLYDIAN, HARMONIC MINOR, PENTATONICS, BLUES, ACID). With REC on, they record into the steps' NOTE. Slide your finger from pad to pad to play the next note; with LEGATO on it glides there (the touch screen takes one finger, so that's the 303 slide).
-- **RIFF** (KITS page): a bassline generator. Each tap writes a new 303-style riff to the 303 track (the selected track if its 303 is up, otherwise the first that is): a 4- or 8-step motif in the pads' KEY and SCALE (CHROMATIC picks a dark scale), mostly root with octave jumps, accents and slides, repeated with a few changes. SELECT undoes it.
+- **RIFF** (KITS page): a bassline generator. Each tap writes a new 303-style riff to the 303 track (the selected track if its 303 is up, otherwise the first that is): a 4- or 8-step motif in the pads' KEY and SCALE (CHROMATIC picks a dark scale), mostly root with octave jumps, accents and slides, repeated with a few changes. FUNC > UNDO takes it back.
 - **303 gate**: a note holds for half a step, or right up to the next note when that one slides.
 
-## The screens
+## The other screens (SELECT)
+
+These came before the cockpit and are still there from the SELECT browser (B comes back):
+
 
 - **Top**: the whole sequencer, always big. Every track shows its own length and playhead (polymeters).
-- **Bottom**: the track strip, the selected track's 16 steps (a 1 / 2 tab for tracks longer than 16; tap = on / off, hold = step edit, drag a step straight up / down = its velocity, drag across = turn them on with a velocity ramp: drag upward for rising velocity, downward for falling, flat to paint) and two rows of knobs (drag up / down). The TONE, SHAPE, MIX and FX pages sit side by side; the slider along the bottom slides between them (or L / R). MIX is a mixer: a tall fader per track with its level meter, and M (mute) / S (solo) buttons under each. Solo isn't saved; while any track is soloed only soloed tracks play. FX: tempo, swing, delay, reverb and volume, and each track's send.
-
-Pages (L / R; in step edit L / R slide the strip): **TONE** (wave + body), **OSC2**, **FILT** (filter + mod envelope), **SHAPE** (noise + out), **DRUM** (Syrup's drum engine and the 303), **MIX** (track faders), **FX** (tempo, swing, delay, reverb, volume, sends), **COLOR**, **PADS**, **KITS**, **SONG**, **XY**, **LINK** (LINK and MIDI).
+- **Bottom**: the track strip, the selected track's 16 steps (a 1 / 2 tab for tracks longer than 16; tap = on / off, hold = step edit, drag a step straight up / down = its velocity, drag across = turn them on with a velocity ramp: drag upward for rising velocity, downward for falling, flat to paint) and two rows of knobs (drag up / down). MIX is a mixer: a tall fader per track with its level meter, and M (mute) / S (solo) buttons under each. Solo isn't saved; while any track is soloed only soloed tracks play. FX: tempo, swing, delay, reverb and volume, and each track's send.
 
 **COLOR** page: ENSEM / DEPTH (the Rings ensemble, on everything above the kick), TAPE (Airwindows TapeHack2 saturation on the mix), BITS / RATE (Airwindows DeRez lo-fi), VTONE / VDIFF (the reverb's tone and diffusion), DTONE (how dark the delay's repeats get). Row 2: each track's DRIVE kind: SOFT, OD (DaisySP overdrive), FOLD (DaisySP wavefolder), TAPE (Airwindows saturation).
 
-**KITS** page: tap a kit to load its 8 sounds (808, 909 and 606 built on the original circuits, CHIP, DUST, TRAP, WAVES, LATIN, ELECTRO, METAL, the Syrup kits, ACID, CYBER (two oscillators, scan modes, coloured noise, the filter and mod envelope), SQLCH, plus the starting kit), or a beat to load it into the pattern you're on with its tempo and swing (HOUSE, BOOM BAP, TRAP, ELECTRO, FUNK, BREAK, DNB, JUNGLE, DEMBOW, HALF TIME, TECHNO, LOFI, 2-STEP, MOTORIK, BOSSA, POLY). Every kit keeps the same track roles (kick, snare, clap, closed hat, open hat, tom, perc, FX), so any beat plays on any kit. UNDO takes back the last load. Kits and beats live in `tools/gen_presets.py`.
+**KITS** page: tap a kit to load its 8 sounds (808, 909 and 606 built on the original circuits, CHIP, DUST, TRAP, WAVES, LATIN, ELECTRO, METAL, the Syrup kits, ACID, CYBER (two oscillators, scan modes, coloured noise, the filter and mod envelope), SQLCH, BOOM, XMOD and IND (Sound Structures: punch kicks, an 808 that slides, FM and ring metal, chords on track 8), plus the starting kit), or a beat to load it into the pattern you're on with its tempo and swing (HOUSE, BOOM BAP, TRAP, ELECTRO, FUNK, BREAK, DNB, JUNGLE, DEMBOW, HALF TIME, TECHNO, LOFI, 2-STEP, MOTORIK, BOSSA, POLY). Every kit keeps the same track roles (kick, snare, clap, closed hat, open hat, tom, perc, FX), so any beat plays on any kit. UNDO takes back the last load. Kits and beats live in `tools/gen_presets.py`.
 
 The 808 kit uses the TR-808's own recipe: a bridged-T kick at 56 Hz, a snare from two skins at 238 / 476 Hz, hats from six square oscillators at 205 / 304 / 370 / 523 / 540 / 800 Hz (MODE = MTL), and the cowbell's two squares at 540 / 800 Hz (MODE = BELL). The 909 kit has the swept kick with its noise click and saturation, a two-oscillator snare, and 6-bit hats and ride like its sample ROM. The CHIP kit is Syrup's chip drums: Game Boy-style noise (MODE = GB / GB7), hard square bodies, and CRUSH's bottom notch (CHIP) for the 4-bit stepped volume.
 **Step edit** (hold a step, or hold A on the cursor): a STEP page slides in at the front of the strip (VEL, NUDGE, RATCH, PROB, COND; CLEAR / COPY / PASTE / DONE). Slide on to TONE or SHAPE and any knob you turn is locked to that step, Elektron-style: locked knobs turn white with their name inverted, locked steps get a white mark. Hold a locked knob to unlock it. Up to 64 locks a pattern.
 
-**Trig conditions** (COND): 1:2, 2:2, 1:3 ... 4:4 (which pass of every 2, 3, 4), 1ST, !1ST, FILL, !FILL, PRE, !PRE. Steps with a condition get an amber bar. Hold D-pad down for FILL.
+**Trig conditions** (COND): 1:2, 2:2, 1:3 ... 4:4 (which pass of every 2, 3, 4), 1ST, !1ST, FILL, !FILL, PRE, !PRE. Steps with a condition get an amber bar. Hold FUNC > FILL for FILL.
 
 **XY** page: a big touch pad that moves the kit; tap X: / Y: to pick what each axis moves (POS, TUNE, DECAY, FM, COLOR, FILTER, DRIVE, SEND). Each track's XY knob sets how much it follows. It springs back when you let go; the circle pad does the same in XY mode.
 
-**PADS** page (MPC-style): 16 LEVELS: the 16 pads play the selected track at 16 velocities, or 16 TUNE / DECAY / FILTER values (MODE), and those record as locks. REC: pads, the track buttons, A and TAP hits go into the pattern while it plays. TC (timing correct): OFF, 1/32, 1/16T, 1/16, 1/8T, 1/8; STR: how hard hits are pulled to it (50-100%); swing stays 50-75% like an MPC. Hold TC to apply it to the pattern already there. RPT: NOTE REPEAT: hold a pad (or track button, or A) and it repeats on the TC grid, recording if REC is on. TAP (3DS / 2DS): hit the console (SHAKE, the shake sensor) or tap the mic (MIC; headphones stop the speaker setting it off); how hard you hit is the velocity; SENS sets how small a knock counts. SHAKE: MUTATE (optional): shake the console for a moment and the selected track mutates, its steps (a few flip, velocities wander) and its sound (wave position, scan, FM, tune, decay, shape, noise), as much as you shook; SELECT undoes it.
+**PADS** page (MPC-style): 16 LEVELS: the 16 pads play the selected track at 16 velocities, or 16 TUNE / DECAY / FILTER values (MODE), and those record as locks. REC: pads, the track buttons, A and TAP hits go into the pattern while it plays. TC (timing correct): OFF, 1/32, 1/16T, 1/16, 1/8T, 1/8; STR: how hard hits are pulled to it (50-100%); swing stays 50-75% like an MPC. Hold TC to apply it to the pattern already there. RPT: NOTE REPEAT: hold a pad (or track button, or A) and it repeats on the TC grid, recording if REC is on. TAP (3DS / 2DS): hit the console (SHAKE, the shake sensor) or tap the mic (MIC; headphones stop the speaker setting it off); how hard you hit is the velocity; SENS sets how small a knock counts. SHAKE: MUTATE (optional): shake the console for a moment and the selected track mutates, its steps (a few flip, velocities wander) and its sound (wave position, scan, FM, tune, decay, shape, noise), as much as you shook; FUNC > UNDO takes it back.
 
 **CLICK and COUNT** (PADS page): CLICK plays a metronome while recording (REC), always (ON) or never; COUNT gives a count-in of 1 or 2 bars when you press PLAY with REC on. The count shows on the top screen, and PLAY starts exactly on the bar.
 
@@ -72,28 +111,13 @@ Tracks run up to 128 steps: the tab at the right of the bottom steps shows a dot
 **SONG** page (CyDrums' SONG and PERFORMANCE):
 - **SONG ON / END / ADD / DEL / CLEAR**: a chain of up to 32 patterns. ADD puts the pattern you're on at the end (or tap the + box); tap an entry's top to change its pattern, its bottom for how many bars it plays (x1 .. x16). With SONG ON, PLAY starts at the first entry and each moves on at the bar line; END: ONCE stops at the end, LOOP goes round. The top screen shows where the song is.
 - **DIR**: each track's play order, one tap each (the same as the SEQ page's DIR).
-- **PERFORMANCE** (hold): STUTTER 1/4, 1/8, 1/16, 1/32 loops that much of where you are, and lets go back in time with the song; HOLD RANDOM plays every track in random order; VARI bends the tempo from -50% to +100% while you hold it, and springs back. **MARK** keeps the sound as it is (every knob and effect); **REVERT** puts it back after you've performed on it (loading a kit marks it too; SELECT undoes a revert).
+- **PERFORMANCE** (hold): STUTTER 1/4, 1/8, 1/16, 1/32 loops that much of where you are, and lets go back in time with the song; HOLD RANDOM plays every track in random order; VARI bends the tempo from -50% to +100% while you hold it, and springs back. **MARK** keeps the sound as it is (every knob and effect); **REVERT** puts it back after you've performed on it (loading a kit marks it too; FUNC > UNDO takes back a revert).
 
-**START menu (sessions)**: START opens it (Molasses starts straight into the working song). CONTINUE carries on with the working song (it saves itself as you go, as before). NEW SESSION starts over (tap twice; SELECT undoes it). SAVE writes to the session's slot, SAVE AS picks one of 16 slots (tap twice to save over another), LOAD brings a session back (older ones convert), RENAME names it (the 3DS keyboard), DELETE removes one (tap twice), and QUIT on the 3DS. A session is everything: patterns, kits, notes, effects, the song. On the 3DS they're in sdmc:/3ds/molasses/sessions/; in the browser, in its storage. Move with the ▲ / OK / ▼ buttons on the right edge of the bottom screen (hold an arrow to scroll; the slot lists show 8 at a time with a scroll bar), the D-pad (left/right jumps a page) or by tapping a row. PLAY is D-pad up (START used to be PLAY too).
+**PROJECT (sessions)**: SELECT > PROJECT opens it (Molasses starts straight into the working song). CONTINUE carries on with the working song (it saves itself as you go, as before). NEW SESSION starts over (tap twice; FUNC > UNDO takes it back). SAVE writes to the session's slot, SAVE AS picks one of 16 slots (tap twice to save over another), LOAD brings a session back (older ones convert), RENAME names it (the 3DS keyboard), DELETE removes one (tap twice), and QUIT on the 3DS. A session is everything: patterns, kits, notes, effects, the song. On the 3DS they're in sdmc:/3ds/molasses/sessions/; in the browser, in its storage. Move with the ▲ / OK / ▼ buttons on the right edge of the bottom screen (hold an arrow to scroll; the slot lists show 8 at a time with a scroll bar), the D-pad (left/right jumps a page) or by tapping a row.
 
-**UNDO**: SELECT undoes the last edit (12 deep), SELECT + R redoes; UNDO / REDO are also on the KITS page.
+**UNDO**: Y (FUNC) > UNDO takes back the last edit (12 deep), REDO puts it back; UNDO / REDO are also on the KITS page.
 
-| Control | Does |
-|---|---|
-| D-pad up | play / stop (one transport) |
-| START | the menu: sessions (save, load, new, rename) |
-| D-pad down (hold) | FILL |
-| D-pad left / right | pattern (switches at the bar while playing); hold X to copy this pattern there |
-| L / R | page |
-| ZL / ZR, or B + L / R | track |
-| A | play the track (SEQ pad mode: place / remove the step under the cursor, hold = edit it) |
-| B | leave step edit |
-| X | circle pad mode: XY or SEQ (a cursor on the top screen's sequencer); B + X: tap tempo |
-| Y | mute the track (or hold its button on the strip) |
-| SELECT | UNDO (SELECT + R: REDO) |
-| Circle pad | XY mode: moves the kit (the XY page's targets). SEQ mode: moves the cursor over the sequencer. In step edit: velocity / nudge |
-| C-stick | the knob you touched last |
-| SELECT + START | quit |
+The buttons are in the table under **The cockpit** above. SELECT + START quits.
 
 ## Syncing with Syrup (LINK page)
 
