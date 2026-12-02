@@ -17,10 +17,20 @@ Install: scan the QR code with FBI (Remote Install → Scan QR Code). Sound need
 - **DRUM: Syrup's drum engine** as a layer on any track. Syrup's kits (808, 909, LOFI, CHIP, PERC, WAVE, ten drums each) are ported sample for sample and run live at Syrup's 32728 Hz, read out at TUNE + P.ENV the way Syrup plays its drums. The DRUM page has Syrup's SOUND editor knobs: P.ENV, P.DEC, DECAY, TONE, DRIVE. WAVE kit drums are made from the track's own wavetable at POS. DRUM sets how loud the layer is (off by default on the older kits). The S.808, S.909, S.LOFI, S.CHIP, S.PERC and S.WAVE kits use it alone.
 - **Delay and reverb** on a shared send. The delay is tape-style ping-pong, synced to the steps: TIME glides without clicks, the repeats lose lows and highs and saturate (high FDBK runs away dub-style but never blows up), with a slow wow. The reverb is Mutable Instruments' Rings / Elements reverb after a short pre-delay: SIZE sets the decay and the pre-delay. The returns duck a little under the drums, then a glue compressor and soft clipper on the master.
 
+- **303: Syrup's SQUELCH as an instrument** on any track (DRUM page, second row): SQUELCH is Syrup's patch (a narrow pulse in two detuned voices, a sync saw that chatters at 7 Hz, Syrup's DIRTY filter); SAW and SQUARE are a 303's oscillators through Syrup's ACID filter. CUT, RES, ENV, DEC, ACC (hard hits, velocity 92 and up, open it further and stack like a 303's accents), GLIDE. The ACID and SQLCH kits put it on track 8, and the ACID and SQUELCH beats have basslines.
+
+## Notes (CyDrums' way)
+
+There's no separate bass sequencer: like CyDrums, every step can hold a NOTE, so any track plays melodies.
+
+- **Step edit**: NOTE (the step's pitch; blank = the track's own TUNE) and SLIDE (glide into it from the last note, legato, like a 303's slide). The top screen shows each note's name in its step; slides get a bar from the left.
+- **PADS → MODE: NOTES**: the 16 pads play the track's notes from KEY in OCT, CHROMATIC or in a scale (MAJOR, MINOR, DORIAN, PHRYGIAN, LYDIAN, MIXOLYDIAN, HARMONIC MINOR, PENTATONICS, BLUES, ACID). With REC on, they record into the steps' NOTE. Slide your finger from pad to pad to play the next note; with LEGATO on it glides there (the touch screen takes one finger, so that's the 303 slide).
+- **303 gate**: a note holds for half a step, or right up to the next note when that one slides.
+
 ## The screens
 
 - **Top**: the whole sequencer, always big. Every track shows its own length and playhead (polymeters).
-- **Bottom**: the track strip, the selected track's 16 steps (a 1 / 2 tab for tracks longer than 16; tap = on / off, hold = step edit, drag across = turn them on with a velocity ramp: drag upward for rising velocity, downward for falling, flat to paint) and two rows of knobs (drag up / down). The TONE, SHAPE, MIX and FX pages sit side by side; the slider along the bottom slides between them (or L / R). MIX is a mixer: a tall fader per track with its hit light. FX: tempo, swing, delay, reverb and volume, and each track's send.
+- **Bottom**: the track strip, the selected track's 16 steps (a 1 / 2 tab for tracks longer than 16; tap = on / off, hold = step edit, drag a step straight up / down = its velocity, drag across = turn them on with a velocity ramp: drag upward for rising velocity, downward for falling, flat to paint) and two rows of knobs (drag up / down). The TONE, SHAPE, MIX and FX pages sit side by side; the slider along the bottom slides between them (or L / R). MIX is a mixer: a tall fader per track with its hit light. FX: tempo, swing, delay, reverb and volume, and each track's send.
 
 Pages (L / R; in step edit L / R slide the strip): **TONE** (wave + body), **SHAPE** (noise + out), **DRUM** (Syrup's drum engine), **MIX** (track faders), **FX** (tempo, swing, delay, reverb, volume, sends), **COLOR**, **PADS**, **KITS**, **XY**, **LINK** (LINK and MIDI).
 

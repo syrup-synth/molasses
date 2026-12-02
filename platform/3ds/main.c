@@ -65,7 +65,7 @@ static int songLoad(void) {
 	FILE* f = fopen(SAVE_PATH, "rb"); if (!f) return 0;
 	static Song s; memset(&s, 0, sizeof(s));
 	int got = (int)fread(&s, 1, sizeof(s), f); fclose(f);
-	int ok = (s.magic == SONG_MAGIC && got >= SONG_SIZE_MOL6A) || ((s.magic == SONG_MAGIC_OLD || s.magic == SONG_MAGIC_MOL3) && got >= SONG_SIZE_MOL3) || (s.magic == SONG_MAGIC_MOL4 && got >= SONG_SIZE_MOL4) || (s.magic == SONG_MAGIC_MOL5 && got >= SONG_SIZE_MOL5);   // older saves are shorter: engInit converts them
+	int ok = (s.magic == SONG_MAGIC && got >= (int)((char*)&((Song*)0)->opt - (char*)0)) || (s.magic == SONG_MAGIC_MOL6 && got >= SONG_SIZE_MOL6A) || ((s.magic == SONG_MAGIC_OLD || s.magic == SONG_MAGIC_MOL3) && got >= SONG_SIZE_MOL3) || (s.magic == SONG_MAGIC_MOL4 && got >= SONG_SIZE_MOL4) || (s.magic == SONG_MAGIC_MOL5 && got >= SONG_SIZE_MOL5);   // older saves are shorter: engInit converts them
 	if (ok) gSong = s;
 	return ok;
 }

@@ -22,6 +22,9 @@ int main(int argc, char** argv) {
 	if (!strcmp(sc, "link")) { gLinkAvail = 1; for (int k = 0; k < 9; k++) { in.down = K_R; step(1); } drag(20, 140, 60); gLinkMsg = "JOINED - FOLLOWING SYRUP"; gLinkRx = 0.2f; }
 	if (!strcmp(sc, "kits")) { for (int k = 0; k < 7; k++) { in.down = K_R; step(1); } tap(100, 80, 2); tap(100, 150, 2); }
 	if (!strcmp(sc, "color")) { for (int k = 0; k < 5; k++) { in.down = K_R; step(1); } step(30); drag(20, 100, 70); }
+	if (!strcmp(sc, "bass")) { for (int k = 0; k < 7; k++) { in.down = K_R; step(1); } tap(155, 119, 2); tap(94, 219, 2); step(10); tap(300, 8, 2); in.down = K_L; step(1); step(20);
+		for (int k = 0; k < 4; k++) tap(290, 72, 2); tap(290, 120, 2); step(70); in.touch = 1; in.tx = 100; in.ty = 150; step(3); }
+	if (!strcmp(sc, "veldrag")) { drag(10, 40, 20); drag(48, 40, 58); }
 	if (!strcmp(sc, "drum")) { in.down = K_R; step(1); in.down = K_R; step(1); step(30); drag(20, 110, 40); drag(60, 110, 60); }
 	if (!strcmp(sc, "fx")) { for (int k = 0; k < 4; k++) { in.down = K_R; step(1); } step(30); }
 	if (!strcmp(sc, "ramp")) { tap(130, 5, 2); in.touch = 1; in.tx = 5; in.ty = 35; step(1); for (int k = 1; k <= 16; k++) { in.tx = 5 + k * 19; in.ty = 35 - k * 5; step(1); } in.touch = 0; step(1);

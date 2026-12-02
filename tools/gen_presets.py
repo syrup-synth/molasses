@@ -4,11 +4,12 @@
 #   1 KICK  2 SNARE  3 CLAP  4 CLOSED HAT  5 OPEN HAT  6 TOM / LOW  7 PERC  8 FX
 import math, os
 
-NP = 40
+NP = 48
 P = dict(TABLE=0, POS=1, SCAN=2, STIME=3, FM=4, WAVE=5, WOCT=6, WDEC=7, TUNE=8, DROP=9, PTIME=10, SHAPE=11, BODY=12,
          DECAY=13, CLICK=14, DRIVE=15, NOISE=16, NDEC=17, COLOR=18, RES=19, NMODE=20, BURST=21, FILTER=22, CRUSH=23,
          LEVEL=24, PAN=25, SEND=26, CHOKE=27, VEL=28, LEN=29, RATE=30, XY=31,
-         SYR=32, SKIT=33, SSND=34, PENV=35, PDEC=36, SDEC=37, STONE=38, SDRV=39)
+         SYR=32, SKIT=33, SSND=34, PENV=35, PDEC=36, SDEC=37, STONE=38, SDRV=39,
+         BASS=40, BWAVE=41, BCUT=42, BRES=43, BENV=44, BDEC=45, BACC=46, GLIDE=47)
 SKITS = ["808", "909", "LOFI", "CHIP", "PERC", "WAVE"]
 ROLE_SND = [0, 1, 4, 2, 3, 6, 8, 9]
 TABLES = ["BASIC", "METAL", "FORMANT", "HARMONIC", "FOLD", "PULSE", "BITS", "GRIT"]
@@ -19,7 +20,8 @@ def voice(name, table="BASIC", pos=0.0, scan=0.0, sweep=0.03, fm=0.0, wave=0.0, 
           note=40, drop=0, fall=0.03, shape=0.0, body=0.0, decay=0.2, click=0.0, drive=0.0,
           noise=0.0, ndec=0.1, color=4000, res=0.2, mode="HP", burst=0, filt=None, crush=0.0,
           level=0.75, pan=0.0, send=0.3, choke=0, vel=0.6, xy=0.4,
-          drum=0.0, skit="808", snd=None, penv=0, pdec=0.04, sdec=1.0, stone=0.0, sdrv=0.0):
+          drum=0.0, skit="808", snd=None, penv=0, pdec=0.04, sdec=1.0, stone=0.0, sdrv=0.0,
+          bass=0.0, bwave="SQUELCH", cut=0.45, bres=0.55, env=0.45, bdec=0.18, acc=0.5, glide=0.35):
     p = [0.0] * NP
     p[P["TABLE"]] = TABLES.index(table) / 7
     p[P["POS"]] = pos; p[P["SCAN"]] = cl(0.5 + scan / 2); p[P["STIME"]] = cl(lg(sweep / 0.004) / 8)
@@ -37,7 +39,14 @@ def voice(name, table="BASIC", pos=0.0, scan=0.0, sweep=0.03, fm=0.0, wave=0.0, 
     p[P["SYR"]] = drum; p[P["SKIT"]] = SKITS.index(skit) / 5; p[P["SSND"]] = -1 if snd is None else snd / 9
     p[P["PENV"]] = cl(0.5 + penv / 72); p[P["PDEC"]] = cl(lg(pdec / 0.002) / 8); p[P["SDEC"]] = cl(0.5 + lg(sdec) / 4)
     p[P["STONE"]] = cl(0.5 + stone / 2); p[P["SDRV"]] = sdrv
+    # 303: Syrup's SQUELCH / a 303 (bdec: the filter sweep's decay, seconds)
+    p[P["BASS"]] = bass; p[P["BWAVE"]] = ["SQUELCH", "SAW", "SQUARE"].index(bwave) / 2; p[P["BCUT"]] = cut; p[P["BRES"]] = bres
+    p[P["BENV"]] = env; p[P["BDEC"]] = cl(lg(bdec / 0.03) / 6); p[P["BACC"]] = acc; p[P["GLIDE"]] = glide
     return (name[:5], p)
+
+def B303(name="303", **kw):   # the 303 layer alone, tuned to C2 (a step's NOTE 60 = C2)
+    kw.setdefault("level", 0.8); kw.setdefault("send", 0.15); kw.setdefault("vel", 0.9)
+    return V(name, note=36, bass=0.9, **kw)
 
 def S(name, kit, snd, level=0.8, **kw):   # a Syrup drum, alone: only the DRUM layer sounds
     return V(name, note=60, drum=1.0, skit=kit, snd=snd, level=level, **kw)
@@ -154,12 +163,17 @@ KITS += [
              S("TOM", "WAVE", 6, table="FORMANT", pos=0.3, level=0.76, pan=-0.3, send=0.3), S("BELL", "WAVE", 8, table="HARMONIC", pos=0.6, level=0.6, pan=0.25, send=0.4),
              S("CRASH", "WAVE", 9, table="METAL", pos=0.7, level=0.55, pan=0.2, send=0.4)]),
 ]
+KITS += [
+ ("ACID", syrkit("909", extra=((6, "TOM"), (5, "RIM"), (9, "CRASH")))[:7] + [B303(bwave="SAW", cut=0.28, bres=0.78, env=0.55, bdec=0.25, acc=0.65)]),
+ ("SQLCH", syrkit("808", extra=((6, "TOM"), (8, "COWBL"), (9, "CYMB")))[:7] + [B303("SQLCH")]),
+]
 for _, vs in KITS:   # a DRUM SOUND left open: the track role's drum
     for t, (_, p) in enumerate(vs):
         if p[P["SSND"]] < 0: p[P["SSND"]] = ROLE_SND[t] / 9
 
-def beat(name, bpm, swing, rows, lens=None, rates=None):
-    return (name, bpm, swing, rows, lens or [16] * 8, rates or [1.0] * 8)
+def beat(name, bpm, swing, rows, lens=None, rates=None, notes=None):
+    # notes: {track: "0 0 12 . 3 12s ..."}: semitones from the track's pitch per step, s = slide, . = no note
+    return (name, bpm, swing, rows, lens or [16] * 8, rates or [1.0] * 8, notes or {})
 
 # x hit  X accent  o soft  g ghost  2 3 4 ratchets  ? half the time  . rest
 BEATS = [
@@ -179,6 +193,11 @@ BEATS = [
  beat("MOTORIK", 120, 0.0, ["x.x...x.x.x...x.", "....X.......X...", "................", "x.x.x.x.x.x.x.x.", "................", "................", "....o.......o...", "................"]),
  beat("BOSSA", 118, 0.08, ["x..xx..xx..xx..x", "................", "................", "x.x.x.x.x.x.x.x.", "................", "................", "x..x..x...x..x..", "................"]),
  beat("POLY", 110, 0.0, ["x...x...x...x...", "....x.......x...", "................", "x..x..x...x..x..", "................", "x..x..x..x..", "x.x.x..", "x...."], lens=[16, 16, 16, 16, 16, 12, 7, 5]),
+
+ beat("ACID", 128, 0.06, ["x...x...x...x...", "................", "....x.......x...", "..x...x...x...x.", "......x.......x.", "................", "...x......x.....", "xxXx.xXxx.Xxx.Xx"],
+      notes={7: "0 0 12 0 . 3 12s 0 0 . 7 5s 3 . 12 10s"}),
+ beat("SQUELCH", 120, 0.12, ["x..x..x...x..x..", "....X.......X...", "................", "x.x.x.x.x.x.x.x.", "..............x.", "................", "......g.........", "x.xX.xx.xXx.x.xX"],
+      notes={7: "0 . 0 12s . -2 0 . 3 7s 5 . 0 . -5 0s"}),
 ]
 STEPCODE = {".": (0, 0, 1, 100), "x": (1, 108, 1, 100), "X": (1, 127, 1, 100), "o": (1, 78, 1, 100), "g": (1, 46, 1, 100),
             "2": (1, 100, 2, 100), "3": (1, 96, 3, 100), "4": (1, 92, 4, 100), "?": (1, 96, 1, 50)}
@@ -191,12 +210,20 @@ for _, vs in KITS:
     assert len(vs) == 8
     out.append("\t{" + ", ".join("{" + ", ".join("%.4ff" % x for x in v[1]) + "}" for v in vs) + "},")
 out.append("};")
-out.append("typedef struct { const char* name; int bpm; float swing; u8 len[8]; float rate[8]; const char* row[8]; } BeatDef;")
+out.append("typedef struct { const char* name; int bpm; float swing; u8 len[8]; float rate[8]; const char* row[8]; u8 note[8][16]; } BeatDef;   // note: 0 none, else MIDI (60 = as tuned), +128 = slide")
 out.append("static const BeatDef BEATS[NBEAT] = {")
-for name, bpm, sw, rows, lens, rates in BEATS:
+def notecodes(txt):
+    out = []
+    for tok in txt.split():
+        if tok == ".": out.append(0); continue
+        sl = tok.endswith("s"); n = 60 + int(tok.rstrip("s")); out.append(n + (128 if sl else 0))
+    assert len(out) <= 16
+    return out + [0] * (16 - len(out))
+for name, bpm, sw, rows, lens, rates, notes in BEATS:
     assert len(rows) == 8, name
     for r, l in zip(rows, lens): assert len(r) == l and all(c in STEPCODE for c in r), (name, r)
-    out.append('\t{"%s", %d, %.2ff, {%s}, {%s}, {%s}},' % (name, bpm, sw, ", ".join(map(str, lens)), ", ".join("%.2ff" % x for x in rates), ", ".join('"%s"' % r for r in rows)))
+    nc = "{" + ", ".join("{" + ", ".join(map(str, notecodes(notes.get(t, "")))) + "}" for t in range(8)) + "}"
+    out.append('\t{"%s", %d, %.2ff, {%s}, {%s}, {%s}, %s},' % (name, bpm, sw, ", ".join(map(str, lens)), ", ".join("%.2ff" % x for x in rates), ", ".join('"%s"' % r for r in rows), nc))
 out.append("};")
 open(os.path.join(os.path.dirname(__file__), "..", "src", "presets.h"), "w").write("\n".join(out) + "\n")
 print("kits", len(KITS), "beats", len(BEATS))

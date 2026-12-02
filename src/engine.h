@@ -27,9 +27,14 @@ enum {
 	P_LEVEL, P_PAN, P_SEND, P_CHOKE, P_VEL, P_LEN, P_RATE, P_XY,
 	// DRUM: Syrup's drum engine as a layer (its kits' circuits, played live), with Syrup's SOUND editor knobs
 	P_SYR, P_SKIT, P_SSND, P_PENV, P_PDEC, P_SDEC, P_STONE, P_SDRV,
+	// 303: Syrup's SQUELCH (and a 303's saw / square) through Syrup's acid / dirty filter, as an instrument layer
+	P_BASS, P_BWAVE, P_BCUT, P_BRES, P_BENV, P_BDEC, P_BACC, P_GLIDE,
 	NP
 };
 #define NP5 32   // a MOL5 song had the first four rows only
+#define NP6 40   // a MOL6 song: five rows
+#define NBWAVE 3 // SQUELCH, SAW, SQUARE
+#define NSCALE 12
 #define NSKIT 6  // Syrup's kits: 808 909 LOFI CHIP PERC WAVE
 #define NSSND 10 // drums per kit
 
@@ -45,9 +50,12 @@ typedef struct {
 	u8 ratchet;        // 1..4
 	u8 chance;         // 0..100 (100 = always)
 	u8 lock[NL];
+	u8 note;           // MOL7: 0 = the track's own pitch; else a MIDI note (60 = C4 = as tuned), like CyDrums' step NOTE
+	u8 slide;          // MOL7: 1 = slide into this note from the last one (303 slide: legato + glide)
 } Step;
-
+typedef struct { u8 on, vel; s8 nudge; u8 ratchet, chance, lock[NL]; } Step6;   // MOL6 and older: no note
 typedef struct { Step s[NTRK][NSTEP]; } Pattern;
+typedef struct { Step6 s[NTRK][NSTEP]; } Pattern6;
 
 #define NLOCK 64      // parameter locks per pattern (Elektron-style lock pool)
 typedef struct { u8 trk, step, par, val; } Lock;   // val: 0..255 -> 0..1
@@ -68,7 +76,7 @@ extern const char* XYT_NAMES[NXYT];
 	char name[NTRK][8]; \
 	float p[NTRK][NPX]; \
 	float m[NM]; \
-	Pattern pat[NPAT]; \
+	Pattern6 pat[NPAT]; \
 	int curPat; \
 	u8 mute; \
 	float x[8]; \
@@ -78,6 +86,7 @@ extern const char* XYT_NAMES[NXYT];
 	u8 xyTarget[2]; \
 	u8 tc, tcStrength;
 typedef struct { SONG_BODY(NP5) } Song5;   // MOL5 and older (MOL2..4 are shorter prefixes of it)
+typedef struct { SONG_BODY(NP6) u8 opt[16]; } Song6;   // MOL6: the DRUM row, the options
 typedef struct {
 	u32 magic;
 	char name[NTRK][8];
@@ -94,21 +103,25 @@ typedef struct {
 	u8 nlocks[NPAT];
 	u8 xyTarget[2];    // XYT_*
 	u8 tc, tcStrength; // MPC-style timing correct: TC_* and strength 0..100 (were spare bytes in MOL5)
-	u8 opt[16];        // MOL6: MIDI and the click (OPT_*); an early MOL6 save ends before this: all 0 = the defaults
+	u8 opt[16];        // MOL6: MIDI, the click, the pads' scale (OPT_*); all 0 = the defaults
 } Song;
-enum { OPT_SET, OPT_MIN, OPT_MOUT, OPT_MAP, OPT_CLK, OPT_CLICK, OPT_COUNT, OPT_PORT, NOPT };   // OPT_PORT: the platform's MIDI connection (0 = off)
+enum { OPT_SET, OPT_MIN, OPT_MOUT, OPT_MAP, OPT_CLK, OPT_CLICK, OPT_COUNT, OPT_PORT, OPT_SCALE, OPT_KEY, OPT_OCT, OPT_LEGATO, NOPT };
+// OPT_PORT: the platform's MIDI connection (0 = off). OPT_SCALE / KEY / OCT: the pads' NOTES mode (OCT 0..9 = -5..+4,
+// 5 = C4). OPT_LEGATO: a pad held while the next is pressed slides into it.
 // OPT_MIN: MIDI IN channel 0..15, 16 = OMNI, 17 = OFF. OPT_MOUT: MIDI OUT channel 0..15, 16 = OFF.
 // OPT_MAP: 0 = General MIDI drum notes, 1 = a row from C1 (36 = track 1 .. 43 = track 8).
 // OPT_CLK: 0 = off, 1 = send MIDI clock, 2 = follow MIDI clock. OPT_CLICK: 0 off, 1 while recording, 2 always.
 // OPT_COUNT: count-in bars before recording (0..2).
-#define SONG_SIZE_MOL6A ((int)((char*)&((Song*)0)->opt - (char*)0))   // a MOL6 save from before the options
+#define SONG_SIZE_MOL6A ((int)((char*)&((Song6*)0)->opt - (char*)0))   // a MOL6 save from before the options
+#define SONG_SIZE_MOL6 ((int)sizeof(Song6))
 enum { TC_OFF, TC_32, TC_16T, TC_16, TC_8T, TC_8, NTC };
 extern const char* TC_NAMES[NTC];
 extern const float TC_GRID[NTC];   // in 16ths
 enum { X_ENS, X_EDEPTH, X_TAPE, X_BITS, X_RATE, X_VTONE, X_VDIFF, X_DTONE, NX };
 
 
-#define SONG_MAGIC 0x4D4F4C36   // "MOL6": the DRUM row (engInit converts MOL2 .. MOL5)
+#define SONG_MAGIC 0x4D4F4C37   // "MOL7": a note per step, the 303 row (engInit converts MOL2 .. MOL6)
+#define SONG_MAGIC_MOL6 0x4D4F4C36
 #define SONG_MAGIC_MOL5 0x4D4F4C35
 #define SONG_SIZE_MOL5 ((int)sizeof(Song5))
 #define SONG_MAGIC_MOL4 0x4D4F4C34
@@ -132,6 +145,9 @@ void engFmtColor(int idx, float v, char* out, int n);
 void engFmtDrive(float v, char* out, int n);
 extern const char* TABLE_SHORT[NTAB];
 extern const char* SKIT_NAMES[NSKIT];
+extern const char* SCALE_NAMES[NSCALE];
+int engScaleNote(int scale, int key, int oct, int i);   // the i-th pad's note (0..15) in a scale
+void engNoteName(int note, char* o);   // C4, D#2 ...
 extern int gFmtTrk;   // the track whose DRUM SOUND names engFmtParam shows (a PERC kit's are its own)
 
 extern Song gSong;
@@ -148,6 +164,8 @@ void engKitPreset(Song* s, int t, int kind);
 void engRender(short* outLR, int frames);           // interleaved stereo 16-bit
 void engRenderF(float* l, float* r, int frames);    // float, non-interleaved (web, tests)
 void engAudition(int t, float vel);
+void engAuditionNote(int t, float vel, int note, int slide);   // play a note (0 = the track's pitch); slide = legato into it
+void engNoteOff(int t);   // let go of the track's live note (the 303 layer holds while a pad is held)
 void engTransport(int play);                         // 1 = play from the top, 0 = stop
 void engPatternQueue(int p);
 void engFmtParam(int idx, float v, char* out, int n);
