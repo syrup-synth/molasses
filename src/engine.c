@@ -141,6 +141,36 @@ const ParamInfo PINFO[NP] = {
 	{"DICE", "DICE: how likely each hit is to play", 0},
 	{"GATE", "GATE: how long notes hold (AUTO = drums ring, 303 half a step)", 33},
 	{"", "", 0}, {"", "", 0}, {"", "", 0},
+	{"", "", 0}, {"", "", 0}, {"", "", 0}, {"", "", 0}, {"", "", 0}, {"", "", 0}, {"", "", 0}, {"", "", 0},
+	{"OSC 2", "OSC 2: level of the second wavetable oscillator", 0},
+	{"TABLE", "OSC 2 WAVETABLE: 64 (CRUSH FOLD SHAPER DUTY MORPH FORMULA GLITCH)", NTAB},
+	{"POS", "OSC 2 POSITION in its table", 0},
+	{"SEMI", "OSC 2 PITCH in semitones from the track's", 49},
+	{"FINE", "OSC 2 FINE tune (cents)", 0},
+	{"SCAN", "OSC 2 SCAN depth: how far its position moves", 0},
+	{"SPEED", "OSC 2 SCAN SPEED (the time of one sweep / cycle)", 0},
+	{"MODE", "OSC 2 SCAN MODE: 16 ways to move through the table", NSMODE},
+	{"MODE1", "OSC 1 SCAN MODE (the TONE page's SCAN / SWEEP)", NSMODE},
+	{"O2 DEC", "OSC 2 DECAY", 0},
+	{"O2 FM", "OSC 2 FM from the body", 0},
+	{"N.TYPE", "NOISE COLOUR: WHITE PINK BROWN PURPLE RES", NNTYPE},
+	{"TICK", "TICK: a short pitched tick on the attack", 0},
+	{"T.TONE", "TICK TONE", 0},
+	{"T.DEC", "TICK DECAY", 0},
+	{"", "", 0},
+	{"TYPE", "FILTER TYPE: OFF LPF HPF BPF LSF HSF PEQ", NFTYPE},
+	{"CUT", "FILTER CUTOFF", 0},
+	{"RES", "FILTER RESONANCE", 0},
+	{"GAIN", "FILTER GAIN (shelves and PEQ)", 0},
+	{"F.ENV", "FILTER ENVELOPE amount (up or down, 8 octaves)", 0},
+	{"F.ATK", "FILTER ENVELOPE ATTACK", 0},
+	{"F.DEC", "FILTER ENVELOPE DECAY", 0},
+	{"KEY", "FILTER KEY TRACKING (follows the note)", 0},
+	{"M.DST", "MOD ENVELOPE destination", NMDEST},
+	{"M.AMT", "MOD ENVELOPE amount (up or down)", 0},
+	{"M.ATK", "MOD ENVELOPE ATTACK", 0},
+	{"M.DEC", "MOD ENVELOPE DECAY", 0},
+	{"", "", 0}, {"", "", 0}, {"", "", 0}, {"", "", 0},
 };
 const ParamInfo MINFO[NM] = {
 	{"BPM", "TEMPO", 201},
@@ -172,8 +202,27 @@ const ParamInfo XINFO[NX] = {
 	{"VDIFF", "REVERB: ECHOEY TO SMOOTH", 0},
 	{"DTONE", "DELAY REPEATS: DARK TO BRIGHT", 0},
 };
-const char* TABLE_NAMES[NTAB] = {"BASIC", "METAL", "FORMANT", "HARMONIC", "FOLD", "PULSE", "BITS", "GRIT"};
-const char* TABLE_SHORT[NTAB] = {"BASIC", "METAL", "FORMT", "HARMO", "FOLD", "PULSE", "BITS", "GRIT"};
+// 64 wavetables, CyDrums-style: the original 8, then CRUSH, FOLD, SHAPER, DUTY, MORPH, FORMULA and GLITCH, 8 each
+const char* TABLE_NAMES[NTAB] = {"BASIC", "METAL", "FORMANT", "HARMONIC", "FOLD", "PULSE", "BITS", "GRIT",
+	"CR SINE", "CR SAW", "CR TRI", "CR SQUARE", "CR ORGAN", "CR VOX", "CR FM", "CR RATE",
+	"FD SINE", "FD TRI", "FD SAW", "FD DUAL", "FD ASYM", "FD HARM", "FD PULSE", "FD WRAP",
+	"SH TANH", "SH HARD", "SH CHEBY2", "SH CHEBY3", "SH CHEBY5", "SH SIGN", "SH RECT", "SH CUBIC",
+	"DT PULSE", "DT SAWPW", "DT DOUBLE", "DT TRIPLE", "DT STAIR", "DT GATE", "DT PWM", "DT SKEW",
+	"MO SIN-SAW", "MO SAW-SQR", "MO SQR-TRI", "MO TRI-SIN", "MO SIN-SQR", "MO VOWEL", "MO BELL", "MO SYNC",
+	"FX SINSIN", "FX SIN3", "FX ODD", "FX EVEN", "FX FM2", "FX FM3", "FX RING", "FX PHASE",
+	"GL STEPS", "GL HOLD", "GL MASK", "GL XOR", "GL SHUF", "GL DROP", "GL NOISE", "GL CHIRP"};
+const char* TABLE_SHORT[NTAB] = {"BASIC", "METAL", "FORMT", "HARMO", "FOLD", "PULSE", "BITS", "GRIT",
+	"CRSIN", "CRSAW", "CRTRI", "CRSQR", "CRORG", "CRVOX", "CRFM", "CRRAT",
+	"FDSIN", "FDTRI", "FDSAW", "FDDUA", "FDASY", "FDHRM", "FDPLS", "FDWRP",
+	"SHTNH", "SHHRD", "SHCH2", "SHCH3", "SHCH5", "SHSGN", "SHRCT", "SHCUB",
+	"DTPLS", "DTSAW", "DTDBL", "DTTRI", "DTSTR", "DTGAT", "DTPWM", "DTSKW",
+	"MOSSW", "MOSSQ", "MOQTR", "MOTRS", "MOSNQ", "MOVOW", "MOBEL", "MOSYN",
+	"FXSIN", "FXSN3", "FXODD", "FXEVN", "FXFM2", "FXFM3", "FXRNG", "FXPHS",
+	"GLSTP", "GLHLD", "GLMSK", "GLXOR", "GLSHF", "GLDRP", "GLNSE", "GLCHR"};
+const char* SMODE_NAMES[NSMODE] = {"SWEEP", "FWD", "REV", "SAW", "RAMP", "TRI", "SINE", "RANDOM", "SMOOTH", "STEP 2", "STEP 3", "STEP 4", "STEP 8", "BOUNCE", "EXP", "LOG"};
+const char* FTYPE_NAMES[NFTYPE] = {"OFF", "LPF", "HPF", "BPF", "LSF", "HSF", "PEQ"};
+static const char* NTYPE_N[NNTYPE] = {"WHITE", "PINK", "BROWN", "PURPLE", "RES"};
+static const char* MDEST_N[NMDEST] = {"PITCH", "O1 POS", "O2 POS", "O2 PITCH", "FM", "CUTOFF", "N.COLOR", "O2 LVL", "NOISE", "WAVE"};
 static const char* NMODE_N[7] = {"LP", "BP", "HP", "GB", "GB7", "MTL", "BELL"};
 static const char* RATE_N[NRATE] = {"1/1", "1/2", "1/2T", "1/4", "1/4T", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/32T", "1/64"};
 static const float RATE_M[NRATE] = {16.f, 8.f, 16.f / 3.f, 4.f, 8.f / 3.f, 2.f, 4.f / 3.f, 1.f, 2.f / 3.f, 0.5f, 1.f / 3.f, 0.25f};   // a step, in 16ths
@@ -219,11 +268,31 @@ static float tScan(float v) { return 0.004f * mm_exp2(v * 8.f); }       // 4 ms 
 static float tuneMidi(float v) { return 24.f + v * 72.f; }
 static float tuneHz(float m) { return 440.f * mm_exp2((m - 69.f) / 12.f); }
 static float colorHz(float v) { return 60.f * mm_exp2(v * 8.f); }       // 60 Hz .. 15 kHz
+static float tickHz(float v) { return 200.f * mm_exp2(v * 5.3f); }      // 200 Hz .. 8 kHz
+static float envAtk(float v) { return 0.0005f + 0.002f * mm_exp2(v * 10.f) - 0.002f; }   // 0.5 ms .. 2 s
+static float envDec(float v) { return 0.005f * mm_exp2(v * 10.f); }     // 5 ms .. 5 s
+static void fmtHz(float hz, char* o) { int k; if (hz >= 1000.f) { int d = (int)(hz / 100.f + 0.5f); k = mm_itoa(d / 10, o); if (d < 100) { o[k++] = '.'; k += mm_itoa(d % 10, o + k); } o[k++] = 'K'; } else { k = mm_itoa((int)(hz + 0.5f), o); o[k++] = 'H'; o[k++] = 'Z'; } o[k] = 0; }
 
 void engFmtParam(int idx, float v, char* o, int n) {
 	(void)n;
 	switch (idx) {
-	case P_TABLE: mm_str(o, n, TABLE_SHORT[pstep(v, NTAB)], 0, 0); return;
+	case P_TABLE: case P_O2TAB: mm_str(o, n, TABLE_SHORT[pstep(v, NTAB)], 0, 0); return;
+	case P_O2: case P_TICK: if (v < 0.01f) { mm_str(o, n, "OFF", 0, 0); return; } fmtPct(v, o); return;
+	case P_O2SEMI: { int i = pstep(v, 49) - 24, k = 0; if (i > 0) o[k++] = '+'; k += mm_itoa(i, o + k); o[k++] = 'S'; o[k++] = 'T'; o[k] = 0; return; }
+	case P_O2FINE: { int i = (int)((v - 0.5f) * 100.f + (v >= 0.5f ? 0.5f : -0.5f)), k = 0; if (i > 0) o[k++] = '+'; k += mm_itoa(i, o + k); o[k++] = 'C'; o[k] = 0; return; }
+	case P_O2SCAN: case P_FENV: case P_MAMT: fmtBip(v, o); return;
+	case P_O2STIME: fmtMs(tScan(v) * 4.f, o); return;
+	case P_O2SMODE: case P_O1SMODE: mm_str(o, n, SMODE_NAMES[pstep(v, NSMODE)], 0, 0); return;
+	case P_O2DEC: fmtMs(tDecay(v), o); return;
+	case P_NTYPE: mm_str(o, n, NTYPE_N[pstep(v, NNTYPE)], 0, 0); return;
+	case P_TTONE: fmtHz(tickHz(v), o); return;
+	case P_TDEC: fmtMs(0.0005f * mm_exp2(v * 6.f), o); return;
+	case P_FTYPE: mm_str(o, n, FTYPE_NAMES[pstep(v, NFTYPE)], 0, 0); return;
+	case P_FCUT: fmtHz(20.f * mm_exp2(v * 9.966f), o); return;
+	case P_FGAIN: { int i = (int)((v - 0.5f) * 36.f + (v >= 0.5f ? 0.5f : -0.5f)), k = 0; if (i > 0) o[k++] = '+'; k += mm_itoa(i, o + k); o[k++] = 'D'; o[k++] = 'B'; o[k] = 0; return; }
+	case P_FATK: case P_MATK: fmtMs(envAtk(v), o); return;
+	case P_FDEC: case P_MDEC: fmtMs(envDec(v), o); return;
+	case P_MDEST: mm_str(o, n, MDEST_N[pstep(v, NMDEST)], 0, 0); return;
 	case P_SCAN: case P_PAN: fmtBip(v, o); return;
 	case P_STIME: fmtMs(tScan(v), o); return;
 	case P_WOCT: { int i = pstep(v, 5) - 2; int k = 0; if (i > 0) o[k++] = '+'; mm_itoa(i, o + k); return; }
@@ -311,6 +380,83 @@ static void normFrame(float* f) {
 	if (pk > 0) for (int i = 0; i < TLEN; i++) f[i] /= pk;
 }
 static float sq(float ph, float pw) { ph -= (float)mfloor(ph); return ph < pw ? 1.f : -1.f; }
+// the other 56 tables: CRUSH, FOLD, SHAPER, DUTY, MORPH, FORMULA, GLITCH (8 each). Frame 0 is the mildest, 15 the most.
+static inline float frc(float x) { return x - (float)mfloor(x); }
+static inline float S1(float ph) { return mm_sin(2 * PI * frc(ph)); }
+static inline float TRI(float ph) { ph = frc(ph); return 1.f - 4.f * fabsf_(ph - 0.5f); }
+static inline float SAW(float ph) { return 2.f * frc(ph) - 1.f; }
+static inline float qnt(float y, float lv) { return (float)mfloor(y * lv + 0.5f) / lv; }
+static inline float fold(float y) { for (int k = 0; k < 12; k++) { if (y > 1) y = 2 - y; else if (y < -1) y = -2 - y; else break; } return y; }
+static u32 gTabSeed;
+static inline float trnd(void) { gTabSeed ^= gTabSeed << 13; gTabSeed ^= gTabSeed >> 17; gTabSeed ^= gTabSeed << 5; return (float)(gTabSeed & 0xFFFF) / 32768.f - 1.f; }
+static void genTables2(void) {
+	for (int f = 0; f < TFR; f++) {
+		float x = (float)f / (TFR - 1), lv = mm_exp2(6.f - x * 5.f), g = 1.f + x * 7.f;
+		int hold = 1 + (int)(x * 31.f);
+		float rnd[16]; gTabSeed = 0x51ED + (u32)f * 131u; for (int k = 0; k < 16; k++) rnd[k] = trnd();
+		int perm[8] = {0, 1, 2, 3, 4, 5, 6, 7}; gTabSeed = 0x77AA; for (int k = 0; k < f / 2 && k < 8; k++) { int a = (int)((trnd() + 1.f) * 3.99f), b = 7 - a; int t = perm[a]; perm[a] = perm[b]; perm[b] = t; }
+		gTabSeed = 0xC0FFEE + (u32)f;
+		for (int i = 0; i < TLEN; i++) {
+			float ph = (float)i / TLEN, s = S1(ph), y;
+			#define W(n, v) gTables[n][f][i] = (v)
+			// CRUSH
+			W(8, qnt(s, lv)); W(9, qnt(SAW(ph), lv)); W(10, qnt(TRI(ph), lv));
+			{ float phq = (float)mfloor(ph * (float)(64 >> (f / 3))) / (float)(64 >> (f / 3)); W(11, sq(phq + 0.001f, 0.5f) * 0.5f + S1(phq) * 0.5f); }
+			W(12, qnt((s + 0.5f * S1(ph * 2) + 0.3f * S1(ph * 3) + 0.2f * S1(ph * 4)) * 0.5f, lv));
+			W(13, qnt(gTables[2][f][i], lv));
+			W(14, qnt(mm_sin(2 * PI * ph + 2.f * S1(ph * 2)), lv));
+			{ int ih = (i / hold) * hold; W(15, S1((float)ih / TLEN)); }
+			// FOLD
+			W(16, fold(s * g)); W(17, fold(TRI(ph) * g)); W(18, fold(SAW(ph) * g)); W(19, fold((s + 0.5f * S1(ph * 2)) * g));
+			W(20, fold(s * g + x * 0.8f)); W(21, fold((s + 0.4f * S1(ph * 3) + 0.25f * S1(ph * 5)) * g)); W(22, fold((s + 0.3f * S1(ph * 3)) * g * 1.2f));
+			y = s * g; y = y - 2.f * (float)mfloor((y + 1.f) * 0.5f); W(23, y);
+			// SHAPER
+			W(24, mtanh(s * (1.f + x * 10.f))); y = s * (1.f + x * 6.f); W(25, y > 1 ? 1 : y < -1 ? -1 : y);
+			W(26, s + (2.f * s * s - 1.f - s) * x); W(27, s + (4.f * s * s * s - 3.f * s - s) * x);
+			{ float s3 = s * s * s, s5 = s3 * s * s; W(28, s + (16.f * s5 - 20.f * s3 + 5.f * s - s) * x); }
+			W(29, s / (fabsf_(s) + 0.02f + (1.f - x) * 0.98f));   // toward a square
+			W(30, s + (fabsf_(s) * 2.f - 1.f - s) * x);
+			W(31, s * (1.f + x * 2.f) - x * 1.6f * s * s * s);
+			// DUTY
+			W(32, sq(ph, 0.5f + x * 0.46f));
+			{ float w = 1.f - x * 0.9f; W(33, ph < w ? 2.f * ph / w - 1.f : -1.f); }
+			{ float w = 0.5f - x * 0.45f; W(34, sq(ph * 2.f, w) * (ph < 0.5f ? 1.f : 0.5f)); W(35, sq(ph * 3.f, w) * (ph < 0.34f ? 1.f : ph < 0.67f ? 0.7f : 0.4f)); }
+			{ float k = 2.f + x * 14.f; W(36, (float)mfloor(ph * k) / k * 2.f - 1.f); }
+			{ float w = 1.f - x * 0.85f; W(37, ph < w ? S1(ph / w) : 0.f); }
+			W(38, SAW(ph) - SAW(ph + 0.5f - x * 0.48f));
+			{ float a = 0.5f - x * 0.48f; W(39, ph < a ? 2.f * ph / a - 1.f : 1.f - 2.f * (ph - a) / (1.f - a)); }
+			// MORPH
+			W(40, s + (SAW(ph) - s) * x); W(41, SAW(ph) + (sq(ph, 0.5f) - SAW(ph)) * x); W(42, sq(ph, 0.5f) + (TRI(ph) - sq(ph, 0.5f)) * x);
+			W(43, TRI(ph) + (s - TRI(ph)) * x); W(44, s + (sq(ph, 0.5f) - s) * x);
+			{ static const float F1[5] = {7.3f, 5.3f, 2.7f, 5.7f, 3.0f}, F2[5] = {11.f, 18.f, 22.f, 8.5f, 7.f};   // A E I O U, in harmonics of a low voice
+			  float u = x * 4.f; int k0 = (int)u; if (k0 > 3) k0 = 3; float w = u - (float)k0, c1 = F1[k0] + (F1[k0 + 1] - F1[k0]) * w, c2 = F2[k0] + (F2[k0 + 1] - F2[k0]) * w, m = 0;
+			  for (int h = 1; h <= 26; h++) { float d1 = ((float)h - c1) / 1.6f, d2 = ((float)h - c2) / 2.4f; m += (mm_exp2(-d1 * d1 * 1.44f) + 0.6f * mm_exp2(-d2 * d2 * 1.44f) + 0.15f / (float)h) * S1(ph * (float)h); }
+			  W(45, m); }
+			W(46, mm_sin(2 * PI * ph + x * 4.f * S1(ph * 4.f)) * (1.f - 0.3f * x) + 0.3f * x * S1(ph * 7.f));
+			{ float q = frc(ph * (1.f + 7.f * x)); W(47, (2.f * q - 1.f) * (1.f - ph * 0.3f)); }
+			// FORMULA
+			W(48, mm_sin(2 * PI * ph + x * 3.f * s));
+			{ float a = fabsf_(s), m = a; for (int k = 0; k < (int)(x * 6.f); k++) m *= a; W(49, s < 0 ? -m : m); }
+			{ float m = 0; int nh = 1 + f; for (int h = 0; h < nh; h++) { int k = 2 * h + 1; m += S1(ph * (float)k) / (float)k; } W(50, m); }
+			{ float m = s; int nh = f; for (int h = 1; h <= nh; h++) m += S1(ph * (float)(2 * h)) / (float)(2 * h) * 1.5f; W(51, m); }
+			W(52, mm_sin(2 * PI * ph + x * 5.f * S1(ph * 2.f))); W(53, mm_sin(2 * PI * ph + x * 5.f * S1(ph * 3.f)));
+			W(54, x < 0.01f ? s : s * S1(ph * (float)(1 + (int)(x * 7.f + 0.5f))));
+			{ float d = 0.5f - x * 0.45f, p2 = ph < d ? ph * 0.5f / d : 0.5f + (ph - d) * 0.5f / (1.f - d); W(55, -mm_sin(2 * PI * p2 + PI * 0.5f)); }
+			// GLITCH
+			{ int ns = 2 + f; W(56, rnd[(i * ns / TLEN) % 16]); }
+			{ int blk = 1 + (int)((rnd[(i * 8 / TLEN) % 16] + 1.f) * (1.f + x * 20.f)); int ih = (i / blk) * blk; W(57, S1((float)ih / TLEN)); }
+			{ int v8 = (int)(s * 127.f); int mask = 0xFF << (int)(x * 6.f); W(58, (float)(v8 & mask) / 127.f); }
+			{ int a = (int)(SAW(ph) * 127.f) & 0xFF, b = (int)((s * 127.f) * x) & 0xFF; W(59, (float)((signed char)(a ^ b)) / 127.f); }
+			{ int seg = i * 8 / TLEN, from = perm[seg]; W(60, S1(((float)from + (float)(i % (TLEN / 8)) / (float)(TLEN / 8)) / 8.f)); }
+			{ int seg = i * 16 / TLEN; W(61, rnd[seg] < -1.f + x * 1.4f ? 0.f : s); }
+			W(62, s * (1.f - x) + trnd() * x * 0.8f);
+			W(63, S1(ph * (1.f + x * 8.f * ph)));   // a chirp inside the cycle
+			#undef W
+		}
+		for (int t = NTAB8; t < NTAB; t++) normFrame(gTables[t][f]);
+	}
+}
+
 static void genTables(void) {
 	for (int f = 0; f < TFR; f++) {
 		float x = (float)f / (TFR - 1);
@@ -338,8 +484,9 @@ static void genTables(void) {
 		// GRIT: random cycles, smooth at the bottom, raw at the top
 		{ u32 sd = 0xABCD + (u32)f * 7919u; float y = 0, a = 0.03f + x * x * 0.97f;
 		  for (int r = 0; r < 2; r++) for (int i = 0; i < TLEN; i++) { sd ^= sd << 13; sd ^= sd >> 17; sd ^= sd << 5; float n = (float)(int)sd * (1.f / 2147483648.f); y += (n - y) * a; if (r) gTables[7][f][i] = y; } }
-		for (int t = 0; t < NTAB; t++) normFrame(gTables[t][f]);
+		for (int t = 0; t < NTAB8; t++) normFrame(gTables[t][f]);
 	}
+	genTables2();
 }
 
 // ---------------------------------------------------------------- voices
@@ -369,6 +516,15 @@ typedef struct {
 	float incB, incW, fpos;
 	Syr sy;
 	Bass bs;
+	// Phase 1 (CyDrums' engine): OSC 2, scan modes, noise colour, tick, filter with its envelope, mod envelope
+	float phW2, incW2, fpos2, pos2, scan2, st1, st2, semi2, lO2, aO2, cO2, fm2, fmMod; const float (*tab2)[TLEN];
+	int sm1, sm2; long rIdx[2]; float rCur[2], rPrev[2];
+	int ntype; float pk0, pk1, pk2, brown, prevN, rlo, rbd, ncolor;
+	float lT, aT, cT, phT, incT;
+	int ftype; float fcut, fres, fA, fenvAmt, fkey, fic1, fic2, fa1, fa2, fa3, fk;
+	float fe, fAtkInc, fDecC; int fStage;
+	int mdest; float mamt, me, mAtkInc, mDecC; int mStage;
+	float mW, mN, mO2, keyNote;
 } Voice;
 static Voice gV[NTRK][2];
 // ---------------------------------------------------------------- DRUM: Syrup's drum engine, played live
@@ -628,12 +784,52 @@ static void bassStart(Voice* v, int t, const float* P, float midi, float vel, co
 long gHitLog[256]; int gHitN; static int gChunkAt;
 #endif
 
+static float scanOff(Voice* v, int k) {   // where a scan mode has the position (0..1 of its depth), at the voice's time
+	int m = k ? v->sm2 : v->sm1; float st = k ? v->st2 : v->st1, t = (float)v->t / SR, u = t / (st > 0.001f ? st : 0.001f);
+	switch (m) {
+	case 1: return u < 1 ? u : 1;   // FWD
+	case 2: return u < 1 ? 1 - u : 0;   // REV
+	case 3: return frc(u);   // SAW (loops)
+	case 4: return 1 - frc(u);   // RAMP down
+	case 5: return TRI(u) * 0.5f + 0.5f;   // TRI
+	case 6: return 0.5f + 0.5f * sinT(frc(u));   // SINE
+	case 7: case 8: {   // RANDOM (sample and hold), SMOOTH (glides between)
+		long ix = (long)u; if (ix != v->rIdx[k]) { v->rIdx[k] = ix; v->rPrev[k] = v->rCur[k]; v->rCur[k] = (noise1() + 1.f) * 0.5f; }
+		if (m == 7) return v->rCur[k]; float w = frc(u); return v->rPrev[k] + (v->rCur[k] - v->rPrev[k]) * w; }
+	case 9: case 10: case 11: case 12: { static const float N[4] = {2, 3, 4, 8}; float n = N[m - 9], q = (float)mfloor((u < 0.9999f ? u : 0.9999f) * n) / (n - 1.f); return q > 1 ? 1 : q; }
+	case 13: { float b = sinT(frc(u * 0.5f)); b = b < 0 ? -b : b; return b * mm_exp2(-u * 0.7f); }   // BOUNCE
+	case 14: return 1.f - mm_exp2(-u * 4.3f);   // EXP
+	case 15: { float a = u < 1 ? u : 1; return a * a * a; }   // LOG
+	default: return k ? v->es : v->es;   // SWEEP: from the far end, back to POS
+	}
+}
+static inline float envStep(float* e, int* stage, float atkInc, float decC) {   // an AD envelope, a control block at a time
+	if (*stage == 0) { *e += atkInc; if (*e >= 1.f) { *e = 1.f; *stage = 1; } } else *e *= decC;
+	return *e;
+}
+static inline float tanTurns(float ph) { return sinT(ph) / sinT(0.25f - ph); }   // tan(2 pi ph), ph < 0.25
 static void voiceCtrl(Voice* v) {
-	float f = v->base * mm_exp2(v->drop * v->ep * (1.f / 12.f));
+	float me = v->mdest >= 0 ? envStep(&v->me, &v->mStage, v->mAtkInc, v->mDecC) * v->mamt : 0;
+	int md = v->mdest;
+	float f = v->base * mm_exp2((v->drop * v->ep + (md == 0 ? me * 48.f : 0)) * (1.f / 12.f));
 	if (f > SR * 0.45f) f = SR * 0.45f;
 	v->incB = f / SR; v->incW = f * v->woct / SR;
 	if (v->incW > 0.5f) v->incW = 0.5f;
-	v->fpos = clampf(v->pos + v->scan * v->es, 0.f, 1.f) * (TFR - 1);
+	v->fpos = clampf(v->pos + v->scan * scanOff(v, 0) + (md == 1 ? me : 0), 0.f, 1.f) * (TFR - 1);
+	if (v->lO2 > 0) {
+		float f2 = f * mm_exp2((v->semi2 + (md == 3 ? me * 48.f : 0)) * (1.f / 12.f)) / SR; v->incW2 = f2 > 0.5f ? 0.5f : f2;
+		v->fpos2 = clampf(v->pos2 + v->scan2 * scanOff(v, 1) + (md == 2 ? me : 0), 0.f, 1.f) * (TFR - 1);
+	}
+	v->fmMod = md == 4 ? me * 1.5f : 0;
+	v->mW = md == 9 ? clampf(1.f + me, 0, 2) : 1; v->mN = md == 8 ? clampf(1.f + me, 0, 2) : 1; v->mO2 = md == 7 ? clampf(1.f + me, 0, 2) : 1;
+	if (md == 6) { float fc = v->ncolor * mm_exp2(me * 4.f); if (fc > SR * 0.3f) fc = SR * 0.3f; v->nf = 2.f * sinT(fc / (4.f * SR)); }
+	if (v->ftype) {   // the filter: cutoff from its knob, its envelope, key tracking and the mod envelope (in octaves)
+		float fe = envStep(&v->fe, &v->fStage, v->fAtkInc, v->fDecC);
+		float fc = 20.f * mm_exp2(v->fcut * 9.966f + fe * v->fenvAmt + v->fkey * v->keyNote * (1.f / 12.f) + (md == 5 ? me * 8.f : 0));
+		if (fc < 20.f) fc = 20.f; if (fc > SR * 0.45f) fc = SR * 0.45f;
+		float g = tanTurns(fc / (2.f * SR)), k = v->fk;
+		v->fa1 = 1.f / (1.f + g * (g + k)); v->fa2 = g * v->fa1; v->fa3 = g * v->fa2;
+	}
 	v->ep *= v->pc16; v->es *= v->sc16;
 	if (v->sy.on) syCtrl(v);
 	if (v->bs.on) bassCtrl(v);
@@ -695,6 +891,21 @@ static void voiceStart(int t, float vel, const Step* st, int si) {
 	{ float fc = colorHz(P[P_FILTER]); if (fc > SR * 0.22f) fc = SR * 0.22f; v->ff = 2.f * mm_sin(PI * fc / (2.f * SR)); }
 	{ float pan = P[P_PAN], lev = P[P_LEVEL] * P[P_LEVEL] * 1.3f; v->gl = lev * mm_sin(PI * 0.5f * (1.f - pan)) * 1.414f; v->gr = lev * mm_sin(PI * 0.5f * pan) * 1.414f; }
 	v->send = P[P_SEND] * P[P_SEND];
+	{   // Phase 1: OSC 2, scan modes, noise colour, tick, filter, mod envelope
+		v->sm1 = pstep(P[P_O1SMODE], NSMODE); v->st1 = tScan(P[P_STIME]) * 4.f; v->rIdx[0] = v->rIdx[1] = -1;
+		v->lO2 = P[P_O2] * P[P_O2];
+		v->tab2 = (const float (*)[TLEN])gTables[pstep(P[P_O2TAB], NTAB)]; v->pos2 = P[P_O2POS]; v->scan2 = (P[P_O2SCAN] - 0.5f) * 2.f;
+		v->st2 = tScan(P[P_O2STIME]) * 4.f; v->sm2 = pstep(P[P_O2SMODE], NSMODE); v->semi2 = (float)(pstep(P[P_O2SEMI], 49) - 24) + (P[P_O2FINE] - 0.5f);
+		v->aO2 = 1; v->cO2 = coef60(tDecay(P[P_O2DEC]), 1); v->fm2 = P[P_O2FM] * P[P_O2FM] * 1.5f; v->phW2 = 0.25f;
+		v->ntype = pstep(P[P_NTYPE], NNTYPE); v->ncolor = colorHz(P[P_COLOR]);
+		v->lT = P[P_TICK] * 0.9f; v->aT = 1; v->cT = coef60(0.0005f * mm_exp2(P[P_TDEC] * 6.f), 1); v->incT = tickHz(P[P_TTONE]) / SR; v->phT = 0;
+		v->ftype = pstep(P[P_FTYPE], NFTYPE); v->fcut = P[P_FCUT]; v->fres = P[P_FRES]; v->fenvAmt = (P[P_FENV] - 0.5f) * 16.f; v->fkey = P[P_FKEY];
+		v->fA = mm_exp2((P[P_FGAIN] - 0.5f) * 36.f / 6.0206f); v->fk = 2.f - 1.96f * v->fres;
+		v->fe = 0; v->fStage = 0; v->fAtkInc = (float)CTRL / (envAtk(P[P_FATK]) * SR); v->fDecC = coef60(envDec(P[P_FDEC]), CTRL);
+		v->mamt = (P[P_MAMT] - 0.5f) * 2.f; v->mdest = (v->mamt > 0.01f || v->mamt < -0.01f) ? pstep(P[P_MDEST], NMDEST) : -1;
+		v->me = 0; v->mStage = 0; v->mAtkInc = (float)CTRL / (envAtk(P[P_MATK]) * SR); v->mDecC = coef60(envDec(P[P_MDEC]), CTRL);
+		v->mW = v->mN = v->mO2 = 1; v->keyNote = tuneMidi(tune) + semis - 60.f;
+	}
 	syStart(v, P, tuneMidi(tune) - 60.f + semis);
 	{   // the 303 layer: held for half a step, or right up to the next one when that one slides; a pad holds it
 		int gate, g = st && st->gate ? st->gate : pstep(P[P_GATE], 33);
@@ -730,12 +941,21 @@ static void voiceRun(Voice* v, int off, int n) {
 		else { float tri = pb < 0.25f ? 4.f * pb : pb < 0.75f ? 2.f - 4.f * pb : 4.f * pb - 4.f; float q = pb < 0.5f ? 1.f : -1.f; b = tri + (q - tri) * (v->shape - 0.5f) * 2.f; }
 		v->phB += v->incB; if (v->phB >= 1.f) v->phB -= 1.f;
 		// wavetable, phase bent by the body (FM)
-		float pw = v->phW + b * v->fm; pw -= (float)mfloor(pw);
+		float pw = v->phW + b * (v->fm + v->fmMod); pw -= (float)mfloor(pw);
 		float x = pw * TLEN; int ix = (int)x; float fx = x - (float)ix; int ix1 = (ix + 1) & (TLEN - 1); ix &= TLEN - 1;
 		int fi = (int)v->fpos; float ff = v->fpos - (float)fi; int fi1 = fi + 1 < TFR ? fi + 1 : fi;
 		const float* A = v->tab[fi]; const float* B = v->tab[fi1];
 		float wa = A[ix] + (A[ix1] - A[ix]) * fx, wb = B[ix] + (B[ix1] - B[ix]) * fx, w = wa + (wb - wa) * ff;
 		v->phW += v->incW; if (v->phW >= 1.f) v->phW -= 1.f;
+		float w2 = 0;
+		if (v->lO2 > 0) {   // OSC 2
+			float p2 = v->phW2 + b * v->fm2; p2 -= (float)mfloor(p2);
+			float x2 = p2 * TLEN; int j = (int)x2; float fj = x2 - (float)j; int j1 = (j + 1) & (TLEN - 1); j &= TLEN - 1;
+			int gi = (int)v->fpos2; float gf = v->fpos2 - (float)gi; int gi1 = gi + 1 < TFR ? gi + 1 : gi;
+			const float* A2 = v->tab2[gi]; const float* B2 = v->tab2[gi1];
+			float a2 = A2[j] + (A2[j1] - A2[j]) * fj, b2 = B2[j] + (B2[j1] - B2[j]) * fj; w2 = (a2 + (b2 - a2) * gf) * v->aO2;
+			v->phW2 += v->incW2; if (v->phW2 >= 1.f) v->phW2 -= 1.f; v->aO2 *= v->cO2;
+		}
 		// noise through its filter
 		float nOut;
 		if (v->nmode == 3 || v->nmode == 4) {   // chip noise: a 15-bit LFSR (GB7: the short 7-bit loop, metallic), clocked by COLOR
@@ -745,6 +965,12 @@ static void voiceRun(Voice* v, int off, int n) {
 		} else {
 			float hi = 0;
 			float src = nz;
+			switch (v->ntype) {   // NOISE COLOUR
+			case 1: v->pk0 = 0.99765f * v->pk0 + nz * 0.099046f; v->pk1 = 0.963f * v->pk1 + nz * 0.2965164f; v->pk2 = 0.57f * v->pk2 + nz * 1.0526913f; src = (v->pk0 + v->pk1 + v->pk2 + nz * 0.1848f) * 0.3f; break;   // PINK
+			case 2: v->brown = (v->brown + 0.02f * nz) * (1.f / 1.02f); src = v->brown * 3.5f; break;   // BROWN
+			case 3: src = (nz - v->prevN) * 0.5f; v->prevN = nz; break;   // PURPLE
+			case 4: { float rf = v->nf > 0.9f ? 0.9f : v->nf, hh = nz - v->rlo - 0.06f * v->rbd; v->rbd += rf * hh; v->rlo += rf * v->rbd; src = v->rbd * 0.35f; break; }   // RES: rings at COLOR
+			}
 			if (v->nmode >= 5) {   // squares at clangy, unrelated frequencies: the 808's metal
 				src = 0; int nk = v->nmode == 5 ? 6 : 2;
 				for (int k = 0; k < nk; k++) { v->mph[k] += v->minc[k]; if (v->mph[k] >= 1.f) v->mph[k] -= 1.f; src += v->mph[k] < 0.5f ? 1.f : -1.f; }
@@ -763,9 +989,20 @@ static void voiceRun(Voice* v, int off, int n) {
 		float att = v->t < 24 ? (float)(v->t + 1) * (1.f / 24.f) : 1.f;
 		float aW = v->aW, aB = v->aB, aN = v->aN;
 		if (v->stepEnv) { aW = (float)(int)(aW * 15.f) * (1.f / 15.f); aB = (float)(int)(aB * 15.f) * (1.f / 15.f); aN = (float)(int)(aN * 15.f) * (1.f / 15.f); }   // 4-bit volume, like the old chips
-		float y = (w * v->lW * aW + b * v->lB * aB) * att + nOut * v->lN * aN + nz * v->lC * v->aC;
+		float y = (w * v->lW * aW * v->mW + b * v->lB * aB + w2 * v->lO2 * v->mO2) * att + nOut * v->lN * aN * v->mN + nz * v->lC * v->aC;
+		if (v->lT > 0 && v->aT > 0.0001f) { y += (sinT(v->phT) + (v->t == 0 ? 0.6f : 0)) * v->aT * v->lT; v->phT += v->incT; if (v->phT >= 1.f) v->phT -= 1.f; v->aT *= v->cT; }   // TICK
 		if (v->sy.on) y += syRun(v) * v->sy.lS;
 		if (v->bs.on) y += bassRun(v);
+		if (v->ftype) {   // FILTER: a state variable (Zavalishin's TPT), its outputs mixed for each type
+			float v3 = y - v->fic2, v1 = v->fa1 * v->fic1 + v->fa2 * v3, v2 = v->fic2 + v->fa2 * v->fic1 + v->fa3 * v3;
+			v->fic1 = 2.f * v1 - v->fic1; v->fic2 = 2.f * v2 - v->fic2;
+			float lp = v2, bp = v1, hp = y - v->fk * v1 - v2;
+			switch (v->ftype) {
+			case 1: y = lp; break; case 2: y = hp; break; case 3: y = bp * v->fk; break;
+			case 4: y = y + (v->fA - 1.f) * lp; break; case 5: y = y + (v->fA - 1.f) * hp; break;
+			default: y = y + (v->fA - 1.f) * v->fk * bp;
+			}
+		}
 		if (v->filt) for (int o = 0; o < 2; o++) { float h2 = y - v->flo - 1.1f * v->fbd; v->fbd += v->ff * h2; v->flo += v->ff * v->fbd; }
 		if (v->filt) y = v->flo;
 		switch (v->dtype) {   // DRIVE: SOFT (tanh), OD (DaisySP overdrive), FOLD (DaisySP wavefolder), TAPE (Airwindows saturation)
@@ -782,7 +1019,7 @@ static void voiceRun(Voice* v, int off, int n) {
 		gBusL[i] += y * v->gl; gBusR[i] += y * v->gr; gSend[i] += y * v->send;
 		v->t++;
 	}
-	float lvl = v->aW * v->lW + v->aB * v->lB + v->aN * v->lN + v->aC * v->lC;
+	float lvl = v->aW * v->lW + v->aB * v->lB + v->aN * v->lN + v->aC * v->lC + v->aO2 * v->lO2 + v->aT * v->lT;
 	if ((v->t > 64 && lvl * v->fade < 0.00005f && !v->burstLeft && !v->sy.on && !v->bs.on) || v->fade < 0.0001f) v->on = 0;
 }
 
@@ -1204,8 +1441,16 @@ static const int ROLE_SND[NTRK] = {0, 1, 4, 2, 3, 6, 8, 9};   // the DRUM row's 
 static void bassRowDefault(float* p) {   // 303 off; SQUELCH as Syrup has it
 	p[P_BASS] = 0; p[P_BWAVE] = 0; p[P_BCUT] = 0.45f; p[P_BRES] = 0.55f; p[P_BENV] = 0.45f; p[P_BDEC] = 0.431f; p[P_BACC] = 0.5f; p[P_GLIDE] = 0.35f;
 }
+static void p1RowDefault(float* p) {   // OSC 2 off, scans as before, white noise, no tick, filter OFF, mod envelope at 0
+	for (int k = P_SEQ8; k <= P_SEQ15; k++) p[k] = 0;
+	p[P_O2] = 0; p[P_O2TAB] = 0; p[P_O2POS] = 0; p[P_O2SEMI] = 0.5f; p[P_O2FINE] = 0.5f; p[P_O2SCAN] = 0.5f; p[P_O2STIME] = 0.5f; p[P_O2SMODE] = 0;
+	p[P_O1SMODE] = 0; p[P_O2DEC] = 0.5f; p[P_O2FM] = 0; p[P_NTYPE] = 0; p[P_TICK] = 0; p[P_TTONE] = 0.6f; p[P_TDEC] = 0.4f; p[P_OSC7] = 0;
+	p[P_FTYPE] = 0; p[P_FCUT] = 0.8f; p[P_FRES] = 0.2f; p[P_FGAIN] = 0.5f; p[P_FENV] = 0.5f; p[P_FATK] = 0; p[P_FDEC] = 0.4f; p[P_FKEY] = 0;
+	p[P_MDEST] = 0; p[P_MAMT] = 0.5f; p[P_MATK] = 0; p[P_MDEC] = 0.4f; p[P_FLT4] = p[P_FLT5] = p[P_FLT6] = p[P_FLT7] = 0;
+}
 static void seqRowDefault(float* p) {   // forward, random in single steps, the global swing, every hit, AUTO gate
 	p[P_DIR] = 0; p[P_RNDSTP] = 0; p[P_TSWING] = 0; p[P_DICE] = 1.f; p[P_GATE] = 0; p[P_SEQ5] = p[P_SEQ6] = p[P_SEQ7] = 0;
+	p1RowDefault(p);
 }
 static void drumRowDefault(float* p, int t) {   // DRUM layer off, the kit's drum for this track, the SOUND knobs centred
 	p[P_SYR] = 0; p[P_SKIT] = 0; p[P_SSND] = (float)ROLE_SND[t & 7] / (NSSND - 1);
@@ -1216,7 +1461,8 @@ void engKitPreset(Song* s, int t, int kind) {
 	for (int k = 0; k < NP5; k++) s->p[t][k] = KIT[kind][k];
 	drumRowDefault(s->p[t], kind);
 	{ static const int R5[5] = {9, 8, 7, 6, 5}; float* q = s->p[t];   // this table keeps the old LEN (of 32) and RATE (of 5)
-	  q[P_LEN] = (float)pstep(q[P_LEN], NSTEP7) / (float)(NSTEP - 1); q[P_RATE] = (float)R5[pstep(q[P_RATE], 5)] / (float)(NRATE - 1); }
+	  q[P_LEN] = (float)pstep(q[P_LEN], NSTEP7) / (float)(NSTEP - 1); q[P_RATE] = (float)R5[pstep(q[P_RATE], 5)] / (float)(NRATE - 1);
+	  q[P_TABLE] = (float)pstep(q[P_TABLE], NTAB8) / (float)(NTAB - 1); }
 	mm_str(s->name[t], 8, KITN[kind], 0, 0);
 }
 
@@ -1268,8 +1514,12 @@ static void seqFix(Song* s, const u8* dir) {   // a song from before MOL8: LEN w
 		seqRowDefault(p); if (dir) p[P_DIR] = (float)(dir[t] % 4) / (float)(NDIR - 1);
 	}
 }
+static void tableFix(Song* s) {   // before MOL9 there were 8 tables
+	for (int t = 0; t < NTRK; t++) s->p[t][P_TABLE] = (float)pstep(s->p[t][P_TABLE], NTAB8) / (float)(NTAB - 1);
+}
+static void patCopy(Pattern* d, const Pattern* o) { *d = *o; }
 #define UPGRADE(o, NPX, W) do { Song* s = &gSong; mm_set(s, 0, sizeof(*s)); s->magic = SONG_MAGIC; mm_cpy(s->name, o.name, sizeof(o.name)); \
-	for (int t = 0; t < NTRK; t++) { if (NPX <= NP5) drumRowDefault(s->p[t], t); else if (NPX <= NP6) bassRowDefault(s->p[t]); for (int k = 0; k < NPX; k++) s->p[t][k] = o.p[t][k]; } \
+	for (int t = 0; t < NTRK; t++) { if (NPX <= NP5) drumRowDefault(s->p[t], t); else if (NPX <= NP6) { bassRowDefault(s->p[t]); seqRowDefault(s->p[t]); } else if (NPX <= NP7) seqRowDefault(s->p[t]); else p1RowDefault(s->p[t]); for (int k = 0; k < NPX; k++) s->p[t][k] = o.p[t][k]; } \
 	mm_cpy(s->m, o.m, sizeof(o.m)); for (int q = 0; q < NPAT; q++) W(&s->pat[q], &o.pat[q]); s->curPat = o.curPat; s->mute = o.mute; \
 	mm_cpy(s->x, o.x, sizeof(o.x)); mm_cpy(s->dtype, o.dtype, sizeof(o.dtype)); mm_cpy(s->locks, o.locks, sizeof(o.locks)); mm_cpy(s->nlocks, o.nlocks, sizeof(o.nlocks)); \
 	s->xyTarget[0] = o.xyTarget[0]; s->xyTarget[1] = o.xyTarget[1]; s->tc = o.tc; s->tcStrength = o.tcStrength; } while (0)
@@ -1289,13 +1539,17 @@ void engInit(float sampleRate) {
 			mm_set(o.locks, 0, sizeof(o.locks)); mm_set(o.nlocks, 0, sizeof(o.nlocks));
 			o.xyTarget[0] = XYT_POS; o.xyTarget[1] = XYT_TUNE; o.tc = TC_16; o.tcStrength = 100;
 		}
-		UPGRADE(o, NP5, patWiden6); seqFix(&gSong, 0);   // > MOL8: the DRUM and 303 rows off, no notes
+		UPGRADE(o, NP5, patWiden6); seqFix(&gSong, 0); tableFix(&gSong);   // > MOL8: the DRUM and 303 rows off, no notes
 	} else if (gSong.magic == SONG_MAGIC_MOL6) {
 		static Song6 o; mm_cpy(&o, &gSong, sizeof(o));
-		UPGRADE(o, NP6, patWiden6); seqFix(&gSong, 0); mm_cpy(gSong.opt, o.opt, sizeof(o.opt));   // > MOL8: the 303 row off, no notes
+		UPGRADE(o, NP6, patWiden6); seqFix(&gSong, 0); tableFix(&gSong); mm_cpy(gSong.opt, o.opt, sizeof(o.opt));   // > MOL8: the 303 row off, no notes
 	} else if (gSong.magic == SONG_MAGIC_MOL7) {
 		static Song7 o; mm_cpy(&o, &gSong, sizeof(o));
-		UPGRADE(o, NP7, patWiden7); seqFix(&gSong, o.dir); mm_cpy(gSong.opt, o.opt, sizeof(o.opt));   // > MOL8: 128 steps, the SEQ row
+		UPGRADE(o, NP7, patWiden7); seqFix(&gSong, o.dir); tableFix(&gSong); mm_cpy(gSong.opt, o.opt, sizeof(o.opt));   // > MOL8: 128 steps, the SEQ row
+		mm_cpy(gSong.chainPat, o.chainPat, sizeof(o.chainPat)); mm_cpy(gSong.chainRep, o.chainRep, sizeof(o.chainRep)); gSong.chainN = o.chainN; gSong.chainLoop = o.chainLoop; gSong.songOn = o.songOn;
+	} else if (gSong.magic == SONG_MAGIC_MOL8) {
+		static Song8 o; mm_cpy(&o, &gSong, sizeof(o));
+		UPGRADE(o, NP8, patCopy); tableFix(&gSong); mm_cpy(gSong.opt, o.opt, sizeof(o.opt));   // > MOL9: OSC 2, the filter and mod envelope off
 		mm_cpy(gSong.chainPat, o.chainPat, sizeof(o.chainPat)); mm_cpy(gSong.chainRep, o.chainRep, sizeof(o.chainRep)); gSong.chainN = o.chainN; gSong.chainLoop = o.chainLoop; gSong.songOn = o.songOn;
 	}
 	if (gSong.magic == SONG_MAGIC && !gSong.opt[OPT_SET]) optDefault(&gSong);   // MIDI and the click: not set yet

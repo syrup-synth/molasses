@@ -4,13 +4,16 @@
 #   1 KICK  2 SNARE  3 CLAP  4 CLOSED HAT  5 OPEN HAT  6 TOM / LOW  7 PERC  8 FX
 import math, os
 
-NP = 56
+NP = 96
 P = dict(TABLE=0, POS=1, SCAN=2, STIME=3, FM=4, WAVE=5, WOCT=6, WDEC=7, TUNE=8, DROP=9, PTIME=10, SHAPE=11, BODY=12,
          DECAY=13, CLICK=14, DRIVE=15, NOISE=16, NDEC=17, COLOR=18, RES=19, NMODE=20, BURST=21, FILTER=22, CRUSH=23,
          LEVEL=24, PAN=25, SEND=26, CHOKE=27, VEL=28, LEN=29, RATE=30, XY=31,
          SYR=32, SKIT=33, SSND=34, PENV=35, PDEC=36, SDEC=37, STONE=38, SDRV=39,
          BASS=40, BWAVE=41, BCUT=42, BRES=43, BENV=44, BDEC=45, BACC=46, GLIDE=47,
-         DIR=48, RNDSTP=49, TSWING=50, DICE=51, GATE=52)
+         DIR=48, RNDSTP=49, TSWING=50, DICE=51, GATE=52,
+         O2=64, O2TAB=65, O2POS=66, O2SEMI=67, O2FINE=68, O2SCAN=69, O2STIME=70, O2SMODE=71,
+         O1SMODE=72, O2DEC=73, O2FM=74, NTYPE=75, TICK=76, TTONE=77, TDEC=78,
+         FTYPE=80, FCUT=81, FRES=82, FGAIN=83, FENV=84, FATK=85, FDEC=86, FKEY=87, MDEST=88, MAMT=89, MATK=90, MDEC=91)
 SKITS = ["808", "909", "LOFI", "CHIP", "PERC", "WAVE"]
 ROLE_SND = [0, 1, 4, 2, 3, 6, 8, 9]
 TABLES = ["BASIC", "METAL", "FORMANT", "HARMONIC", "FOLD", "PULSE", "BITS", "GRIT"]
@@ -22,9 +25,9 @@ def voice(name, table="BASIC", pos=0.0, scan=0.0, sweep=0.03, fm=0.0, wave=0.0, 
           noise=0.0, ndec=0.1, color=4000, res=0.2, mode="HP", burst=0, filt=None, crush=0.0,
           level=0.75, pan=0.0, send=0.3, choke=0, vel=0.6, xy=0.4,
           drum=0.0, skit="808", snd=None, penv=0, pdec=0.04, sdec=1.0, stone=0.0, sdrv=0.0,
-          bass=0.0, bwave="SQUELCH", cut=0.45, bres=0.55, env=0.45, bdec=0.18, acc=0.5, glide=0.35):
+          bass=0.0, bwave="SQUELCH", cut=0.45, bres=0.55, env=0.45, bdec=0.18, acc=0.5, glide=0.35, ex=None):
     p = [0.0] * NP
-    p[P["TABLE"]] = TABLES.index(table) / 7
+    p[P["TABLE"]] = TABLES.index(table) / 63
     p[P["POS"]] = pos; p[P["SCAN"]] = cl(0.5 + scan / 2); p[P["STIME"]] = cl(lg(sweep / 0.004) / 8)
     p[P["FM"]] = fm; p[P["WAVE"]] = wave; p[P["WOCT"]] = (oct + 2) / 4; p[P["WDEC"]] = cl(lg(wdec / 0.05) / 5.32)
     p[P["TUNE"]] = cl((note - 24) / 72); p[P["DROP"]] = cl(drop / 48); p[P["PTIME"]] = cl(lg(fall / 0.004) / 6.6)
@@ -37,6 +40,16 @@ def voice(name, table="BASIC", pos=0.0, scan=0.0, sweep=0.03, fm=0.0, wave=0.0, 
     p[P["LEVEL"]] = level; p[P["PAN"]] = cl(0.5 + pan / 2); p[P["SEND"]] = send; p[P["CHOKE"]] = choke / 3
     p[P["VEL"]] = vel; p[P["LEN"]] = 15 / 127; p[P["RATE"]] = 7 / 11; p[P["XY"]] = xy   # 16 steps of 1/16
     p[P["DICE"]] = 1.0
+    # Phase 1 defaults: OSC 2 off, filter OFF, mod envelope at 0
+    for k, v in dict(O2SEMI=0.5, O2FINE=0.5, O2SCAN=0.5, O2STIME=0.5, O2DEC=0.5, TTONE=0.6, TDEC=0.4, FCUT=0.8, FRES=0.2, FGAIN=0.5, FENV=0.5, FDEC=0.4, MAMT=0.5, MDEC=0.4).items(): p[P[k]] = v
+    for k, v in (ex or {}).items():   # Phase 1 knobs, raw 0..1 (tables / modes by name)
+        if k in ("O2TAB",): v = ALLTABLES.index(v) / 63
+        elif k in ("O2SMODE", "O1SMODE"): v = SMODES.index(v) / 15
+        elif k == "FTYPE": v = ["OFF", "LPF", "HPF", "BPF", "LSF", "HSF", "PEQ"].index(v) / 6
+        elif k == "NTYPE": v = ["WHITE", "PINK", "BROWN", "PURPLE", "RES"].index(v) / 4
+        elif k == "MDEST": v = ["PITCH", "O1 POS", "O2 POS", "O2 PITCH", "FM", "CUTOFF", "N.COLOR", "O2 LVL", "NOISE", "WAVE"].index(v) / 9
+        elif k == "O2SEMI": v = (v + 24) / 48
+        p[P[k]] = v
     # DRUM: Syrup's drum engine (snd None = the track role's drum, filled in below)
     p[P["SYR"]] = drum; p[P["SKIT"]] = SKITS.index(skit) / 5; p[P["SSND"]] = -1 if snd is None else snd / 9
     p[P["PENV"]] = cl(0.5 + penv / 72); p[P["PDEC"]] = cl(lg(pdec / 0.002) / 8); p[P["SDEC"]] = cl(0.5 + lg(sdec) / 4)
@@ -46,6 +59,12 @@ def voice(name, table="BASIC", pos=0.0, scan=0.0, sweep=0.03, fm=0.0, wave=0.0, 
     p[P["BENV"]] = env; p[P["BDEC"]] = cl(lg(bdec / 0.03) / 6); p[P["BACC"]] = acc; p[P["GLIDE"]] = glide
     return (name[:5], p)
 
+SMODES = ["SWEEP", "FWD", "REV", "SAW", "RAMP", "TRI", "SINE", "RANDOM", "SMOOTH", "STEP 2", "STEP 3", "STEP 4", "STEP 8", "BOUNCE", "EXP", "LOG"]
+ALLTABLES = ["BASIC", "METAL", "FORMANT", "HARMONIC", "FOLD", "PULSE", "BITS", "GRIT",
+ "CR SINE", "CR SAW", "CR TRI", "CR SQUARE", "CR ORGAN", "CR VOX", "CR FM", "CR RATE", "FD SINE", "FD TRI", "FD SAW", "FD DUAL", "FD ASYM", "FD HARM", "FD PULSE", "FD WRAP",
+ "SH TANH", "SH HARD", "SH CHEBY2", "SH CHEBY3", "SH CHEBY5", "SH SIGN", "SH RECT", "SH CUBIC", "DT PULSE", "DT SAWPW", "DT DOUBLE", "DT TRIPLE", "DT STAIR", "DT GATE", "DT PWM", "DT SKEW",
+ "MO SIN-SAW", "MO SAW-SQR", "MO SQR-TRI", "MO TRI-SIN", "MO SIN-SQR", "MO VOWEL", "MO BELL", "MO SYNC", "FX SINSIN", "FX SIN3", "FX ODD", "FX EVEN", "FX FM2", "FX FM3", "FX RING", "FX PHASE",
+ "GL STEPS", "GL HOLD", "GL MASK", "GL XOR", "GL SHUF", "GL DROP", "GL NOISE", "GL CHIRP"]
 def B303(name="303", **kw):   # the 303 layer alone, tuned to C2 (a step's NOTE 60 = C2)
     kw.setdefault("level", 0.8); kw.setdefault("send", 0.15); kw.setdefault("vel", 0.9)
     return V(name, note=36, bass=0.9, **kw)
@@ -167,6 +186,22 @@ KITS += [
 ]
 KITS += [
  ("ACID", syrkit("909", extra=((6, "TOM"), (5, "RIM"), (9, "CRASH")))[:7] + [B303(bwave="SAW", cut=0.28, bres=0.78, env=0.55, bdec=0.25, acc=0.65)]),
+ ("CYBER", [   # Phase 1: two oscillators, scan modes, coloured noise, the filter and its envelope, the mod envelope
+   V("KICK", note=31, body=1.0, decay=0.55, click=0.2, drive=0.35, send=0.04, level=0.82,
+     ex=dict(O2=0.55, O2TAB="FX FM2", O2POS=0.5, O2SEMI=12, O2DEC=0.25, O2SMODE="EXP", O2SCAN=0.0, O2STIME=0.35, MDEST="PITCH", MAMT=0.82, MDEC=0.32, TICK=0.5, TTONE=0.7, TDEC=0.3)),
+   V("SNARE", body=0.6, note=52, decay=0.14, noise=1.0, ndec=0.25, color=3000, mode="HP", send=0.32, level=0.8,
+     ex=dict(NTYPE="PINK", O2=0.5, O2TAB="FD DUAL", O2POS=0.3, O2SEMI=7, O2DEC=0.3, FTYPE="BPF", FCUT=0.62, FRES=0.35, FENV=0.75, FDEC=0.35, TICK=0.4)),
+   V("CLAP", noise=1.0, ndec=0.3, color=1100, res=0.45, mode="BP", burst=3, send=0.5, level=0.8, ex=dict(NTYPE="RES", FTYPE="HPF", FCUT=0.42, FRES=0.3)),
+   V("CHAT", choke=1, pan=0.15, send=0.15, level=0.66, note=70,
+     ex=dict(O2=1.0, O2TAB="DT PWM", O2POS=0.4, O2SEMI=24, O2DEC=0.12, O2FM=0.7, O2SMODE="RANDOM", O2SCAN=1.0, O2STIME=0.15, FTYPE="HPF", FCUT=0.74, FRES=0.4)),
+   V("OHAT", choke=1, pan=-0.15, send=0.3, level=0.58, note=70,
+     ex=dict(O2=1.0, O2TAB="DT PWM", O2POS=0.4, O2SEMI=24, O2DEC=0.6, O2FM=0.7, O2SMODE="RANDOM", O2SCAN=1.0, O2STIME=0.15, FTYPE="HPF", FCUT=0.72, FRES=0.45, FENV=0.35, FDEC=0.5)),
+   V("TOM", table="BASIC", wave=0.9, pos=0.0, wdec=0.4, note=43, drop=5, fall=0.06, decay=0.3, pan=-0.3, send=0.3, level=0.72,
+     ex=dict(O1SMODE="BOUNCE", O2=0.4, O2TAB="SH CHEBY3", O2SEMI=-12, O2DEC=0.4, FTYPE="LPF", FCUT=0.55, FRES=0.6, FENV=0.85, FDEC=0.4)),
+   V("GLTCH", table="GRIT", wave=0.0, note=60, decay=0.12, pan=0.3, send=0.4, level=0.62,
+     ex=dict(O2=0.9, O2TAB="GL SHUF", O2POS=0.0, O2SCAN=1.0, O2SMODE="STEP 8", O2STIME=0.25, O2DEC=0.35, FTYPE="PEQ", FCUT=0.7, FGAIN=0.85, FRES=0.6, MDEST="O2 PITCH", MAMT=0.3, MDEC=0.4)),
+   V("ZAP", note=72, body=0.8, decay=0.3, send=0.45, level=0.6, pan=-0.2,
+     ex=dict(O2=0.7, O2TAB="MO SYNC", O2SMODE="SINE", O2SCAN=1.0, O2STIME=0.55, O2DEC=0.6, MDEST="PITCH", MAMT=0.15, MDEC=0.45, FTYPE="LPF", FCUT=0.4, FRES=0.75, FENV=1.0, FDEC=0.45))]),
  ("SQLCH", syrkit("808", extra=((6, "TOM"), (8, "COWBL"), (9, "CYMB")))[:7] + [B303("SQLCH")]),
 ]
 for _, vs in KITS:   # a DRUM SOUND left open: the track role's drum

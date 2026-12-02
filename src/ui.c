@@ -17,10 +17,12 @@
 #define C_WHITE 0xFFF4E0
 static const u32 TCOL[NTRK] = {0xFF5A36, 0xFFA62B, 0xFFD23F, 0x9BE564, 0x3FD2C7, 0x4F8CFF, 0xB06CFF, 0xFF5FA8};
 
-enum { PG_TONE, PG_SHAPE, PG_DRUM, PG_SEQ, PG_MASTER, PG_FX, PG_COLOR, PG_PADS, PG_KITS, PG_SONG, PG_XY, PG_LINK, NPG };
+enum { PG_TONE, PG_OSC, PG_FLT, PG_SHAPE, PG_DRUM, PG_SEQ, PG_MASTER, PG_FX, PG_COLOR, PG_PADS, PG_KITS, PG_SONG, PG_XY, PG_LINK, NPG };
 #define PG_STEP 90   // step edit: the step's own knobs, at the front of the strip
-#define NSTRIP 7   // TONE, SHAPE, DRUM, SEQ, MIX, FX, COLOR: the knob strip
-static const char* PG_NAME[NPG] = {"TONE", "SHAPE", "DRUM", "SEQ", "MIX", "FX", "COLOR", "PADS", "KITS", "SONG", "XY", "LINK"};
+#define NSTRIP 9   // TONE, OSC 2, FILTER, SHAPE, DRUM, SEQ, MIX, FX, COLOR: the knob strip
+static int pBase(int pg) { static const int B[6] = {0, P_O2, P_FTYPE, 16, 32, 48}; return pg < 6 ? B[pg] : 0; }   // a sound page's first parameter
+#define SOUNDPG(pg) ((pg) <= PG_DRUM)
+static const char* PG_NAME[NPG] = {"TONE", "OSC2", "FILT", "SHAPE", "DRUM", "SEQ", "MIX", "FX", "COLOR", "PADS", "KITS", "SONG", "XY", "LINK"};
 
 // SYRUP LINK settings (the platform does the radio work; see platform/3ds/link.c)
 int gLinkMode, gLinkAvail; float gLinkOffsetMs = -25.f, gLinkRx = 99.f; int gLinkPeers; const char* gLinkMsg = "";
@@ -167,9 +169,10 @@ static Slot slotP(int pg, int i) {
 		return s;
 	}
 	if (pg == PG_SEQ && (i == 5 || i == 6)) { int p = i == 5 ? P_LEN : P_RATE; s.v = &gSong.p[gTrk][p]; s.name = PINFO[p].name; s.help = PINFO[p].help; s.steps = PINFO[p].steps; s.kind = 0; s.idx = p; return s; }   // LEN and RATE here too
-	if (pg == PG_SEQ && (i >= 8 || !PINFO[pg * 16 + i].name[0])) return s;   // SEQ: one row
-	if (gEdit >= 0 && (pg == PG_TONE || pg == PG_SHAPE || pg == PG_DRUM)) {   // step edit: every TONE / SHAPE / DRUM knob sets a lock for the step
-		int p = pg * 16 + i; Lock* L = engLockFind(gSong.curPat, gTrk, gEdit, p);
+	if (pg <= PG_SEQ && !PINFO[pBase(pg) + i].name[0]) return s;   // an empty slot
+	if (pg == PG_SEQ && i >= 8) return s;   // SEQ: one row
+	if (gEdit >= 0 && SOUNDPG(pg)) {   // step edit: every sound knob sets a lock for the step
+		int p = pBase(pg) + i; Lock* L = engLockFind(gSong.curPat, gTrk, gEdit, p);
 		gLockVal[p] = L ? (float)L->val / 255.f : gSong.p[gTrk][p];
 		s.v = &gLockVal[p]; s.name = PINFO[p].name; s.help = L ? "LOCKED ON THIS STEP (HOLD THE KNOB = UNLOCK)" : "TURN TO LOCK IT TO THIS STEP"; s.steps = PINFO[p].steps; s.kind = 9; s.idx = p; s.locked = L != 0;
 		return s;
@@ -199,7 +202,7 @@ static Slot slotP(int pg, int i) {
 		else { s.v = &gSong.p[i - 8][P_SEND]; s.name = gSong.name[i - 8]; s.help = "SEND: this track to the delay and reverb"; s.kind = 6; s.idx = i - 8; }
 		return s;
 	}
-	int p = pg * 16 + i;
+	int p = pBase(pg) + i;
 	s.v = &gSong.p[gTrk][p]; s.name = PINFO[p].name; s.help = PINFO[p].help; s.steps = PINFO[p].steps; s.kind = 0; s.idx = p;
 	return s;
 }
@@ -479,7 +482,7 @@ static void drawTop(u32* top) {
 	if (gQueuedPat >= 0) { mm_itoa(gQueuedPat + 1, n); mm_str(b, 32, ">", n, 0); text7(62, 4, b, C_AMBER); }
 	mm_itoa((int)engBpm(), n); mm_str(b, 32, n, "\x0e", 0); text7(gQueuedPat >= 0 ? 78 : 66, 4, b, gVari != 1.f ? C_AMBER : C_TEXT);   // tempo, with a note sign
 	if (gFill) { rect(46, 1, 30, 13, C_AMBER); text7(48, 4, "FILL", C_BG); }
-	{ static const char* PG_TAB[NPG] = {"TON", "SHP", "DRM", "SEQ", "MIX", "FX", "COL", "PAD", "KIT", "SNG", "XY", "LNK"};   // the header's short names
+	{ static const char* PG_TAB[NPG] = {"TN", "O2", "FL", "SH", "DR", "SQ", "MX", "FX", "CL", "PD", "KT", "SG", "XY", "LK"};   // the header's short names   // the header's short names
 	  int x = 400 - 3; for (int p = NPG - 1; p >= 0; p--) { const char* nm = gEdit >= 0 && p == gPage ? "STEP" : PG_TAB[p]; int w = slen(nm) * 7; x -= w;
 		int on = p == gPage; if (on) rect(x - 2, 1, w + 3, 13, mix(C_BG, C_AMBER, gEdit >= 0 ? 0.6f : 0.35f)); text7(x, 4, nm, on ? C_WHITE : C_DIM); x -= 2; if (p) rect(x, 5, 1, 6, C_LINE); x -= 2; } }
 	// the sequencer: every track, its own length and playhead

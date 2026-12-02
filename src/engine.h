@@ -12,7 +12,8 @@ typedef uint32_t u32;
 #define NSTEP 128     // steps per track per pattern (CyDrums: 1..128)
 #define NSTEP7 32     // a MOL7 song and older had 32
 #define NPAT 8        // patterns
-#define NTAB 8        // built-in wavetables
+#define NTAB 64       // wavetables: 8 categories of 8 (CyDrums has 64 waves)
+#define NTAB8 8       // a MOL8 song and older had the first 8
 #define TFR 16        // frames per table
 #define TLEN 256      // samples per frame
 
@@ -32,8 +33,20 @@ enum {
 	P_BASS, P_BWAVE, P_BCUT, P_BRES, P_BENV, P_BDEC, P_BACC, P_GLIDE,
 	// SEQ: how the track's sequence plays (CyDrums' sequence settings)
 	P_DIR, P_RNDSTP, P_TSWING, P_DICE, P_GATE, P_SEQ5, P_SEQ6, P_SEQ7,
+	P_SEQ8, P_SEQ9, P_SEQ10, P_SEQ11, P_SEQ12, P_SEQ13, P_SEQ14, P_SEQ15,   // (the SEQ page's empty second row)
+	// OSC 2 (CyDrums' second wavetable oscillator) and the scan modes
+	P_O2, P_O2TAB, P_O2POS, P_O2SEMI, P_O2FINE, P_O2SCAN, P_O2STIME, P_O2SMODE,
+	P_O1SMODE, P_O2DEC, P_O2FM, P_NTYPE, P_TICK, P_TTONE, P_TDEC, P_OSC7,
+	// FILTER (OFF LPF HPF BPF LSF HSF PEQ) with its envelope, and the MOD envelope
+	P_FTYPE, P_FCUT, P_FRES, P_FGAIN, P_FENV, P_FATK, P_FDEC, P_FKEY,
+	P_MDEST, P_MAMT, P_MATK, P_MDEC, P_FLT4, P_FLT5, P_FLT6, P_FLT7,
 	NP
 };
+#define NP8 56   // a MOL8 song: seven rows
+#define NSMODE 16   // scan modes
+#define NFTYPE 7    // OFF LPF HPF BPF LSF HSF PEQ
+#define NNTYPE 5    // WHITE PINK BROWN PURPLE RES
+#define NMDEST 10   // the mod envelope's destinations
 #define NP7 48   // a MOL7 song: six rows
 #define NRATE 12 // note lengths: 1/1 .. 1/64 with triplets
 #define NP5 32   // a MOL5 song had the first four rows only
@@ -97,6 +110,7 @@ extern const char* XYT_NAMES[NXYT];
 typedef struct { SONG_BODY(NP5, Pattern6) } Song5;   // MOL5 and older (MOL2..4 are shorter prefixes of it)
 typedef struct { SONG_BODY(NP6, Pattern6) u8 opt[16]; } Song6;
 typedef struct { SONG_BODY(NP7, Pattern7) u8 opt[16]; u8 dir[NTRK]; u8 chainPat[NCHAIN], chainRep[NCHAIN]; u8 chainN, chainLoop, songOn; } Song7;   // MOL7
+typedef struct { SONG_BODY(NP8, Pattern) u8 opt[16]; u8 dir7[NTRK]; u8 chainPat[NCHAIN], chainRep[NCHAIN]; u8 chainN, chainLoop, songOn; } Song8;   // MOL8
 typedef struct {
 	u32 magic;
 	char name[NTRK][8];
@@ -128,14 +142,16 @@ enum { OPT_SET, OPT_MIN, OPT_MOUT, OPT_MAP, OPT_CLK, OPT_CLICK, OPT_COUNT, OPT_P
 // OPT_COUNT: count-in bars before recording (0..2).
 #define SONG_SIZE_MOL6A ((int)((char*)&((Song6*)0)->opt - (char*)0))   // a MOL6 save from before the options
 #define SONG_SIZE_MOL6 ((int)sizeof(Song6))
-#define SONG_SIZE_MOL8 ((int)((char*)&((Song*)0)->dir7 - (char*)0))   // the least a MOL8 save holds
+#define SONG_SIZE_MOL8 ((int)((char*)&((Song8*)0)->dir7 - (char*)0))   // the least a MOL8 save holds
+#define SONG_SIZE_MOL9 ((int)((char*)&((Song*)0)->dir7 - (char*)0))
 enum { TC_OFF, TC_32, TC_16T, TC_16, TC_8T, TC_8, NTC };
 extern const char* TC_NAMES[NTC];
 extern const float TC_GRID[NTC];   // in 16ths
 enum { X_ENS, X_EDEPTH, X_TAPE, X_BITS, X_RATE, X_VTONE, X_VDIFF, X_DTONE, NX };
 
 
-#define SONG_MAGIC 0x4D4F4C38   // "MOL8": 128 steps, note lengths, gates, the SEQ row (engInit converts MOL2 .. MOL7)
+#define SONG_MAGIC 0x4D4F4C39   // "MOL9": OSC 2, 64 tables, the filter and mod envelope (engInit converts MOL2 .. MOL8)
+#define SONG_MAGIC_MOL8 0x4D4F4C38
 #define SONG_MAGIC_MOL7 0x4D4F4C37
 #define SONG_SIZE_MOL7 ((int)((char*)&((Song7*)0)->dir - (char*)0))   // the least a MOL7 save holds
 #define SONG_MAGIC_MOL6 0x4D4F4C36
@@ -161,6 +177,8 @@ extern const ParamInfo XINFO[NX];
 void engFmtColor(int idx, float v, char* out, int n);
 void engFmtDrive(float v, char* out, int n);
 extern const char* TABLE_SHORT[NTAB];
+extern const char* SMODE_NAMES[NSMODE];
+extern const char* FTYPE_NAMES[NFTYPE];
 extern const char* SKIT_NAMES[NSKIT];
 extern const char* SCALE_NAMES[NSCALE];
 int engScaleNote(int scale, int key, int oct, int i);   // the i-th pad's note (0..15) in a scale
