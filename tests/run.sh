@@ -1,9 +1,18 @@
 #!/bin/sh
 # host tests: timing to the sample, every kit voice sane, screens rendered to build/tests/*.png
-set -e
+# Every step fails the run on its own (no && chains, which `set -e` ignores).
+# SAN=1 builds everything with ASan + UBSan instead of -O2.
+set -eu
 root=$(cd "$(dirname "$0")/.." && pwd); out=$root/build/tests; mkdir -p "$out"; cd "$root"
-cc -O2 -DMOL_TEST -o "$out/timing" tests/timing.c src/engine.c src/fx3p.c -lm && "$out/timing"
-cc -O2 -o "$out/solo" tests/solo.c src/engine.c src/fx3p.c -lm
+WARN="-Wall -Wextra -Werror -Wno-unused-function"
+if [ "${SAN:-0}" = 1 ]; then OPT="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
+else OPT="-O2"; fi
+ENG="src/engine.c src/fx3p.c"; UI="src/ui.c"
+build() { name=$1; shift; cc $OPT $WARN -o "$out/$name" "$@" -lm; }
+check() { msg=$1; shift; if "$@"; then echo "$msg"; else echo "FAIL: $msg"; exit 1; fi; }
+
+build timing -DMOL_TEST tests/timing.c $ENG; "$out/timing"
+build solo tests/solo.c $ENG
 for t in 0 1 2 3 4 5 6 7; do "$out/solo" $t "$out/s$t.raw"; done
 python3 - "$out" <<'PY'
 import sys, numpy as np
@@ -14,23 +23,28 @@ for t in range(8):
     print(f"voice {t}: peak {pk:.2f} {'ok' if ok else 'FAIL'}"); bad += not ok
 sys.exit(bad)
 PY
-cc -O2 -DMOL_TEST -o "$out/cond" tests/cond.c src/engine.c src/fx3p.c -lm && "$out/cond"
-cc -O2 -DMOL_TEST -o "$out/link" tests/link.c src/engine.c src/fx3p.c -lm && "$out/link"
-cc -O2 -o "$out/kits" tests/kits.c src/engine.c src/fx3p.c -lm && "$out/kits" > "$out/kits.txt" && echo "kits: every voice ok"
-cc -O2 -o "$out/midi" tests/midi.c src/engine.c src/fx3p.c -lm && "$out/midi" > "$out/midi.txt" && echo "midi + click ok"
-cc -O2 -o "$out/bass" tests/bass.c src/engine.c src/fx3p.c -lm && "$out/bass" > "$out/bass.txt" && echo "303 ok"
-cc -O2 -o "$out/perf" tests/perf.c src/engine.c src/fx3p.c -lm && "$out/perf" > "$out/perf.txt" && echo "song + perf ok"
-cc -O2 -DMOL_TEST -o "$out/seq" tests/seq.c src/engine.c src/fx3p.c -lm && "$out/seq" > "$out/seq.txt" && echo "sequencer ok"
-cc -O2 -o "$out/p1" tests/p1.c src/engine.c src/fx3p.c -lm && "$out/p1" > "$out/p1.txt" && echo "phase 1 sound ok"
-cc -O2 -o "$out/efx" tests/efx.c src/engine.c src/fx3p.c -lm && "$out/efx" > "$out/efx.txt" && echo "effects ok"
-cc -O2 -DMOL_TEST -o "$out/struct" tests/struct.c src/engine.c src/fx3p.c -lm && "$out/struct" > "$out/struct.txt" && echo "structures, mods, 22 effects, input ok"
-cc -O2 -o "$out/sess" tests/sess.c src/ui.c src/engine.c src/fx3p.c -lm && "$out/sess" > "$out/sess.txt" && echo "sessions ok"
-cc -O2 -o "$out/migrate" tests/migrate.c src/engine.c src/fx3p.c -lm && "$out/migrate"
-cc -O2 -o "$out/fx" tests/fx.c src/engine.c src/fx3p.c -lm && "$out/fx"
-cc -O2 -o "$out/render" tests/render.c src/engine.c src/fx3p.c -lm && "$out/render" "$out/groove.wav"
-cc -O2 -o "$out/shots" tests/shots.c src/ui.c src/engine.c src/fx3p.c -lm
-for s in snd snd2 cfg osc flt mod amp efx mix func plock stephold mute pad4d browse recguard subpage kits song xy link menu menuload pads; do "$out/shots" "$out/$s.ppm" $s; python3 -c "from PIL import Image; Image.open('$out/$s.ppm').save('$out/$s.png')"; done
+build cond -DMOL_TEST tests/cond.c $ENG; "$out/cond"
+build link -DMOL_TEST tests/link.c $ENG; "$out/link"
+build kits tests/kits.c $ENG;              check "kits: every voice ok" sh -c "'$out/kits' > '$out/kits.txt'"
+build midi tests/midi.c $ENG;              check "midi + click ok"      sh -c "'$out/midi' > '$out/midi.txt'"
+build bass tests/bass.c $ENG;              check "303 ok"               sh -c "'$out/bass' > '$out/bass.txt'"
+build perf tests/perf.c $ENG;              check "song + perf ok"       sh -c "'$out/perf' > '$out/perf.txt'"
+build seq -DMOL_TEST tests/seq.c $ENG;     check "sequencer ok"         sh -c "'$out/seq' > '$out/seq.txt'"
+build p1 tests/p1.c $ENG;                  check "phase 1 sound ok"     sh -c "'$out/p1' > '$out/p1.txt'"
+build efx tests/efx.c $ENG;                check "effects ok"           sh -c "'$out/efx' > '$out/efx.txt'"
+build struct -DMOL_TEST tests/struct.c $ENG; check "structures, mods, 22 effects, input ok" sh -c "'$out/struct' > '$out/struct.txt'"
+build sess tests/sess.c $UI $ENG;          check "sessions ok"          sh -c "'$out/sess' > '$out/sess.txt'"
+build migrate tests/migrate.c $ENG; "$out/migrate"
+build fx tests/fx.c $ENG; "$out/fx"
+build render tests/render.c $ENG; "$out/render" "$out/groove.wav"
+build shots tests/shots.c $UI $ENG
+if [ "${SAN:-0}" != 1 ]; then
+	for s in snd snd2 cfg osc flt mod amp efx mix func plock stephold mute pad4d browse recguard subpage kits song xy link menu menuload pads; do
+		"$out/shots" "$out/$s.ppm" $s
+		python3 -c "from PIL import Image; Image.open('$out/$s.ppm').save('$out/$s.png')"
+	done
+fi
 # MPC-style recording: REC + timing correct (1/16 full, 1/16 at 50%, 1/8)
 "$out/shots" "$out/rec.ppm" rec > "$out/rec.txt"
-grep -q "step 4 vel 127 nudge 0" "$out/rec.txt" && grep -q "step 9 vel 8 nudge 2" "$out/rec.txt" && grep -q "step 12 vel 16 nudge 0" "$out/rec.txt" && echo "recording + TC ok"
+check "recording + TC ok" sh -c "grep -q 'step 4 vel 127 nudge 0' '$out/rec.txt' && grep -q 'step 9 vel 8 nudge 2' '$out/rec.txt' && grep -q 'step 12 vel 16 nudge 0' '$out/rec.txt'"
 echo "all tests passed"

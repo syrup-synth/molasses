@@ -845,7 +845,7 @@ static void bassStart(Voice* v, int t, const float* P, float midi, float vel, co
 }
 
 #ifdef MOL_TEST
-long gHitLog[256]; int gHitN; static int gChunkAt;
+long gHitLog[256]; int gHitN;
 #endif
 
 static float scanOff(Voice* v, int k) {   // where a scan mode has the position (0..1 of its depth), at the voice's time
@@ -859,7 +859,8 @@ static float scanOff(Voice* v, int k) {   // where a scan mode has the position 
 	case 6: return 0.5f + 0.5f * sinT(frc(u));   // SINE
 	case 7: case 8: {   // RANDOM (sample and hold), SMOOTH (glides between)
 		long ix = (long)u; if (ix != v->rIdx[k]) { v->rIdx[k] = ix; v->rPrev[k] = v->rCur[k]; v->rCur[k] = (noise1() + 1.f) * 0.5f; }
-		if (m == 7) return v->rCur[k]; float w = frc(u); return v->rPrev[k] + (v->rCur[k] - v->rPrev[k]) * w; }
+		if (m == 7) return v->rCur[k];
+		float w = frc(u); return v->rPrev[k] + (v->rCur[k] - v->rPrev[k]) * w; }
 	case 9: case 10: case 11: case 12: { static const float N[4] = {2, 3, 4, 8}; float n = N[m - 9], q = (float)mfloor((u < 0.9999f ? u : 0.9999f) * n) / (n - 1.f); return q > 1 ? 1 : q; }
 	case 13: { float b = sinT(frc(u * 0.5f)); b = b < 0 ? -b : b; return b * mm_exp2(-u * 0.7f); }   // BOUNCE
 	case 14: return 1.f - mm_exp2(-u * 4.3f);   // EXP
@@ -903,7 +904,8 @@ static void voiceCtrl(Voice* v) {
 	if (v->ftype) {   // the filter: cutoff from its knob, its envelope, key tracking and the mod envelope (in octaves)
 		float fe = envStep(&v->fe, &v->fStage, v->fAtkInc, v->fDecC);
 		float fc = 20.f * mm_exp2(v->fcut * 9.966f + fe * v->fenvAmt + v->fkey * v->keyNote * (1.f / 12.f) + lo[5] * 8.f);
-		if (fc < 20.f) fc = 20.f; if (fc > SR * 0.45f) fc = SR * 0.45f;
+		if (fc < 20.f) fc = 20.f;
+		if (fc > SR * 0.45f) fc = SR * 0.45f;
 		float g = tanTurns(fc / (2.f * SR)), k = 2.f - 1.96f * clampf(v->fres + lo[10], 0, 1);
 		v->fk = k; v->fa1 = 1.f / (1.f + g * (g + k)); v->fa2 = g * v->fa1; v->fa3 = g * v->fa2;
 	}
@@ -1169,8 +1171,8 @@ typedef struct {
 	float big[2][EFXL]; int bw; float bT, sv[2][2], tone[2], cb[8][2], cbl[2], ap2[4];   // the delays, the room's combs
 } Efx;
 static Efx gEfx[2];
-static inline float efxRead2(const float* d, float back, int w) { float rp = (float)w - back; while (rp < 0) rp += EFXL; int a = (int)rp; float f = rp - (float)a; int b = a + 1 >= EFXL ? 0 : a + 1; return d[a] + (d[b] - d[a]) * f; }
-static inline float efxRead(const float* d, float back, int w) { float rp = (float)w - back; while (rp < 0) rp += EFXD; int a = (int)rp; float f = rp - (float)a; int b = a + 1 >= EFXD ? 0 : a + 1; return d[a] + (d[b] - d[a]) * f; }
+static inline float efxRead2(const float* d, float back, int w) { float rp = (float)w - back; while (rp < 0) rp += EFXL; int a = (int)rp; if (a >= EFXL) a -= EFXL; float f = rp - (float)a; int b = a + 1 >= EFXL ? 0 : a + 1; return d[a] + (d[b] - d[a]) * f; }
+static inline float efxRead(const float* d, float back, int w) { float rp = (float)w - back; while (rp < 0) rp += EFXD; int a = (int)rp; if (a >= EFXD) a -= EFXD; float f = rp - (float)a; int b = a + 1 >= EFXD ? 0 : a + 1; return d[a] + (d[b] - d[a]) * f; }
 static void efxRun(Efx* e, int type, float A, float B, float C, float* L, float* R, int n, float sps) {
 	float ms = SR * 0.001f;
 	switch (type) {
@@ -1260,7 +1262,7 @@ static void efxRun(Efx* e, int type, float A, float B, float C, float* L, float*
 		float pre, post; if (type == 11) odGains(0.25f + A * 0.75f, &pre, &post);
 		for (int c = 0; c < 2; c++) { float* X = c ? R : L;
 			for (int i = 0; i < n; i++) { float x = X[i], y;
-				if (type == 11) y = odRun(x, pre, post) * (0.4f + C * 1.2f);
+				if (type == 11) y = odRun(x, pre, post) * (0.25f + C * 0.9f);
 				else { float g = 1.f + A * 40.f, u = x * g + (B - 0.5f) * 0.6f; y = u > 0 ? 1.f - sexp(-u) : -(1.f - sexp(u * 1.6f)) * 0.8f; y *= 0.5f; }
 				e->tone[c] += (y - e->tone[c]) * kt; X[i] = e->tone[c]; } }
 		break; }
@@ -1280,7 +1282,7 @@ static void efxRun(Efx* e, int type, float A, float B, float C, float* L, float*
 		float fb = B * 0.95f, kd = hzK(4500.f), gl = 1.f - mm_exp2(-1.f / (0.05f * SR));
 		for (int i = 0; i < n; i++) {
 			e->bT += (want - e->bT) * gl;
-			float rp = (float)e->bw - e->bT; while (rp < 0) rp += EFXL; int a0 = (int)rp; float fr = rp - (float)a0; int a1 = a0 + 1 >= EFXL ? 0 : a0 + 1;
+			float rp = (float)e->bw - e->bT; while (rp < 0) rp += EFXL; int a0 = (int)rp; if (a0 >= EFXL) a0 -= EFXL; float fr = rp - (float)a0; int a1 = a0 + 1 >= EFXL ? 0 : a0 + 1;
 			float dL = e->big[0][a0] + (e->big[0][a1] - e->big[0][a0]) * fr, dR = e->big[1][a0] + (e->big[1][a1] - e->big[1][a0]) * fr;
 			e->tone[0] += (dL - e->tone[0]) * kd; e->tone[1] += (dR - e->tone[1]) * kd;
 			if (type == 14) { e->big[0][e->bw] = L[i] + e->tone[0] * fb; e->big[1][e->bw] = R[i] + e->tone[1] * fb; }
@@ -1438,7 +1440,8 @@ static void fxRun(float* l, float* r, int n, float sps) {
 		// ---- tape delay
 		gDlT += (want * (1.f + wow) - gDlT) * glide;
 		float rp = (float)gDlW - gDlT; while (rp < 0) rp += DLMAX;
-		int r0 = (int)rp; float fr = rp - (float)r0; int r1 = r0 + 1 >= DLMAX ? 0 : r0 + 1;
+		int r0 = (int)rp; float fr = rp - (float)r0; if (r0 >= DLMAX) r0 -= DLMAX;   // (float rounding can land exactly on the end)
+		int r1 = r0 + 1 >= DLMAX ? 0 : r0 + 1;
 		float dL = gDlL[r0] + (gDlL[r1] - gDlL[r0]) * fr, dR = gDlR[r0] + (gDlR[r1] - gDlR[r0]) * fr;
 		for (int c = 0; c < 2; c++) { float x = c ? dL : dR; gDlLp[c] += (x - gDlLp[c]) * lpk; gDlHp[c] += (gDlLp[c] - gDlHp[c]) * hpk; }
 		float fL = mtanh((gDlLp[0] - gDlHp[0]) * fbk * 1.1f) * 0.92f, fR = mtanh((gDlLp[1] - gDlHp[1]) * fbk * 1.1f) * 0.92f;
@@ -1875,7 +1878,8 @@ static const float KIT[8][NP5] = {
 static const char* KITN[8] = {"KICK", "SNARE", "CLAP", "CHAT", "OHAT", "TOM", "PERC", "ZAP"};
 
 static void colorDefault(float* x, float* dtype) {   // the COLOR page as a MOL3 song had it: everything off, the old tones
-	for (int i = 0; i < NX; i++) x[i] = 0; for (int t = 0; t < NTRK; t++) dtype[t] = 0;
+	for (int i = 0; i < NX; i++) x[i] = 0;
+	for (int t = 0; t < NTRK; t++) dtype[t] = 0;
 	x[X_EDEPTH] = 0.4f; x[X_VTONE] = 0.6f; x[X_VDIFF] = 0.6f; x[X_DTONE] = 0.6f;
 }
 static void engColorDefault(Song* s) { colorDefault(s->x, s->dtype); }
@@ -2070,5 +2074,10 @@ void engSongFix(void) {   // a song just loaded: bring an older one up to date, 
 	if (gSong.tc >= NTC || (gSong.tc == 0 && gSong.tcStrength == 0)) { gSong.tc = TC_16; gSong.tcStrength = 100;   // a MOL5 save from before TC
 	}
 	if (gSong.magic != SONG_MAGIC) engSongDefault(&gSong);
+	for (int pt = 0; pt < NPAT; pt++) {   // a damaged file: drop any lock that points outside the song
+		const Lock* L = gSong.locks[pt]; int n = gSong.nlocks[pt] < NLOCK ? gSong.nlocks[pt] : NLOCK, k = 0;
+		for (int i = 0; i < n; i++) if (L[i].trk < NTRK && L[i].step < NSTEP && L[i].par < NP) gSong.locks[pt][k++] = L[i];
+		gSong.nlocks[pt] = (u8)k;
+	}
 	for (int k = 0; k < NUTAB; k++) userTableLoad(k);
 }

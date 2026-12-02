@@ -165,11 +165,11 @@ enum { OPT_SET, OPT_MIN, OPT_MOUT, OPT_MAP, OPT_CLK, OPT_CLICK, OPT_COUNT, OPT_P
 // OPT_MAP: 0 = General MIDI drum notes, 1 = a row from C1 (36 = track 1 .. 43 = track 8).
 // OPT_CLK: 0 = off, 1 = send MIDI clock, 2 = follow MIDI clock. OPT_CLICK: 0 off, 1 while recording, 2 always.
 // OPT_COUNT: count-in bars before recording (0..2).
-#define SONG_SIZE_MOL6A ((int)((char*)&((Song6*)0)->opt - (char*)0))   // a MOL6 save from before the options
+#define SONG_SIZE_MOL6A ((int)__builtin_offsetof(Song6, opt))   // a MOL6 save from before the options
 #define SONG_SIZE_MOL6 ((int)sizeof(Song6))
-#define SONG_SIZE_MOL8 ((int)((char*)&((Song8*)0)->dir7 - (char*)0))   // the least a MOL8 save holds
-#define SONG_SIZE_MOL9 ((int)((char*)&((Song9*)0)->dir7 - (char*)0))
-#define SONG_SIZE_MOLA ((int)((char*)&((Song*)0)->dir7 - (char*)0))
+#define SONG_SIZE_MOL8 ((int)__builtin_offsetof(Song8, dir7))   // the least a MOL8 save holds
+#define SONG_SIZE_MOL9 ((int)__builtin_offsetof(Song9, dir7))
+#define SONG_SIZE_MOLA ((int)__builtin_offsetof(Song, dir7))
 enum { TC_OFF, TC_32, TC_16T, TC_16, TC_8T, TC_8, NTC };
 extern const char* TC_NAMES[NTC];
 extern const float TC_GRID[NTC];   // in 16ths
@@ -180,15 +180,15 @@ enum { X_ENS, X_EDEPTH, X_TAPE, X_BITS, X_RATE, X_VTONE, X_VDIFF, X_DTONE, NX };
 #define SONG_MAGIC_MOL9 0x4D4F4C39
 #define SONG_MAGIC_MOL8 0x4D4F4C38
 #define SONG_MAGIC_MOL7 0x4D4F4C37
-#define SONG_SIZE_MOL7 ((int)((char*)&((Song7*)0)->dir - (char*)0))   // the least a MOL7 save holds
+#define SONG_SIZE_MOL7 ((int)__builtin_offsetof(Song7, dir))   // the least a MOL7 save holds
 #define SONG_MAGIC_MOL6 0x4D4F4C36
 #define SONG_MAGIC_MOL5 0x4D4F4C35
 #define SONG_SIZE_MOL5 ((int)sizeof(Song5))
 #define SONG_MAGIC_MOL4 0x4D4F4C34
-#define SONG_SIZE_MOL4 ((int)((char*)&((Song5*)0)->locks - (char*)0))
+#define SONG_SIZE_MOL4 ((int)__builtin_offsetof(Song5, locks))
 #define SONG_MAGIC_OLD 0x4D4F4C32   // the oldest a save can be and still load
 #define SONG_MAGIC_MOL3 0x4D4F4C33
-#define SONG_SIZE_MOL3 ((int)((char*)&((Song5*)0)->x - (char*)0))   // a MOL3 / MOL2 file stops where x[] starts
+#define SONG_SIZE_MOL3 ((int)__builtin_offsetof(Song5, x))   // a MOL3 / MOL2 file stops where x[] starts
 
 typedef struct {
 	const char* name;   // shown under the slider

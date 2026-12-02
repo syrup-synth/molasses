@@ -114,7 +114,8 @@ static u32* FB; static int FW;
 
 // ---------------------------------------------------------------- drawing
 static inline u32 mix(u32 a, u32 b, float t) {
-	if (t <= 0) return a; if (t >= 1) return b;
+	if (t <= 0) return a;
+	if (t >= 1) return b;
 	int r = (int)(((a >> 16) & 255) + ((int)((b >> 16) & 255) - (int)((a >> 16) & 255)) * t);
 	int g = (int)(((a >> 8) & 255) + ((int)((b >> 8) & 255) - (int)((a >> 8) & 255)) * t);
 	int bl = (int)((a & 255) + ((int)(b & 255) - (int)(a & 255)) * t);
@@ -122,7 +123,8 @@ static inline u32 mix(u32 a, u32 b, float t) {
 }
 static void rect(int x, int y, int w, int h, u32 c) {
 	if (x < 0) { w += x; x = 0; } if (y < 0) { h += y; y = 0; }
-	if (x + w > FW) w = FW - x; if (y + h > SCRH) h = SCRH - y;
+	if (x + w > FW) w = FW - x;
+	if (y + h > SCRH) h = SCRH - y;
 	for (int j = 0; j < h; j++) { u32* p = FB + (y + j) * FW + x; for (int i = 0; i < w; i++) p[i] = c; }
 }
 static void frame(int x, int y, int w, int h, u32 c) { rect(x, y, w, 1, c); rect(x, y + h - 1, w, 1, c); rect(x, y, 1, h, c); rect(x + w - 1, y, 1, h, c); }
@@ -563,7 +565,8 @@ static void drawTop(u32* top) {
 		int x0 = 300, y0 = 214, w = 96, h = 24; rrect(x0, y0, w, h, C_BG); rframe(x0, y0, w, h, C_LINE); rect(x0 + 1, y0 + h / 2, w - 2, 1, C_ELEV);
 		int wp = gScopeW, py = -1;
 		for (int i = 0; i < w - 4; i++) { float v = gScope[(wp - (w - 4) + i) & 255]; int yy = y0 + h / 2 - (int)(v * 20.f); if (yy < y0 + 1) yy = y0 + 1; if (yy > y0 + h - 2) yy = y0 + h - 2;
-			if (py >= 0) lineV(x0 + 2 + i, py, yy, TCOL[gTrk]); py = yy; }
+			if (py >= 0) lineV(x0 + 2 + i, py, yy, TCOL[gTrk]);
+			py = yy; }
 	}
 	if (gMenu) {   // the menu is open: what's loaded
 		int x0 = 64, y0 = 50, w = 272, h = 92; dimRect(0, 19, TOPW, 192); rrect(x0, y0, w, h, 0x131822); rframe(x0, y0, w, h, C_AMBER);
@@ -844,7 +847,8 @@ static void applyTC(void) {   // TC on what's already in the pattern (hold the T
 				pat->s[t][ni] = *s; mm_set(s, 0, sizeof(*s)); s->vel = 100; s->ratchet = 1; s->chance = 100; s = &pat->s[t][ni];
 				Lock* L = gSong.locks[gSong.curPat]; for (int k = 0; k < gSong.nlocks[gSong.curPat]; k++) if (L[k].trk == t && L[k].step == i) L[k].step = (u8)ni;
 			} else nud = m - (double)i;
-			if (nud > 0.45) nud = 0.45; if (nud < -0.45) nud = -0.45;
+			if (nud > 0.45) nud = 0.45;
+			if (nud < -0.45) nud = -0.45;
 			s->nudge = (s8)(int)(nud * 133.3);
 		}
 	}
@@ -1204,7 +1208,7 @@ static void drawMenuSide(void) {   // UP, OK, DOWN on the right
 		if (b == 1) text7C(RC_X + RC_W / 2, Y[b] + H[b] / 2 - 3, "OK", C_WHITE); else drawArrow(RC_X + RC_W / 2, Y[b] + H[b] / 2, b == 0, C_TEXT);
 	}
 }
-static void drawMenu(u32* bot) {
+static void drawMenu(u32* bot) { (void)bot;
 	rect(0, 0, BOTW, SCRH, 0x131822);
 	drawMenuSide();
 	if (gMenu == MN_MAIN) {

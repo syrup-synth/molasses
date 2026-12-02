@@ -96,7 +96,7 @@ static CockHeld CK = {0, 0, -1, 0, 0, 0, 0, 0, 0, 0, 0};
 #define gRT CK.rT
 #define gYT CK.yT
 static float gOptV[4];   // option dials (scale, key) as 0..1
-static int gPadT[8]; static int gPadY0[8];   // 4D pads: the touch's start
+static int gPadY0[8];   // 4D pads: the touch's start
 #define CT_H 22    // tabs 0..21
 #define CP_Y 22    // sub-pages 22..45: [<] five pills [>], and which page of them
 #define CP_H 24
@@ -226,7 +226,8 @@ static void drawMatrix(void) {
 	  { float hp = CK.recHold ? CK.recT / 0.4f : 0; if (hp > 1) hp = 1;   // REC: hold it (a stray tap next to step 9 does nothing)
 	    rrect(2, CM_Y + CM_RH, 34, CM_PH, gRec ? 0x3A1717 : C_PANEL); if (hp > 0) rect(3, CM_Y + CM_RH + CM_PH - 3, (int)(32.f * hp), 2, C_REC);
 	    rframe(2, CM_Y + CM_RH, 34, CM_PH, gRec ? C_REC : C_LINE);
-	    if (gRec) rect(8, CM_Y + CM_RH + 15, 4, 4, C_REC); text7(gRec ? 14 : 9, CM_Y + CM_RH + 14, "REC", gRec ? C_REC : C_DIM); text7C(19, CM_Y + CM_RH + 28, "HOLD", C_LINE); }
+	    if (gRec) rect(8, CM_Y + CM_RH + 15, 4, 4, C_REC);
+	    text7(gRec ? 14 : 9, CM_Y + CM_RH + 14, "REC", gRec ? C_REC : C_DIM); text7C(19, CM_Y + CM_RH + 28, "HOLD", C_LINE); }
 	  rect(37, CM_Y - 1, 1, CM_RH + CM_PH + 2, C_LINE); }
 	u32 c = TCOL[gTrk];
 	if (gGrid == 0) {   // STEP: 16 steps of the track

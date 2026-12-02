@@ -22,7 +22,7 @@ static void check(int ok, const char* what) { printf("%s: %s\n", what, ok ? "ok"
 #define DNB 296, 180
 static void slotPick(int k) {   // on a slot list: the side arrows to slot k, then OK (the list opens on the session's slot)
 	int at = gSong.slot ? gSong.slot - 1 : 0, d = (k - 1) - at;
-	for (int i = 0; i < (d < 0 ? -d : d); i++) tap(d < 0 ? UPB : DNB);
+	for (int i = 0; i < (d < 0 ? -d : d); i++) tap(296, d < 0 ? 60 : 180);   // the side UP / DOWN arrows
 	tap(OKB);
 }
 #define SLOT(k) k

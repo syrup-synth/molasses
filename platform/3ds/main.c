@@ -22,6 +22,7 @@ static s16* gPcm;
 static LightEvent gAudEv;
 static volatile int gAudRun = 1;
 static Thread gAudThr;
+static LightLock gEngLock;   // the audio thread renders while the UI thread edits the same song: one at a time
 static int gAudioOK;
 
 static void audCb(void* d) { (void)d; LightEvent_Signal(&gAudEv); }
@@ -30,7 +31,7 @@ static void audThread(void* a) {
 	while (gAudRun) {
 		for (int i = 0; i < NBUF; i++) if (gWb[i].status == NDSP_WBUF_DONE) {
 			u64 t0 = svcGetSystemTick();
-			engRender(gWb[i].data_pcm16, BUFN);
+			LightLock_Lock(&gEngLock); engRender(gWb[i].data_pcm16, BUFN); LightLock_Unlock(&gEngLock);
 			{ float load = (float)(svcGetSystemTick() - t0) / ((float)BUFN / DSPRATE * (float)SYSCLOCK_ARM11); gCpuLoad += (load - gCpuLoad) * 0.05f; }   // the header's CPU meter
 			DSP_FlushDataCache(gWb[i].data_pcm16, BUFN * 4);
 			ndspChnWaveBufAdd(0, &gWb[i]);
@@ -51,7 +52,7 @@ static int audioInit(void) {
 	memset(gPcm, 0, NBUF * BUFN * 4);
 	memset(gWb, 0, sizeof(gWb));
 	for (int i = 0; i < NBUF; i++) { gWb[i].data_vaddr = gPcm + i * BUFN * 2; gWb[i].nsamples = BUFN; gWb[i].status = NDSP_WBUF_DONE; }
-	LightEvent_Init(&gAudEv, RESET_ONESHOT);
+	LightEvent_Init(&gAudEv, RESET_ONESHOT); LightLock_Init(&gEngLock);
 	ndspSetCallback(audCb, 0);
 	s32 prio = 0x30; svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
 	gAudThr = threadCreate(audThread, 0, 32 * 1024, prio - 1, -2, false);
@@ -206,9 +207,11 @@ int main(void) {
 		in.cx = in.cx > 1 ? 1 : in.cx < -1 ? -1 : in.cx;
 		in.cy = in.cy > 1 ? 1 : in.cy < -1 ? -1 : in.cy;
 		u64 now = osGetTime(); in.dt = (float)(now - last) / 1000.f; if (in.dt > 0.1f) in.dt = 0.1f; last = now;
+		if (gAudioOK) LightLock_Lock(&gEngLock);   // the UI and the MIDI / LINK / tap input change the song and the voices
 		if (uiUpdate(&in)) { dirty = 1; lastChange = now; }
 		linkTick(in.dt); midiTick();
 		tapPoll(in.dt);
+		if (gAudioOK) LightLock_Unlock(&gEngLock);
 		if (dirty && now - lastChange > 2500 && !(kh & KEY_TOUCH)) { songSave(); dirty = 0; }   // saves a moment after you stop editing
 		if (isNew || (frameN++ & 1) == 0) {
 			uiDraw(gTop, gBot);

@@ -20,7 +20,7 @@ static void sub(int k, int n) { (void)n; tap(26 + k * 54 + 27, 32, 2); }   // th
 #define DIAL(j) ((j) * 80 + 40)
 #define CELL(i) 39 + ((i) % 8) * 35 + 17, 137 + ((i) / 8) * 52 + 24
 static void browse(int i) { press(K_SELECT); tap(160, 68 + i * 21, 2); step(5); }
-int main(int argc, char** argv) {
+int main(int argc, char** argv) { (void)argc;
 	engInit(32728); uiInit(); const char* sc = argv[2];
 	press(K_START); step(40);   // START plays
 	if (!strcmp(sc, "snd")) { TAB(2); drag(DIAL(0), 90, 70); step(10); drag(DIAL(1), 90, 80); }

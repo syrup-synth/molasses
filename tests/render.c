@@ -7,7 +7,7 @@ int main(int argc, char** argv) {
 	float SR = 32728; engInit(SR); engTransport(1);
 	int bars = 4; float bpm = engBpm(); int N = (int)(bars * 16 * SR * 60 / bpm / 4) + (int)SR * 2;
 	static short buf[2 * 32728 * 30]; engRender(buf, N);
-	int nan = 0, clip = 0; double rms = 0; for (int i = 0; i < 2 * N; i++) { if (buf[i] == 32767 || buf[i] == -32768) clip++; rms += (double)buf[i] * buf[i]; }
+	int clip = 0; double rms = 0; for (int i = 0; i < 2 * N; i++) { if (buf[i] == 32767 || buf[i] == -32768) clip++; rms += (double)buf[i] * buf[i]; }
 	rms = sqrt(rms / (2 * N)) / 32768;
 	printf("frames %d bpm %.0f rms %.3f clipped %d\n", N, bpm, rms, clip);
 	FILE* f = fopen(argc > 1 ? argv[1] : "out.wav", "wb"); int data = N * 4;

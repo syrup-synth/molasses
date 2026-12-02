@@ -19,14 +19,14 @@ int main(void) {
 	float* p = gSong.p[0];
 	// every table through the voice
 	ok = 1; p[P_WAVE] = 1; p[P_DECAY] = 0.5f; p[P_WDEC] = 1; p[P_TUNE] = 0.5f;
-	for (int t = 0; t < NTAB; t++) { p[P_TABLE] = (float)t / 63; p[P_POS] = 0.7f; ok &= !hit(4000) && rms(0, 4000) > 0.01f; }
+	for (int t = 0; t < NTAB; t++) { p[P_TABLE] = (float)t / (NTAB - 1); p[P_POS] = 0.7f; ok &= !hit(4000) && rms(0, 4000) > 0.01f; }
 	check(ok, "every table sounds");
 	// OSC 2 an octave up
 	quiet(); p[P_O2] = 1; p[P_O2TAB] = 0; p[P_O2POS] = 0; p[P_O2SEMI] = (24.f + 12.f) / 48; p[P_O2DEC] = 1; p[P_TUNE] = (45.f - 24) / 72;   // A2 = 110 Hz
 	hit(16000); float f2 = pitch(2000, 8000); printf("  OSC 2 +12: %.0f Hz (220)\n", f2); check(fabsf(f2 - 220) < 12, "OSC 2 SEMI");
 	// the 16 scan modes on OSC 2
-	ok = 1; p[P_O2TAB] = 16.f / 63; p[P_O2POS] = 0; p[P_O2SCAN] = 1; p[P_O2STIME] = 0.4f; float base = 0;
-	for (int m = 0; m < NSMODE; m++) { p[P_O2SMODE] = (float)m / 15; ok &= !hit(12000); float b = hf(4000, 12000); if (!m) base = b; printf("  %-7s %.3f\n", SMODE_NAMES[m], b); }
+	ok = 1; p[P_O2TAB] = 16.f / (NTAB - 1); p[P_O2POS] = 0; p[P_O2SCAN] = 1; p[P_O2STIME] = 0.4f; float base = 0;
+	for (int m = 0; m < NSMODE; m++) { p[P_O2SMODE] = (float)m / 15; ok &= !hit(12000); float b = hf(4000, 12000); if (!m) base = b; (void)base; printf("  %-7s %.3f\n", SMODE_NAMES[m], b); }
 	check(ok, "16 scan modes");
 	// noise colours: pink and brown darker than white, purple brighter
 	quiet(); p[P_NOISE] = 1; p[P_NDEC] = 1; p[P_NMODE] = 0; p[P_COLOR] = 1; p[P_RES] = 0;
@@ -35,7 +35,7 @@ int main(void) {
 	check(br[1] < br[0] && br[2] < br[1] && br[3] > br[0], "noise colours");
 	// filter types on white noise
 	p[P_NTYPE] = 0; p[P_FCUT] = 0.5f; p[P_FRES] = 0.3f; float fb[NFTYPE], fr[NFTYPE];
-	for (int k = 0; k < NFTYPE; k++) { p[P_FTYPE] = (float)k / 6; p[P_FGAIN] = 1; ok = !hit(8000); fb[k] = hf(0, 8000); fr[k] = rms(0, 8000); printf("  %s: bright %.3f level %.3f\n", FTYPE_NAMES[k], fb[k], fr[k]); }
+	for (int k = 0; k < NFTYPE; k++) { p[P_FTYPE] = (float)k / (NFTYPE - 1); p[P_FGAIN] = 1; ok = !hit(8000); fb[k] = hf(0, 8000); fr[k] = rms(0, 8000); printf("  %s: bright %.3f level %.3f\n", FTYPE_NAMES[k], fb[k], fr[k]); }
 	check(fb[1] < fb[0] * 0.5f && fb[2] > fb[1] && fr[4] > fr[0] && fr[5] > fr[0] && fr[6] > fr[0] * 0.99f, "filter types (LPF darker, HPF brighter, shelves / PEQ boost)");
 	// the filter envelope sweeps it open, then shut
 	p[P_FTYPE] = 1.f / 6; p[P_FCUT] = 0.2f; p[P_FENV] = 1; p[P_FDEC] = 0.3f; hit(16000); float early = hf(200, 1500), late = hf(12000, 16000);

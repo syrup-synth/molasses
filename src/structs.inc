@@ -449,7 +449,7 @@ static inline float stRun(Voice* v, float nz, float in) {   // one sample of the
 		break; }
 	case S_STRING: {
 		float L = sk[0]; float rp = (float)v->ksW - L; while (rp < 0) rp += 2048.f;
-		int r0 = (int)rp; float fr = rp - (float)r0; int r1 = (r0 + 1) & 2047; r0 &= 2047;
+		int r0 = (int)rp; float fr = rp - (float)r0; int r1 = (r0 + 1) & 2047; r0 &= 2047;   // (masked: never past the end)
 		float d = v->ks[r0] + (v->ks[r1] - v->ks[r0]) * fr;
 		float ex = (nz * (1.f - m[2]) + WA(ph[0]) * m[2]) * se[0]; se[0] *= sk[3];
 		v->sz[2] += (ex - v->sz[2]) * sk[4]; ex = v->sz[2] - ex * m[5] * 0.5f;
