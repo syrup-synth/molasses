@@ -622,7 +622,6 @@ static void drawKits(void) {
 #define SD_Y (SL_Y + 74)      // DIR
 #define SP_Y (SL_Y + 98)      // PERFORMANCE
 static const char* DIR_N[NDIR] = {"FWD", "REV", "PING", "RND"};
-static float gVariTouch = 1.f;
 static int songHit(int x, int y, int* kind) {
 	if (y >= SG_Y && y < SG_Y + 14) { *kind = 20; return x / 64; }   // SONG ON, END, ADD, DEL, CLEAR
 	if (y >= SC_Y2 && y < SC_Y2 + 52) { int i = ((y - SC_Y2) / 26) * 8 + x / 40; *kind = 21; return i * 2 + ((y - SC_Y2) % 26 >= 14); }   // an entry: top = pattern, bottom = bars
