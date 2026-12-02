@@ -74,11 +74,14 @@ Tracks run up to 128 steps: the tab at the right of the bottom steps shows a dot
 - **DIR**: each track's play order, one tap each (the same as the SEQ page's DIR).
 - **PERFORMANCE** (hold): STUTTER 1/4, 1/8, 1/16, 1/32 loops that much of where you are, and lets go back in time with the song; HOLD RANDOM plays every track in random order; VARI bends the tempo from -50% to +100% while you hold it, and springs back. **MARK** keeps the sound as it is (every knob and effect); **REVERT** puts it back after you've performed on it (loading a kit marks it too; SELECT undoes a revert).
 
+**START menu (sessions)**: it opens when Molasses starts, and START brings it back. CONTINUE carries on with the working song (it saves itself as you go, as before). NEW SESSION starts over (tap twice; SELECT undoes it). SAVE writes to the session's slot, SAVE AS picks one of 16 slots (tap twice to save over another), LOAD brings a session back (older ones convert), RENAME names it (the 3DS keyboard), DELETE removes one (tap twice), and QUIT on the 3DS. A session is everything: patterns, kits, notes, effects, the song. On the 3DS they're in sdmc:/3ds/molasses/sessions/; in the browser, in its storage. PLAY is D-pad up (START used to be PLAY too).
+
 **UNDO**: SELECT undoes the last edit (12 deep), SELECT + R redoes; UNDO / REDO are also on the KITS page.
 
 | Control | Does |
 |---|---|
-| D-pad up / START | play / stop (one transport) |
+| D-pad up | play / stop (one transport) |
+| START | the menu: sessions (save, load, new, rename) |
 | D-pad down (hold) | FILL |
 | D-pad left / right | pattern (switches at the bar while playing); hold X to copy this pattern there |
 | L / R | page |

@@ -132,7 +132,10 @@ typedef struct {
 	u8 chainPat[NCHAIN], chainRep[NCHAIN];   // SONG: patterns in order, each played chainRep + 1 bars
 	u8 chainN, chainLoop, songOn;
 	u8 fxSet; float fx[16];   // MOL9, later: the effects (FX_*); an earlier save ends before here: fxSet 0 = the defaults
+	char title[16];    // the session's name (empty = untitled)
+	u8 slot;           // the session slot it was saved to / loaded from (0 = none)
 } Song;
+#define NSESS 16   // session slots
 enum { FX_E1T, FX_E1A, FX_E1B, FX_E1C, FX_E2T, FX_E2A, FX_E2B, FX_E2C, FX_SCD, FX_SCR, FX_MFILT, FX_MRES, NFX };
 #define NEFX 11   // OFF CHORUS FLANGER PHASER RING CRUSH ISOLATE VINYL WOW COMP AUTOPAN
 #define P_BUS P_SEQ8   // each track's output: DIRECT, EFX 1, EFX 2
@@ -202,6 +205,8 @@ extern volatile int gQueuedPat;          // -1 = none; else switches at the next
 extern float gTables[NTAB][TFR][TLEN];
 
 void engInit(float sampleRate);
+void engSongFix(void);                        // after loading a song into gSong: convert / fill it in
+int engSongValid(const void* buf, int len);   // 1 = a song (of any version) engSongFix can take
 void engSongDefault(Song* s);
 void engKitPreset(Song* s, int t, int kind);
 void engRender(short* outLR, int frames);           // interleaved stereo 16-bit

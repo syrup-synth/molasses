@@ -1649,6 +1649,7 @@ void engKitPreset(Song* s, int t, int kind) {
 
 static void put(Pattern* p, int t, int st, int vel) { Step* s = &p->s[t][st]; s->on = 1; s->vel = (u8)vel; s->ratchet = 1; s->chance = 100; }
 void engSongDefault(Song* s) {
+	mm_set(s->title, 0, sizeof(s->title)); s->slot = 0;
 	mm_set(s, 0, sizeof(*s)); s->magic = SONG_MAGIC;
 	for (int t = 0; t < NTRK; t++) engKitPreset(s, t, t);
 	for (int p = 0; p < NPAT; p++) for (int t = 0; t < NTRK; t++) for (int i = 0; i < NSTEP; i++) { Step* st = &s->pat[p].s[t][i]; st->vel = 100; st->ratchet = 1; st->chance = 100; }
@@ -1709,6 +1710,15 @@ void engInit(float sampleRate) {
 	for (int i = 0; i <= SINN; i++) gSin[i] = mm_sin(2.f * PI * (float)i / SINN);
 	genTables(); fxInit();
 	mm_set(gV, 0, sizeof(gV));
+	engSongFix();
+}
+int engSongValid(const void* buf, int len) {   // a save engSongFix can bring up to date (older ones are shorter)
+	if (len < 4) return 0;
+	u32 m = *(const u32*)buf;
+	return (m == SONG_MAGIC && len >= SONG_SIZE_MOL9) || (m == SONG_MAGIC_MOL8 && len >= SONG_SIZE_MOL8) || (m == SONG_MAGIC_MOL7 && len >= SONG_SIZE_MOL7)
+		|| (m == SONG_MAGIC_MOL6 && len >= SONG_SIZE_MOL6A) || ((m == SONG_MAGIC_OLD || m == SONG_MAGIC_MOL3) && len >= SONG_SIZE_MOL3) || (m == SONG_MAGIC_MOL4 && len >= SONG_SIZE_MOL4) || (m == SONG_MAGIC_MOL5 && len >= SONG_SIZE_MOL5);
+}
+void engSongFix(void) {   // a song just loaded: bring an older one up to date, fill in what's missing
 	if (gSong.magic == SONG_MAGIC_OLD || gSong.magic == SONG_MAGIC_MOL3 || gSong.magic == SONG_MAGIC_MOL4 || gSong.magic == SONG_MAGIC_MOL5) {
 		static Song5 o; mm_cpy(&o, &gSong, sizeof(o));   // the old layout (four rows of knobs), brought up to MOL5, then widened
 		if (o.magic == SONG_MAGIC_OLD) {   // MOL2: N.MODE had 5 positions (LP BP HP GB GB7); now 7
@@ -1734,7 +1744,8 @@ void engInit(float sampleRate) {
 		mm_cpy(gSong.chainPat, o.chainPat, sizeof(o.chainPat)); mm_cpy(gSong.chainRep, o.chainRep, sizeof(o.chainRep)); gSong.chainN = o.chainN; gSong.chainLoop = o.chainLoop; gSong.songOn = o.songOn;
 	}
 	if (gSong.magic == SONG_MAGIC && !gSong.opt[OPT_SET]) optDefault(&gSong);
-	if (gSong.magic == SONG_MAGIC && !gSong.fxSet) fxDefault(&gSong);   // the effects: not set yet   // MIDI and the click: not set yet
+	if (gSong.magic == SONG_MAGIC && !gSong.fxSet) fxDefault(&gSong);   // the effects: not set yet
+	gSong.title[sizeof(gSong.title) - 1] = 0; if (gSong.slot > NSESS) gSong.slot = 0;
 	if (gSong.opt[OPT_OCT] < 3 || gSong.opt[OPT_OCT] > 7) gSong.opt[OPT_OCT] = 5;   // the pads' octave (a MOL6 song had none)
 	if (gSong.opt[OPT_SCALE] >= NSCALE) gSong.opt[OPT_SCALE] = 0;
 	if (gSong.tc >= NTC || (gSong.tc == 0 && gSong.tcStrength == 0)) { gSong.tc = TC_16; gSong.tcStrength = 100;   // a MOL5 save from before TC

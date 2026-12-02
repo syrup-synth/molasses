@@ -23,11 +23,12 @@ cc -O2 -o "$out/perf" tests/perf.c src/engine.c src/fx3p.c -lm && "$out/perf" > 
 cc -O2 -DMOL_TEST -o "$out/seq" tests/seq.c src/engine.c src/fx3p.c -lm && "$out/seq" > "$out/seq.txt" && echo "sequencer ok"
 cc -O2 -o "$out/p1" tests/p1.c src/engine.c src/fx3p.c -lm && "$out/p1" > "$out/p1.txt" && echo "phase 1 sound ok"
 cc -O2 -o "$out/efx" tests/efx.c src/engine.c src/fx3p.c -lm && "$out/efx" > "$out/efx.txt" && echo "effects ok"
+cc -O2 -o "$out/sess" tests/sess.c src/ui.c src/engine.c src/fx3p.c -lm && "$out/sess" > "$out/sess.txt" && echo "sessions ok"
 cc -O2 -o "$out/migrate" tests/migrate.c src/engine.c src/fx3p.c -lm && "$out/migrate"
 cc -O2 -o "$out/fx" tests/fx.c src/engine.c src/fx3p.c -lm && "$out/fx"
 cc -O2 -o "$out/render" tests/render.c src/engine.c src/fx3p.c -lm && "$out/render" "$out/groove.wav"
 cc -O2 -o "$out/shots" tests/shots.c src/ui.c src/engine.c src/fx3p.c -lm
-for s in tone osc2 filt shape drum seq bass veldrag riff mix song efx mfx master fx color step lock xy seq pads kits link; do "$out/shots" "$out/$s.ppm" $s; python3 -c "from PIL import Image; Image.open('$out/$s.ppm').save('$out/$s.png')"; done
+for s in tone osc2 filt shape drum seq bass veldrag riff mix song efx mfx menu menuload master fx color step lock xy seq pads kits link; do "$out/shots" "$out/$s.ppm" $s; python3 -c "from PIL import Image; Image.open('$out/$s.ppm').save('$out/$s.png')"; done
 # MPC-style recording: REC + timing correct (1/16 full, 1/16 at 50%, 1/8)
 "$out/shots" "$out/rec.ppm" rec > "$out/rec.txt"
 grep -q "step 4 vel 127 nudge 0" "$out/rec.txt" && grep -q "step 9 vel 8 nudge 2" "$out/rec.txt" && grep -q "step 12 vel 16 nudge 0" "$out/rec.txt" && echo "recording + TC ok"

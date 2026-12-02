@@ -18,7 +18,19 @@ EXPORT float* lPtr(void) { return gL; }
 EXPORT float* rPtr(void) { return gR; }
 EXPORT void* songPtr(void) { return &gSong; }
 EXPORT int songSize(void) { return (int)sizeof(Song); }
-EXPORT void init(float sr, int haveSong) { gMidiPortN = 2; gMidiPortNames[1] = "WEB MIDI"; if (!haveSong || (gSong.magic != SONG_MAGIC && gSong.magic != SONG_MAGIC_OLD && gSong.magic != SONG_MAGIC_MOL3 && gSong.magic != SONG_MAGIC_MOL4 && gSong.magic != SONG_MAGIC_MOL5 && gSong.magic != SONG_MAGIC_MOL6 && gSong.magic != SONG_MAGIC_MOL7 && gSong.magic != SONG_MAGIC_MOL8)) gSong.magic = 0; engInit(sr); uiInit(); }
+EXPORT void init(float sr, int haveLen) { gMidiPortN = 2; gMidiPortNames[1] = "WEB MIDI"; if (!engSongValid(&gSong, haveLen)) gSong.magic = 0; engInit(sr); uiInit(); uiMenu(); }
+// SESSIONS: the page keeps them in localStorage (the imports below)
+#define IMPORT(n) __attribute__((import_module("env"), import_name(n)))
+IMPORT("sessRead") int jsSessRead(int slot, void* buf, int max);
+IMPORT("sessWrite") int jsSessWrite(int slot, const void* buf, int len, const char* title);
+IMPORT("sessTitle") int jsSessTitle(int slot, char* t);
+IMPORT("sessDelete") int jsSessDelete(int slot);
+IMPORT("textInput") int jsTextInput(const char* hint, char* buf, int max);
+int platSessRead(int slot, void* buf, int max) { return jsSessRead(slot, buf, max); }
+int platSessWrite(int slot, const void* buf, int len) { return jsSessWrite(slot, buf, len, gSong.title); }
+int platSessTitle(int slot, char* t) { t[0] = 0; return jsSessTitle(slot, t); }
+int platSessDelete(int slot) { return jsSessDelete(slot); }
+int platTextInput(const char* hint, char* buf, int max) { return jsTextInput(hint, buf, max); }
 EXPORT void render(int n) { if (n > 4096) n = 4096; engRenderF(gL, gR, n); }
 EXPORT int frame(u32 held, int touch, int tx, int ty, float cx, float cy, float dt) {
 	UiIn in; in.held = held; in.down = held & ~gPrevHeld; in.up = gPrevHeld & ~held; gPrevHeld = held;

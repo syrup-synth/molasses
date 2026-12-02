@@ -58,10 +58,20 @@ const KEY = 'molasses-song-v1';
 
 async function boot() {
   const bin = Uint8Array.from(atob(WASM), c => c.charCodeAt(0));
-  const { instance } = await WebAssembly.instantiate(bin, {});
+  // SESSIONS: localStorage, one key a slot (and its title beside it, so the list doesn't decode them all)
+  const SK = n => 'molasses-session-' + n, cstr = (p, max) => { const b = new Uint8Array(mem.buffer, p, max || 64); let s = ''; for (let i = 0; i < b.length && b[i]; i++) s += String.fromCharCode(b[i]); return s; };
+  const putStr = (p, s, max) => { const b = new Uint8Array(mem.buffer, p, max + 1); let i = 0; for (; i < s.length && i < max; i++) b[i] = s.charCodeAt(i) & 127; b[i] = 0; };
+  const env = {
+    sessRead: (slot, p, max) => { try { const s = localStorage.getItem(SK(slot)); if (!s) return 0; const b = Uint8Array.from(atob(s), c => c.charCodeAt(0)); const n = Math.min(b.length, max); new Uint8Array(mem.buffer, p, n).set(b.subarray(0, n)); return n; } catch (e) { return 0; } },
+    sessWrite: (slot, p, len, t) => { try { const b = new Uint8Array(mem.buffer, p, len); let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192)); localStorage.setItem(SK(slot), btoa(s)); localStorage.setItem(SK(slot) + '-t', cstr(t, 16)); return 1; } catch (e) { return 0; } },
+    sessTitle: (slot, t) => { try { if (!localStorage.getItem(SK(slot))) return 0; putStr(t, localStorage.getItem(SK(slot) + '-t') || '', 15); return 1; } catch (e) { return 0; } },
+    sessDelete: slot => { try { localStorage.removeItem(SK(slot)); localStorage.removeItem(SK(slot) + '-t'); return 1; } catch (e) { return 0; } },
+    textInput: (hint, p, max) => { const v = window.prompt(cstr(hint), cstr(p, max + 1)); if (v === null) return 0; putStr(p, v.toUpperCase(), max); return 1; },
+  };
+  const { instance } = await WebAssembly.instantiate(bin, { env });
   M = instance.exports; mem = M.memory;
   let have = 0;
-  try { const s = localStorage.getItem(KEY); if (s) { const b = Uint8Array.from(atob(s), c => c.charCodeAt(0)); if (b.length <= M.songSize()) { /* older saves are shorter: the engine converts them */ new Uint8Array(mem.buffer, M.songPtr(), b.length).set(b); have = 1; } } } catch (e) {}
+  try { const s = localStorage.getItem(KEY); if (s) { const b = Uint8Array.from(atob(s), c => c.charCodeAt(0)); if (b.length <= M.songSize()) { /* older saves are shorter: the engine converts them */ new Uint8Array(mem.buffer, M.songPtr(), b.length).set(b); have = b.length; } } } catch (e) {}
   M.init(ctx.sampleRate, have);
   node = ctx.createScriptProcessor(1024, 0, 2);
   node.onaudioprocess = e => {

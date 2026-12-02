@@ -36,5 +36,13 @@ void uiTapHit(float vel);
 extern int gMidiPort, gMidiPortN; extern const char* gMidiPortNames[4]; extern const char* gMidiMsg; extern char gMidiAddr[40];
 void uiShake(float amount);   // MUTATE on: a sustained shake (0..1) mutates the selected track
 void uiNotice(const char* line1, const char* line2);   // a message that stays on the top screen
+// SESSIONS (the START menu): the platform keeps NSESS slots of whole songs. Each has a weak default here (none).
+int platSessRead(int slot, void* buf, int max);         // slot 1..NSESS into buf: the bytes read (0 = empty)
+int platSessWrite(int slot, const void* buf, int len);  // 1 = saved
+int platSessTitle(int slot, char* title16);             // 1 = there's a session there (its title, maybe empty)
+int platSessDelete(int slot);
+int platTextInput(const char* hint, char* buf, int max);   // a keyboard: 1 = entered
+extern int gCanQuit, gQuit;
+void uiMenu(void);   // open the START menu (the platforms do when Molasses starts)   // the platform can quit (the 3DS): the menu's QUIT sets gQuit
 
 #endif

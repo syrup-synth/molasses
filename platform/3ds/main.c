@@ -2,6 +2,7 @@
 // drawn into plain buffers and copied to the (rotated) framebuffers. The song saves to sdmc:/3ds/molasses/song.bin.
 #include <3ds.h>
 #include <stdio.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -65,9 +66,37 @@ static int songLoad(void) {
 	FILE* f = fopen(SAVE_PATH, "rb"); if (!f) return 0;
 	static Song s; memset(&s, 0, sizeof(s));
 	int got = (int)fread(&s, 1, sizeof(s), f); fclose(f);
-	int ok = (s.magic == SONG_MAGIC && got >= SONG_SIZE_MOL9) || (s.magic == SONG_MAGIC_MOL8 && got >= SONG_SIZE_MOL8) || (s.magic == SONG_MAGIC_MOL7 && got >= SONG_SIZE_MOL7) || (s.magic == SONG_MAGIC_MOL6 && got >= SONG_SIZE_MOL6A) || ((s.magic == SONG_MAGIC_OLD || s.magic == SONG_MAGIC_MOL3) && got >= SONG_SIZE_MOL3) || (s.magic == SONG_MAGIC_MOL4 && got >= SONG_SIZE_MOL4) || (s.magic == SONG_MAGIC_MOL5 && got >= SONG_SIZE_MOL5);   // older saves are shorter: engInit converts them
+	int ok = engSongValid(&s, got);   // older saves are shorter: engInit converts them
 	if (ok) gSong = s;
 	return ok;
+}
+// SESSIONS (the START menu): sdmc:/3ds/molasses/sessions/01.bin .. 16.bin
+static void sessPath(int slot, char* p) { snprintf(p, 64, "sdmc:/3ds/molasses/sessions/%02d.bin", slot); }
+int platSessRead(int slot, void* buf, int max) {
+	char p[64]; sessPath(slot, p); FILE* f = fopen(p, "rb"); if (!f) return 0;
+	int n = (int)fread(buf, 1, (size_t)max, f); fclose(f); return n;
+}
+int platSessWrite(int slot, const void* buf, int len) {
+	mkdir("sdmc:/3ds", 0777); mkdir("sdmc:/3ds/molasses", 0777); mkdir("sdmc:/3ds/molasses/sessions", 0777);
+	char p[64], q[70]; sessPath(slot, p); snprintf(q, sizeof q, "%s.part", p);
+	FILE* f = fopen(q, "wb"); if (!f) return 0;
+	int ok = fwrite(buf, 1, (size_t)len, f) == (size_t)len; ok &= fclose(f) == 0;
+	if (ok) { remove(p); ok = rename(q, p) == 0; } else remove(q);
+	return ok;
+}
+int platSessTitle(int slot, char* t) {
+	char p[64]; sessPath(slot, p); t[0] = 0; FILE* f = fopen(p, "rb"); if (!f) return 0;
+	u32 m = 0; int ok = fread(&m, 4, 1, f) == 1;
+	if (ok && m == SONG_MAGIC && fseek(f, (long)offsetof(Song, title), SEEK_SET) == 0 && fread(t, 1, 16, f) == 16) t[15] = 0; else t[0] = 0;
+	fclose(f); return ok;
+}
+int platSessDelete(int slot) { char p[64]; sessPath(slot, p); return remove(p) == 0; }
+int platTextInput(const char* hint, char* buf, int max) {   // the system keyboard
+	SwkbdState kb; char out[40];
+	swkbdInit(&kb, SWKBD_TYPE_NORMAL, 2, max < 39 ? max : 39);
+	swkbdSetHintText(&kb, hint); swkbdSetInitialText(&kb, buf);
+	if (swkbdInputText(&kb, out, sizeof(out)) != SWKBD_BUTTON_CONFIRM) return 0;
+	snprintf(buf, (size_t)max + 1, "%s", out); return 1;
 }
 static void songSave(void) {
 	mkdir("sdmc:/3ds", 0777); mkdir("sdmc:/3ds/molasses", 0777);
@@ -133,6 +162,7 @@ int main(void) {
 	engInit(DSPRATE);
 	uiInit();
 	linkInit(); midiInit();
+	gCanQuit = 1; uiMenu();   // START menu first: continue, or a session
 	gTapAvail = 1; gUiLatency = (float)(NBUF * BUFN) / DSPRATE + 0.008f;
 	gAudioOK = audioInit();
 	if (!gAudioOK) uiNotice("NO SOUND: NEEDS /3DS/DSPFIRM.CDC", "OPEN SYRUP ONCE, OR RUN DSP1");
@@ -142,7 +172,7 @@ int main(void) {
 	while (aptMainLoop()) {
 		hidScanInput();
 		u32 kd = hidKeysDown(), kh = hidKeysHeld(), ku = hidKeysUp();
-		if ((kh & KEY_SELECT) && (kd & KEY_START)) break;   // SELECT + START: quit (HOME works too)
+		if (((kh & KEY_SELECT) && (kd & KEY_START)) || gQuit) break;   // SELECT + START, or QUIT in the menu (HOME works too)
 		UiIn in; memset(&in, 0, sizeof(in));
 		in.down = kd; in.held = kh; in.up = ku;
 		if (kh & KEY_TOUCH) { touchPosition tp; hidTouchRead(&tp); in.touch = 1; in.tx = tp.px; in.ty = tp.py; }
