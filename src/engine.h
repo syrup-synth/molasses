@@ -131,7 +131,12 @@ typedef struct {
 	u8 dir7[NTRK];     // (MOL7 kept the play order here; now it's the DIR knob)
 	u8 chainPat[NCHAIN], chainRep[NCHAIN];   // SONG: patterns in order, each played chainRep + 1 bars
 	u8 chainN, chainLoop, songOn;
+	u8 fxSet; float fx[16];   // MOL9, later: the effects (FX_*); an earlier save ends before here: fxSet 0 = the defaults
 } Song;
+enum { FX_E1T, FX_E1A, FX_E1B, FX_E1C, FX_E2T, FX_E2A, FX_E2B, FX_E2C, FX_SCD, FX_SCR, FX_MFILT, FX_MRES, NFX };
+#define NEFX 11   // OFF CHORUS FLANGER PHASER RING CRUSH ISOLATE VINYL WOW COMP AUTOPAN
+#define P_BUS P_SEQ8   // each track's output: DIRECT, EFX 1, EFX 2
+#define P_SCK P_SEQ9   // each track's sidechain key: how much it ducks everything else
 enum { DIR_FWD, DIR_REV, DIR_PING, DIR_RND, DIR_STUT, NDIR };
 enum { OPT_SET, OPT_MIN, OPT_MOUT, OPT_MAP, OPT_CLK, OPT_CLICK, OPT_COUNT, OPT_PORT, OPT_SCALE, OPT_KEY, OPT_OCT, OPT_LEGATO, NOPT };
 // OPT_PORT: the platform's MIDI connection (0 = off). OPT_SCALE / KEY / OCT: the pads' NOTES mode (OCT 0..9 = -5..+4,
@@ -179,6 +184,9 @@ void engFmtDrive(float v, char* out, int n);
 extern const char* TABLE_SHORT[NTAB];
 extern const char* SMODE_NAMES[NSMODE];
 extern const char* FTYPE_NAMES[NFTYPE];
+extern const char* EFX_NAMES[NEFX];
+void engFxName(int i, char* o);              // an effect knob's name (it follows the slot's type)
+void engFmtFx(int i, float v, char* o);      // and its value
 extern const char* SKIT_NAMES[NSKIT];
 extern const char* SCALE_NAMES[NSCALE];
 int engScaleNote(int scale, int key, int oct, int i);   // the i-th pad's note (0..15) in a scale

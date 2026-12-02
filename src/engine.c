@@ -141,7 +141,8 @@ const ParamInfo PINFO[NP] = {
 	{"DICE", "DICE: how likely each hit is to play", 0},
 	{"GATE", "GATE: how long notes hold (AUTO = drums ring, 303 half a step)", 33},
 	{"", "", 0}, {"", "", 0}, {"", "", 0},
-	{"", "", 0}, {"", "", 0}, {"", "", 0}, {"", "", 0}, {"", "", 0}, {"", "", 0}, {"", "", 0}, {"", "", 0},
+	{"BUS", "OUTPUT: DIRECT, or through EFX 1 / EFX 2", 3}, {"SC", "SIDECHAIN KEY: this track ducks everything else", 0},
+	{"", "", 0}, {"", "", 0}, {"", "", 0}, {"", "", 0}, {"", "", 0}, {"", "", 0},
 	{"OSC 2", "OSC 2: level of the second wavetable oscillator", 0},
 	{"TABLE", "OSC 2 WAVETABLE: 64 (CRUSH FOLD SHAPER DUTY MORPH FORMULA GLITCH)", NTAB},
 	{"POS", "OSC 2 POSITION in its table", 0},
@@ -315,6 +316,8 @@ void engFmtParam(int idx, float v, char* o, int n) {
 	case P_RNDSTP: mm_itoa(pstep(v, 16) + 1, o); return;
 	case P_TSWING: if (v < 0.02f) { mm_str(o, n, "GLOBAL", 0, 0); return; } { int k = mm_itoa(50 + (int)((v - 0.02f) / 0.98f * 25.f + 0.5f), o); o[k++] = '%'; o[k] = 0; } return;
 	case P_DICE: { int k = mm_itoa(25 + (int)(v * 75.f + 0.5f), o); o[k++] = '%'; o[k] = 0; return; }
+	case P_BUS: { static const char* B[3] = {"DRY", "EFX 1", "EFX 2"}; mm_str(o, n, B[pstep(v, 3)], 0, 0); return; }
+	case P_SCK: if (v < 0.01f) { mm_str(o, n, "OFF", 0, 0); return; } fmtPct(v, o); return;
 	case P_GATE: { int g = pstep(v, 33); if (!g) { mm_str(o, n, "AUTO", 0, 0); return; } fmtGate(g, o); return; }
 	case P_SYR: if (v < 0.01f) { mm_str(o, n, "OFF", 0, 0); return; } fmtPct(v, o); return;
 	case P_SKIT: mm_str(o, n, SKIT_NAMES[pstep(v, NSKIT)], 0, 0); return;
@@ -929,6 +932,9 @@ static void voiceStart(int t, float vel, const Step* st, int si) {
 }
 
 static float gBusL[CHUNK], gBusR[CHUNK], gSend[CHUNK];
+static float gBus2L[2][CHUNK], gBus2R[2][CHUNK];   // what the tracks send to EFX 1 / 2
+static float gDuckG[CHUNK], gKeyBuf[CHUNK];         // the sidechain: its gain, and what the key tracks play
+static int gCurBus, gCurDuck; static float gCurKey;   // the track being run: its BUS, ducked or not, its SC key
 
 static float gPkT;   // the loudest sample of the voice being run (for its track's meter)
 static void voiceRun(Voice* v, int off, int n) {
@@ -1015,13 +1021,160 @@ static void voiceRun(Voice* v, int off, int n) {
 		y *= v->vel * v->fade;
 		if (v->offAt && v->t == v->offAt && !v->dying) { v->dying = 1; v->fadeC = coef60(0.03f, 1); v->bs.gate = 1; }   // GATE: the note lets go
 		if (v->dying) { v->fade *= v->fadeC; }
+		if (gCurKey > 0) gKeyBuf[i] += fabsf_(y) * gCurKey;   // a sidechain key
+		if (gCurDuck) y *= gDuckG[i];                         // ducked by the keys
 		{ float a = y * v->gl, b = y * v->gr; a = a < 0 ? -a : a; b = b < 0 ? -b : b; if (a > gPkT) gPkT = a; if (b > gPkT) gPkT = b; }
-		gBusL[i] += y * v->gl; gBusR[i] += y * v->gr; gSend[i] += y * v->send;
+		if (gCurBus) { gBus2L[gCurBus - 1][i] += y * v->gl; gBus2R[gCurBus - 1][i] += y * v->gr; } else { gBusL[i] += y * v->gl; gBusR[i] += y * v->gr; }
+		gSend[i] += y * v->send;
 		v->t++;
 	}
 	float lvl = v->aW * v->lW + v->aB * v->lB + v->aN * v->lN + v->aC * v->lC + v->aO2 * v->lO2 + v->aT * v->lT;
 	if ((v->t > 64 && lvl * v->fade < 0.00005f && !v->burstLeft && !v->sy.on && !v->bs.on) || v->fade < 0.0001f) v->on = 0;
 }
+
+
+// ---------------------------------------------------------------- EFX 1 / EFX 2 (CyDrums' effect buses)
+// Tracks pick their output (BUS): straight to the mix, or through EFX 1 or EFX 2. Each slot is one of
+// CHORUS FLANGER PHASER RING CRUSH ISOLATE VINYL WOW COMP AUTOPAN, with three knobs that follow the type.
+const char* EFX_NAMES[NEFX] = {"OFF", "CHORUS", "FLANGER", "PHASER", "RING", "CRUSH", "ISOLATE", "VINYL", "WOW", "COMP", "AUTOPAN"};
+static const char* EFX_K[NEFX][3] = {{"A", "B", "C"}, {"RATE", "DEPTH", "MIX"}, {"RATE", "DEPTH", "FDBK"}, {"RATE", "DEPTH", "FDBK"},
+	{"FREQ", "WOBBL", "MIX"}, {"BITS", "RATE", "MIX"}, {"LOW", "MID", "HIGH"}, {"CRACK", "HISS", "WEAR"}, {"WOW", "FLUTR", "SPEED"},
+	{"AMT", "REL", "MIX"}, {"RATE", "DEPTH", "SHAPE"}};
+#define EFXD 4096
+typedef struct {
+	float dl[2][EFXD]; int w;
+	float ph, ph2, ap[2][4], fb[2], hold[2]; int hc;
+	float lo1[2], lo2[2], hi1[2], lpw[2], hpw[2], env, crk; u32 rng;
+} Efx;
+static Efx gEfx[2];
+static inline float efxRead(const float* d, float back, int w) { float rp = (float)w - back; while (rp < 0) rp += EFXD; int a = (int)rp; float f = rp - (float)a; int b = a + 1 >= EFXD ? 0 : a + 1; return d[a] + (d[b] - d[a]) * f; }
+static inline float hzK(float hz) { return 1.f - sexp(-2.f * PI * hz / SR); }   // a one-pole's coefficient
+static void efxRun(Efx* e, int type, float A, float B, float C, float* L, float* R, int n, float sps) {
+	float ms = SR * 0.001f;
+	switch (type) {
+	case 1: case 2: {   // CHORUS: two voices round 12 ms; FLANGER: 1..5 ms with feedback
+		float rate = 0.05f * mm_exp2(A * 6.6f), fl = type == 2;
+		for (int i = 0; i < n; i++) {
+			e->ph += rate / SR; if (e->ph >= 1) e->ph -= 1;
+			float mL = sinT(e->ph), mR = sinT(frc(e->ph + 0.25f));
+			float bL = fl ? (1.f + B * 4.f) * 0.5f * (1.f + mL) * ms + 0.3f * ms : (12.f + B * 8.f * mL) * ms;
+			float bR = fl ? (1.f + B * 4.f) * 0.5f * (1.f + mR) * ms + 0.3f * ms : (12.f + B * 8.f * mR) * ms;
+			float dL = efxRead(e->dl[0], bL, e->w), dR = efxRead(e->dl[1], bR, e->w);
+			float fbk = fl ? C * 0.92f : 0;
+			e->dl[0][e->w] = L[i] + dL * fbk; e->dl[1][e->w] = R[i] + dR * fbk; if (++e->w >= EFXD) e->w = 0;
+			float mix = fl ? 0.5f : C;
+			L[i] = L[i] * (1.f - mix * 0.5f) + dL * mix; R[i] = R[i] * (1.f - mix * 0.5f) + dR * mix;
+		}
+		break; }
+	case 3: {   // PHASER: four allpasses swept by an LFO, with feedback
+		float rate = 0.05f * mm_exp2(A * 6.f);
+		e->ph += rate * (float)n / SR; if (e->ph >= 1) e->ph -= 1;
+		for (int c = 0; c < 2; c++) {
+			float lfo = 0.5f + 0.5f * sinT(frc(e->ph + (c ? 0.25f : 0))), fc = 200.f * mm_exp2(lfo * B * 5.f + 0.5f), t = tanTurns(fc / (2.f * SR)), a = (1.f - t) / (1.f + t);
+			float* X = c ? R : L;
+			for (int i = 0; i < n; i++) {
+				float x = X[i] + e->fb[c] * C * 0.8f, y = x;
+				for (int k = 0; k < 4; k++) { float o = -a * y + e->ap[c][k]; e->ap[c][k] = y + a * o; y = o; }
+				e->fb[c] = y; X[i] = (X[i] + y) * 0.6f;
+			}
+		}
+		break; }
+	case 4: {   // RING: a sine carrier, wobbling
+		float f0 = 30.f * mm_exp2(A * 6.6f);
+		for (int i = 0; i < n; i++) {
+			e->ph2 += 2.f / SR; if (e->ph2 >= 1) e->ph2 -= 1;
+			float f = f0 * mm_exp2(B * sinT(e->ph2)); e->ph += f / SR; if (e->ph >= 1) e->ph -= 1;
+			float c = sinT(e->ph); L[i] += (L[i] * c - L[i]) * C; R[i] += (R[i] * c - R[i]) * C;
+		}
+		break; }
+	case 5: {   // CRUSH: fewer bits, a lower rate
+		float lv = mm_exp2(15.f - A * 14.f); int hold = 1 + (int)(B * B * 63.f);
+		for (int i = 0; i < n; i++) {
+			if (--e->hc <= 0) { e->hc = hold; e->hold[0] = (float)mfloor(L[i] * lv + 0.5f) / lv; e->hold[1] = (float)mfloor(R[i] * lv + 0.5f) / lv; }
+			L[i] += (e->hold[0] - L[i]) * C; R[i] += (e->hold[1] - R[i]) * C;
+		}
+		break; }
+	case 6: {   // ISOLATE: a DJ's three-band kill EQ (centre = flat, down = kill, up = +6 dB)
+		float kl = hzK(250.f), kh = hzK(3000.f);
+		float gl = A < 0.5f ? (A * 2.f) * (A * 2.f) : 1.f + (A - 0.5f) * 2.f, gm = B < 0.5f ? (B * 2.f) * (B * 2.f) : 1.f + (B - 0.5f) * 2.f, gh = C < 0.5f ? (C * 2.f) * (C * 2.f) : 1.f + (C - 0.5f) * 2.f;
+		for (int c = 0; c < 2; c++) { float* X = c ? R : L;
+			for (int i = 0; i < n; i++) {
+				float x = X[i]; e->lo1[c] += (x - e->lo1[c]) * kl; e->lo2[c] += (e->lo1[c] - e->lo2[c]) * kl;
+				e->hi1[c] += (x - e->hi1[c]) * kh; float lo = e->lo2[c], hi = x - e->hi1[c], mid = x - lo - hi;
+				X[i] = lo * gl + mid * gm + hi * gh;
+			} }
+		break; }
+	case 7: {   // VINYL: crackle, hiss, and wear (a narrower, duller band)
+		float kl = hzK(14000.f - C * 10500.f), kh = hzK(20.f + C * 230.f);
+		for (int i = 0; i < n; i++) {
+			e->rng = e->rng * 1664525u + 1013904223u; float r = (float)(e->rng >> 9) / 8388608.f - 1.f;
+			e->rng = e->rng * 1664525u + 1013904223u;
+			if ((e->rng >> 16) < (u32)(A * A * 60.f)) e->crk = r * 0.7f;   // a pop
+			float pop = e->crk; e->crk *= 0.82f;
+			float mono = (L[i] + R[i]) * 0.5f;
+			for (int c = 0; c < 2; c++) { float* X = c ? R : L; float x = X[i] + (mono - X[i]) * C * 0.5f + pop * A + r * B * 0.03f;
+				e->lpw[c] += (x - e->lpw[c]) * kl; e->hpw[c] += (e->lpw[c] - e->hpw[c]) * kh; X[i] = e->lpw[c] - e->hpw[c]; }
+		}
+		break; }
+	case 8: {   // WOW: a slow pitch drift and a quick flutter (a moving delay)
+		float sp = 0.25f + C * 1.5f;
+		for (int i = 0; i < n; i++) {
+			e->ph += 0.55f * sp / SR; if (e->ph >= 1) e->ph -= 1; e->ph2 += 9.f * sp / SR; if (e->ph2 >= 1) e->ph2 -= 1;
+			float back = (6.f + A * 5.f * (1.f + sinT(e->ph)) + B * 0.5f * (1.f + sinT(e->ph2))) * ms;
+			e->dl[0][e->w] = L[i]; e->dl[1][e->w] = R[i]; L[i] = efxRead(e->dl[0], back, e->w); R[i] = efxRead(e->dl[1], back, e->w); if (++e->w >= EFXD) e->w = 0;
+		}
+		break; }
+	case 9: {   // COMP: squashes the bus (AMT pulls the threshold down), parallel MIX
+		float thr = mm_exp2(-A * 5.f), rel = sexp(-1.f / ((0.03f + B * 0.6f) * SR)), atk = sexp(-1.f / (0.002f * SR)), mk = 1.f / (thr + (1.f - thr) * 0.25f);
+		for (int i = 0; i < n; i++) {
+			float pk = fabsf_(L[i]) > fabsf_(R[i]) ? fabsf_(L[i]) : fabsf_(R[i]);
+			e->env = pk > e->env ? pk + (e->env - pk) * atk : pk + (e->env - pk) * rel;
+			float g = e->env > thr ? (thr + (e->env - thr) * 0.25f) / e->env : 1.f; g *= mk;
+			L[i] += (L[i] * g - L[i]) * C; R[i] += (R[i] * g - R[i]) * C;
+		}
+		break; }
+	case 10: {   // AUTOPAN: in time (1/16 .. 2 bars), sine to square
+		static const float BEATS[6] = {1, 2, 4, 8, 16, 32}; float steps = BEATS[pstep(A, 6)], inc = sps / steps;
+		for (int i = 0; i < n; i++) {
+			e->ph += inc; if (e->ph >= 1) e->ph -= 1;
+			float s = sinT(e->ph); s = s + (s * 4.f / (1.f + fabsf_(s * 4.f)) * 1.25f - s) * C; s = clampf(s, -1, 1);
+			float p = s * B; L[i] *= 1.f - (p > 0 ? p : 0); R[i] *= 1.f + (p < 0 ? p : 0);
+		}
+		break; }
+	}
+}
+void engFxName(int i, char* o) {
+	static const char* N[NFX] = {"EFX 1", "", "", "", "EFX 2", "", "", "", "DUCK", "REL", "FILT", "RES"};
+	if (i == FX_E1A || i == FX_E1B || i == FX_E1C || i == FX_E2A || i == FX_E2B || i == FX_E2C) { int slot = i >= FX_E2T, k = i - (slot ? FX_E2A : FX_E1A); mm_str(o, 8, EFX_K[pstep(gSong.fx[slot ? FX_E2T : FX_E1T], NEFX)][k], 0, 0); return; }
+	mm_str(o, 8, i < NFX ? N[i] : "", 0, 0);
+}
+void engFmtFx(int i, float v, char* o) {
+	if (i == FX_E1T || i == FX_E2T) { static const char* SH[NEFX] = {"OFF", "CHRUS", "FLANG", "PHASE", "RING", "CRUSH", "ISOL", "VINYL", "WOW", "COMP", "PAN"}; mm_str(o, 12, SH[pstep(v, NEFX)], 0, 0); return; }
+	if (i == FX_SCD) { int d = (int)(v * 24.f + 0.5f), k = 0; if (d) o[k++] = '-'; k += mm_itoa(d, o + k); o[k++] = 'D'; o[k++] = 'B'; o[k] = 0; return; }
+	if (i == FX_SCR) { fmtMs(0.03f + v * v * 0.8f, o); return; }
+	if (i == FX_MFILT) {   // L341, H3.4K
+		if (v > 0.48f && v < 0.52f) { mm_str(o, 12, "OFF", 0, 0); return; }
+		float hz = v < 0.5f ? 20000.f * mm_exp2(-(0.48f - v) / 0.48f * 9.f) : 20.f * mm_exp2((v - 0.52f) / 0.48f * 9.f); int k = 0; o[k++] = v < 0.5f ? 'L' : 'H';
+		if (hz < 1000.f) k += mm_itoa((int)(hz + 0.5f), o + k); else { int d = (int)(hz / 100.f + 0.5f); k += mm_itoa(d / 10, o + k); if (d < 100) { o[k++] = '.'; k += mm_itoa(d % 10, o + k); } o[k++] = 'K'; }
+		o[k] = 0; return; }
+	int slot = i >= FX_E2T && i <= FX_E2C, ty = pstep(gSong.fx[slot ? FX_E2T : FX_E1T], NEFX), k = i - (slot ? FX_E2A : FX_E1A);
+	if (ty == 6 && k >= 0 && k < 3) { if (v < 0.02f) { mm_str(o, 12, "KILL", 0, 0); return; } fmtBip(v, o); return; }
+	if (ty == 10 && k == 0) { static const char* R[6] = {"1/16", "1/8", "1/4", "1/2", "1 BAR", "2 BARS"}; mm_str(o, 12, R[pstep(v, 6)], 0, 0); return; }
+	fmtPct(v, o);
+}
+// the master filter (MFX): one knob, low-pass to the left of centre, high-pass to the right
+static float gMfIc[2][2];
+static void mfxFilter(float* L, float* R, int n) {
+	float v = gSong.fx[FX_MFILT]; if (v > 0.48f && v < 0.52f) return;
+	int hp = v > 0.5f; float fc = hp ? 20.f * mm_exp2((v - 0.52f) / 0.48f * 9.f) : 20000.f * mm_exp2(-(0.48f - v) / 0.48f * 9.f);
+	if (fc > SR * 0.45f) fc = SR * 0.45f;
+	float g = tanTurns(fc / (2.f * SR)), k = 2.f - 1.9f * gSong.fx[FX_MRES], a1 = 1.f / (1.f + g * (g + k)), a2 = g * a1, a3 = g * a2;
+	for (int c = 0; c < 2; c++) { float* X = c ? R : L; float* ic = gMfIc[c];
+		for (int i = 0; i < n; i++) { float x = X[i], v3 = x - ic[1], v1 = a1 * ic[0] + a2 * v3, v2 = ic[1] + a2 * ic[0] + a3 * v3; ic[0] = 2.f * v1 - ic[0]; ic[1] = 2.f * v2 - ic[1];
+			X[i] = hp ? x - k * v1 - v2 : v2; } }
+}
+// the sidechain compressor: tracks with an SC key duck everything else
+static float gScEnv;
 
 // ---------------------------------------------------------------- effects
 // DELAY: a tape-style ping-pong. TIME glides (no clicks), the repeats lose lows and highs (D.TONE) and saturate
@@ -1298,6 +1451,8 @@ static void clickRun(float* l, float* r, int n, double c0, float sps16, int on) 
 
 static void renderChunk(float* l, float* r, int n) {
 	mm_set(gBusL, 0, sizeof(float) * n); mm_set(gBusR, 0, sizeof(float) * n); mm_set(gSend, 0, sizeof(float) * n);
+	for (int b = 0; b < 2; b++) { mm_set(gBus2L[b], 0, sizeof(float) * n); mm_set(gBus2R[b], 0, sizeof(float) * n); }
+	mm_set(gKeyBuf, 0, sizeof(float) * n);
 	midiDrain();
 	for (int t = 0; t < NTRK; t++) {
 		if (gAud[t] > 0) { voiceStart(t, gAud[t], 0, -1); gAud[t] = 0; gAudNote[t] = 0; gAudSlide[t] = 0; }
@@ -1343,7 +1498,25 @@ static void renderChunk(float* l, float* r, int n) {
 	int at = 0;
 	for (int e = 0; e <= ne; e++) {
 		int upto = e < ne ? ev[e].off : n; if (upto > n) upto = n; if (upto < at) upto = at;
-		if (upto > at) for (int t = 0; t < NTRK; t++) { gPkT = 0; for (int k = 0; k < 2; k++) if (gV[t][k].on) voiceRun(&gV[t][k], at, upto - at); if (gPkT > gMeter[t]) gMeter[t] = gPkT; }
+		if (upto > at) {
+			float dep = gSong.fx[FX_SCD]; int anyKey = 0;
+			for (int pass = 0; pass < 2; pass++) {   // the sidechain keys first, then the rest, ducked by them
+				if (pass == 1) {
+					gCurDuck = anyKey && dep > 0.005f;
+					if (gCurDuck) { float rel = sexp(-1.f / ((0.03f + gSong.fx[FX_SCR] * gSong.fx[FX_SCR] * 0.8f) * SR));
+						for (int i = at; i < upto; i++) { float k = gKeyBuf[i]; gScEnv = k > gScEnv ? k : gScEnv * rel; float tg = gScEnv * 1.6f; tg = tg > 1 ? 1 : tg; gDuckG[i] = 1.f - dep * 0.94f * tg; } }
+					else for (int i = at; i < upto; i++) gScEnv *= 0.999f;
+				}
+				for (int t = 0; t < NTRK; t++) {
+					float key = gSong.p[t][P_SCK]; int isKey = key > 0.01f; if (isKey) anyKey = 1;
+					if ((pass == 0) != isKey) continue;
+					gCurBus = pstep(gSong.p[t][P_BUS], 3); gCurKey = isKey ? key : 0; int duck = gCurDuck; if (pass == 0) gCurDuck = 0;
+					gPkT = 0; for (int k = 0; k < 2; k++) if (gV[t][k].on) voiceRun(&gV[t][k], at, upto - at); if (gPkT > gMeter[t]) gMeter[t] = gPkT;
+					gCurDuck = duck;
+				}
+			}
+			gCurDuck = 0; gCurKey = 0; gCurBus = 0;
+		}
 		at = upto;
 		if (e < ne) {
 #ifdef MOL_TEST
@@ -1362,8 +1535,11 @@ static void renderChunk(float* l, float* r, int n) {
 		if (stOn) { stReal += p1 - p0; if (gPos16 >= stA + stL) { gPos16 -= stL; gDoneTo -= stL; } }   // round the stutter loop
 		for (int t = 0; t < NTRK; t++) { float rm = RATE_M[pstep(gSong.p[t][P_RATE], NRATE)]; int len = engTrackLen(t); gPlayStep[t] = engStepIdx(t, (long)(gPos16 / rm), len); }
 	}
-	for (int i = 0; i < n; i++) { l[i] = gBusL[i]; r[i] = gBusR[i]; }
+	for (int b = 0; b < 2; b++) { int ty = pstep(gSong.fx[b ? FX_E2T : FX_E1T], NEFX); const float* F = gSong.fx + (b ? FX_E2A : FX_E1A);   // EFX 1 / 2
+		if (ty) efxRun(&gEfx[b], ty, F[0], F[1], F[2], gBus2L[b], gBus2R[b], n, sps16); }
+	for (int i = 0; i < n; i++) { l[i] = gBusL[i] + gBus2L[0][i] + gBus2L[1][i]; r[i] = gBusR[i] + gBus2R[0][i] + gBus2R[1][i]; }
 	fxRun(l, r, n, 1.f / sps16);
+	mfxFilter(l, r, n);
 	clickRun(l, r, n, ck0, sps16, clickOn);
 	gClock += (unsigned long long)n;
 }
@@ -1433,6 +1609,11 @@ static void colorDefault(float* x, float* dtype) {   // the COLOR page as a MOL3
 	x[X_EDEPTH] = 0.4f; x[X_VTONE] = 0.6f; x[X_VDIFF] = 0.6f; x[X_DTONE] = 0.6f;
 }
 static void engColorDefault(Song* s) { colorDefault(s->x, s->dtype); }
+static void fxDefault(Song* s) {   // EFX off (their knobs centred), no sidechain, the master filter open
+	mm_set(s->fx, 0, sizeof(s->fx)); s->fxSet = 1;
+	for (int k = 0; k < 3; k++) { s->fx[FX_E1A + k] = 0.5f; s->fx[FX_E2A + k] = 0.5f; }
+	s->fx[FX_SCD] = 0.5f; s->fx[FX_SCR] = 0.4f; s->fx[FX_MFILT] = 0.5f; s->fx[FX_MRES] = 0.3f;
+}
 static void optDefault(Song* s) {   // MIDI in and out on channel 10 (GM drums), no clock; click while recording, a bar's count-in
 	mm_set(s->opt, 0, sizeof(s->opt)); s->opt[OPT_SET] = 1; s->opt[OPT_MIN] = 9; s->opt[OPT_MOUT] = 9; s->opt[OPT_MAP] = 0; s->opt[OPT_CLK] = 0;
 	s->opt[OPT_CLICK] = 1; s->opt[OPT_COUNT] = 1; s->opt[OPT_OCT] = 5;
@@ -1473,7 +1654,7 @@ void engSongDefault(Song* s) {
 	for (int p = 0; p < NPAT; p++) for (int t = 0; t < NTRK; t++) for (int i = 0; i < NSTEP; i++) { Step* st = &s->pat[p].s[t][i]; st->vel = 100; st->ratchet = 1; st->chance = 100; }
 	s->m[M_BPM] = (92.f - 40.f) / 200.f; s->m[M_SWING] = 0.18f; s->m[M_DLY] = 0.32f; s->m[M_DTIME] = 0.4f; s->m[M_DFB] = 0.45f;
 	s->m[M_VERB] = 0.5f; s->m[M_VSIZE] = 0.55f; s->m[M_VOL] = 0.85f;
-	engColorDefault(s); optDefault(s); s->x[X_TAPE] = 0.2f; s->xyTarget[0] = XYT_POS; s->xyTarget[1] = XYT_TUNE; s->tc = TC_16; s->tcStrength = 100;
+	engColorDefault(s); optDefault(s); fxDefault(s); s->x[X_TAPE] = 0.2f; s->xyTarget[0] = XYT_POS; s->xyTarget[1] = XYT_TUNE; s->tc = TC_16; s->tcStrength = 100;
 	// pattern 1: a starting groove, so PLAY makes a beat
 	Pattern* p = &s->pat[0];
 	put(p, 0, 0, 120); put(p, 0, 7, 90); put(p, 0, 10, 110);
@@ -1552,7 +1733,8 @@ void engInit(float sampleRate) {
 		UPGRADE(o, NP8, patCopy); tableFix(&gSong); mm_cpy(gSong.opt, o.opt, sizeof(o.opt));   // > MOL9: OSC 2, the filter and mod envelope off
 		mm_cpy(gSong.chainPat, o.chainPat, sizeof(o.chainPat)); mm_cpy(gSong.chainRep, o.chainRep, sizeof(o.chainRep)); gSong.chainN = o.chainN; gSong.chainLoop = o.chainLoop; gSong.songOn = o.songOn;
 	}
-	if (gSong.magic == SONG_MAGIC && !gSong.opt[OPT_SET]) optDefault(&gSong);   // MIDI and the click: not set yet
+	if (gSong.magic == SONG_MAGIC && !gSong.opt[OPT_SET]) optDefault(&gSong);
+	if (gSong.magic == SONG_MAGIC && !gSong.fxSet) fxDefault(&gSong);   // the effects: not set yet   // MIDI and the click: not set yet
 	if (gSong.opt[OPT_OCT] < 3 || gSong.opt[OPT_OCT] > 7) gSong.opt[OPT_OCT] = 5;   // the pads' octave (a MOL6 song had none)
 	if (gSong.opt[OPT_SCALE] >= NSCALE) gSong.opt[OPT_SCALE] = 0;
 	if (gSong.tc >= NTC || (gSong.tc == 0 && gSong.tcStrength == 0)) { gSong.tc = TC_16; gSong.tcStrength = 100;   // a MOL5 save from before TC

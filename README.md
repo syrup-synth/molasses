@@ -65,10 +65,14 @@ The 808 kit uses the TR-808's own recipe: a bridged-T kick at 56 Hz, a snare fro
 
 Tracks run up to 128 steps: the tab at the right of the bottom steps shows a dot per page of 16 (the playhead's page in white); tap it for the next page. Step edit adds **ROLL** (1-8 repeats in the step) and **GATE** (the step's own note-off time, CyDrums' OFF TIM).
 
+**EFX** page (CyDrums' effect buses): two effect slots, each one of CHORUS, FLANGER, PHASER, RING, CRUSH, ISOLATE (a DJ's three-band kill EQ), VINYL (crackle, hiss, wear), WOW (wow and flutter), COMP or AUTOPAN (in time), with three knobs that change with the type. The second row is each track's **BUS**: DRY, EFX 1 or EFX 2.
+
+**MFX** page: the **sidechain compressor** (DUCK depth, REL release) and the **master filter** (FILT: left of centre low-pass, right high-pass, RES). The second row is each track's **SC** key: tracks with a key duck everything else (put the kick's up for the pump).
+
 **SONG** page (CyDrums' SONG and PERFORMANCE):
 - **SONG ON / END / ADD / DEL / CLEAR**: a chain of up to 32 patterns. ADD puts the pattern you're on at the end (or tap the + box); tap an entry's top to change its pattern, its bottom for how many bars it plays (x1 .. x16). With SONG ON, PLAY starts at the first entry and each moves on at the bar line; END: ONCE stops at the end, LOOP goes round. The top screen shows where the song is.
 - **DIR**: each track's play order, one tap each (the same as the SEQ page's DIR).
-- **PERFORMANCE** (hold): STUTTER 1/4, 1/8, 1/16, 1/32 loops that much of where you are, and lets go back in time with the song; HOLD RANDOM plays every track in random order; VARI bends the tempo from -50% to +100% while you hold it, and springs back.
+- **PERFORMANCE** (hold): STUTTER 1/4, 1/8, 1/16, 1/32 loops that much of where you are, and lets go back in time with the song; HOLD RANDOM plays every track in random order; VARI bends the tempo from -50% to +100% while you hold it, and springs back. **MARK** keeps the sound as it is (every knob and effect); **REVERT** puts it back after you've performed on it (loading a kit marks it too; SELECT undoes a revert).
 
 **UNDO**: SELECT undoes the last edit (12 deep), SELECT + R redoes; UNDO / REDO are also on the KITS page.
 
