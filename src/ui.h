@@ -29,8 +29,9 @@ void uiDraw(u32* top, u32* bot);
 // does the radio and fills in the status. gLinkAvail = 0 where there's no radio (the web).
 extern int gLinkMode, gLinkAvail, gLinkPeers; extern float gLinkOffsetMs, gLinkRx; extern const char* gLinkMsg;
 // TAP: the platform watches the shake sensor (gTapSrc 1) or the mic (2) at sensitivity gTapSens and calls uiTapHit
-extern int gTapSrc, gTapAvail; extern float gTapSens, gUiLatency;   // gUiLatency: the audio buffering, in seconds
+extern int gTapSrc, gTapAvail, gMutate; extern float gTapSens, gUiLatency;   // gUiLatency: the audio buffering, in seconds
 void uiTapHit(float vel);
+void uiShake(float amount);   // MUTATE on: a sustained shake (0..1) mutates the selected track
 void uiNotice(const char* line1, const char* line2);   // a message that stays on the top screen
 
 #endif

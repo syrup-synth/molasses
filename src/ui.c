@@ -29,7 +29,7 @@ static const char* LINK_N[5] = {"OFF", "HOST", "JOIN", "IR OUT", "IR IN"};
 
 static int gTrk, gPage, gEdit = -1, gSel = -1;
 // ---- MPC-style recording: REC, TC (timing correct) + strength, NOTE REPEAT, 16 LEVELS, TAP (shake sensor / mic)
-int gTapSrc = 1, gTapAvail; float gTapSens = 0.75f, gUiLatency = 0.03f;
+int gTapSrc = 1, gTapAvail, gMutate; float gTapSens = 0.75f, gUiLatency = 0.03f;
 static int gRec, gRpt, gLvMode, gRptRd, gPadDown = -1;   // gLvMode: what the 16 pads vary
 static const char* LV_N[4] = {"VEL", "TUNE", "DECAY", "FILTER"};
 static const int LV_P[4] = {-1, P_TUNE, P_DECAY, P_FILTER};
@@ -557,7 +557,27 @@ static void liveHit(int t, float vel, int par, float val) {
 static void liveRelease(int t) { gRptMask &= ~(1u << t); gOvrPar[t] = -1; }
 void uiTapHit(float vel) {   // the platform heard a tap (shake sensor or mic)
 	if (!gTapSrc) return;
+	histBegin();
 	gFlashTap = 1.f; liveHit(gTrk, vel < 0.1f ? 0.1f : vel > 1 ? 1 : vel, -1, 0); gOvrPar[gTrk] = -1;
+}
+static u32 gMutSeed = 0x2545F491;
+static float mrand(void) { gMutSeed ^= gMutSeed << 13; gMutSeed ^= gMutSeed >> 17; gMutSeed ^= gMutSeed << 5; return (float)(gMutSeed & 0xFFFFFF) / 16777216.f; }
+void uiShake(float amt) {   // a sustained shake: the selected track mutates, as much as you shook (SELECT undoes it)
+	if (!gMutate) return;
+	histBegin();   // so SELECT undoes the mutation
+	amt = amt < 0.2f ? 0.2f : amt > 1 ? 1 : amt;
+	int t = gTrk, len = engTrackLen(t); Step* row = gSong.pat[gSong.curPat].s[t];
+	for (int i = 0; i < len; i++) {   // the steps: a few flip, velocities wander, the odd ratchet
+		Step* st = &row[i];
+		if (mrand() < 0.12f * amt) { st->on ^= 1; if (st->on) { if (!st->vel) st->vel = 100; st->ratchet = 1; if (!st->chance) st->chance = 100; } }
+		if (st->on) { int v = st->vel + (int)((mrand() - 0.5f) * 60.f * amt); st->vel = (u8)(v < 20 ? 20 : v > 127 ? 127 : v);
+			if (mrand() < 0.05f * amt) st->ratchet = (u8)(st->ratchet == 1 ? 2 : 1); }
+	}
+	static const int MP[9] = {P_POS, P_SCAN, P_FM, P_TUNE, P_DECAY, P_SHAPE, P_COLOR, P_NDEC, P_DROP};   // the sound, around where it is
+	for (int k = 0; k < 9; k++) { float sp = MP[k] == P_TUNE ? 0.06f : 0.35f, v = gSong.p[t][MP[k]] + (mrand() - 0.5f) * sp * amt; gSong.p[t][MP[k]] = v < 0 ? 0 : v > 1 ? 1 : v; }
+	if (mrand() < 0.15f * amt) gSong.p[t][P_TABLE] = (float)(int)(mrand() * NTAB) / (NTAB - 1);
+	gChanged = 1; toast("MUTATED ", gSong.name[t]);
+	{ int k = slen(gToast); mm_str(gToast + k, 20, " (SELECT: UNDO)", 0, 0); }
 }
 static void applyTC(void) {   // TC on what's already in the pattern (hold the TC button)
 	if (gSong.tc == TC_OFF) { toast("TC IS OFF", 0); return; }
@@ -582,7 +602,7 @@ static void applyTC(void) {   // TC on what's already in the pattern (hold the T
 #define PB_Y 208
 static int padsHit(int x, int y, int* kind) {
 	if (y >= PB_Y) { *kind = 13; return x / 80; }          // REC, RPT, TC, STR
-	if (x >= 4 * PAD_W) { *kind = 14; return (y - SL_Y) / 48; }   // MODE, TAP, SENS
+	if (x >= 4 * PAD_W) { *kind = 14; int b = (y - SL_Y) / 36; return b > 3 ? 3 : b; }   // MODE, TAP, SENS, SHAKE
 	int col = x / PAD_W, row = 3 - (y - SL_Y) / PAD_H; if (row < 0) row = 0; if (row > 3) row = 3;
 	*kind = 12; return row * 4 + col;   // pad 1 is bottom left, like an MPC
 }
@@ -598,10 +618,11 @@ static void drawPads(void) {
 		text7C(x + PAD_W / 2 - 1, y + 13, l, down ? C_BG : C_TEXT);
 		char pn[4]; mm_itoa(i + 1, pn); text7(x + 2, y + 2, pn, down ? C_BG : C_DIM);
 	}
-	const char* RB[3] = {"MODE", "TAP", "SENS"}; char v3[3][12];
+	const char* RB[4] = {"MODE", "TAP", "SENS", "SHAKE"}; char v3[4][12];
 	mm_str(v3[0], 12, LV_N[gLvMode], 0, 0); mm_str(v3[1], 12, gTapAvail ? TAP_N[gTapSrc] : "3DS", 0, 0); { int k = mm_itoa((int)(gTapSens * 100.f + 0.5f), v3[2]); v3[2][k++] = '%'; v3[2][k] = 0; }
-	for (int b = 0; b < 3; b++) { int x = 4 * PAD_W + 2, y = SL_Y + b * 48 + 1; u32 fc = b == 1 && gFlashTap > 0 ? mix(C_PANEL, C_AMBER, gFlashTap) : C_PANEL;
-		rect(x, y, BOTW - x - 2, 45, fc); frame(x, y, BOTW - x - 2, 45, C_LINE); text7C(x + 38, y + 9, RB[b], C_DIM); text7C(x + 38, y + 25, v3[b], C_TEXT); }
+	mm_str(v3[3], 12, !gTapAvail ? "3DS" : gMutate ? "MUTATE" : "OFF", 0, 0);
+	for (int b = 0; b < 4; b++) { int x = 4 * PAD_W + 2, y = SL_Y + b * 36 + 1; u32 fc = b == 1 && gFlashTap > 0 ? mix(C_PANEL, C_AMBER, gFlashTap) : b == 3 && gMutate ? mix(C_PANEL, C_AMBER, 0.3f) : C_PANEL;
+		rect(x, y, BOTW - x - 2, 34, fc); frame(x, y, BOTW - x - 2, 34, C_LINE); text7C(x + 38, y + 5, RB[b], C_DIM); text7C(x + 38, y + 19, v3[b], C_TEXT); }
 	const char* BB[4] = {"REC", "RPT", "TC", "STR"}; char vb[4][12];
 	mm_str(vb[0], 12, gRec ? "ON" : "OFF", 0, 0); mm_str(vb[1], 12, gRpt ? "ON" : "OFF", 0, 0); mm_str(vb[2], 12, TC_NAMES[gSong.tc], 0, 0);
 	{ int k = mm_itoa(gSong.tcStrength, vb[3]); vb[3][k++] = '%'; vb[3][k] = 0; }
@@ -741,6 +762,7 @@ static void touchUp(void) {
 		if (gTouchIdx == 0) gLvMode = (gLvMode + 1) % 4;
 		if (gTouchIdx == 1) { if (!gTapAvail) toast("TAP: ON THE 3DS / 2DS", 0); else { gTapSrc = (gTapSrc + 1) % 3; toast("TAP: ", gTapSrc == 1 ? "HIT THE CONSOLE" : gTapSrc == 2 ? "TAP THE MIC (HEADPHONES HELP)" : "OFF"); } }
 		if (gTouchIdx == 2) { gTapSens += 0.25f; if (gTapSens > 1.01f) gTapSens = 0.25f; }
+		if (gTouchIdx == 3) { if (!gTapAvail) toast("SHAKE: ON THE 3DS / 2DS", 0); else { gMutate ^= 1; toast(gMutate ? "SHAKE THE CONSOLE TO MUTATE THE TRACK" : "SHAKE TO MUTATE OFF", 0); } }
 	}
 	else if (gTouchKind == 4) buttonPress(gTouchIdx);
 	gTouchKind = 0;

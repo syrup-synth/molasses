@@ -87,7 +87,7 @@ static void blit(gfxScreen_t scr, const u32* src, int w) {
 static u32 gTop[TOPW * SCRH], gBot[BOTW * SCRH];
 
 // ---- TAP: hit the console (shake sensor) or tap the mic; the hit's strength is the velocity
-static int gTapCur = -1; static u8* gMicBuf; static u32 gMicSize, gMicPos; static float gTapEnv, gTapHold; static accelVector gAccPrev;
+static int gTapCur = -1; static float gShakeE, gShakeT, gShakeCool; static u8* gMicBuf; static u32 gMicSize, gMicPos; static float gTapEnv, gTapHold; static accelVector gAccPrev;
 static void tapSwitch(int want) {
 	if (want == gTapCur) return;
 	if (gTapCur == 1) HIDUSER_DisableAccelerometer();
@@ -102,15 +102,19 @@ static void tapSwitch(int want) {
 	}
 }
 static void tapPoll(float dt) {
-	tapSwitch(gTapSrc);
+	tapSwitch(gTapSrc ? gTapSrc : gMutate ? 1 : 0);   // MUTATE needs the shake sensor too
 	if (gTapHold > 0) { gTapHold -= dt; }
 	float sens = gTapSens;   // 0.25 .. 1
 	if (gTapCur == 1) {   // the change in acceleration between frames: a knock spikes it
 		accelVector a; hidAccelRead(&a);
 		float d = (float)(abs(a.x - gAccPrev.x) + abs(a.y - gAccPrev.y) + abs(a.z - gAccPrev.z)); gAccPrev = a;
 		float thr = 18.f + (1.f - sens) * 220.f;   // the more sensitive, the smaller the knock that counts
+		// a knock is one spike; a shake keeps going: past ~0.3 s of it, MUTATE (and no hits while it lasts)
+		gShakeE = gShakeE * 0.85f + d * 0.15f; if (gShakeCool > 0) gShakeCool -= dt;
+		if (gMutate && gShakeE > thr * 0.8f) { gShakeT += dt; if (gShakeT > 0.3f && gShakeCool <= 0) { uiShake(gShakeE / (thr * 4.f)); gShakeCool = 1.2f; gTapHold = 0.4f; } }
+		else gShakeT = 0;
 		gTapEnv = gTapEnv * 0.9f + d * 0.1f;
-		if (d > thr && d > gTapEnv * 2.5f && gTapHold <= 0) { uiTapHit(0.35f + (d - thr) / (thr * 3.f + 120.f)); gTapHold = 0.09f; }
+		if (gTapSrc == 1 && gShakeT < 0.12f && d > thr && d > gTapEnv * 2.5f && gTapHold <= 0) { uiTapHit(0.35f + (d - thr) / (thr * 3.f + 120.f)); gTapHold = 0.09f; }
 	} else if (gTapCur == 2 && gMicBuf) {   // the loudest sample since last frame, against a slow average
 		u32 end = micGetLastSampleOffset(), pk = 0;
 		while (gMicPos != end) { s16 v = *(s16*)(gMicBuf + gMicPos); u32 av = (u32)(v < 0 ? -v : v); if (av > pk) pk = av; gMicPos = (gMicPos + 2) % gMicSize; }
