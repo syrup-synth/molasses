@@ -1483,6 +1483,7 @@ static float stepsPerSample(void) { float v = gVari; v = v < 0.5f ? 0.5f : v > 2
 // does step j of track t play this time round? probability, or a trig condition (Elektron's set)
 volatile int gSongIdx, gSongRep, gPerfRand; volatile float gStutLen, gVari = 1.f;
 volatile float gPress[NTRK], gCpuLoad, gPerfFilt, gScGR = 1.f;
+float gScope[256]; volatile int gScopeW;
 volatile int gStutStep[NTRK] = {-1, -1, -1, -1, -1, -1, -1, -1};
 int engStepIdx(int t, long j, int len) {   // FWD, REV, PING-PONG, RANDOM (in RND STEP blocks; the same each time round), STUT
 	if (len < 1) return 0;
@@ -1809,6 +1810,7 @@ static void renderChunk(float* l, float* r, int n) {
 	fxRun(l, r, n, 1.f / sps16);
 	mfxFilter(l, r, n);
 	clickRun(l, r, n, ck0, sps16, clickOn);
+	{ static int dec; for (int i = 0; i < n; i++) if (++dec >= 4) { dec = 0; gScope[gScopeW & 255] = (l[i] + r[i]) * 0.5f; gScopeW++; } }
 	gClock += (unsigned long long)n;
 }
 

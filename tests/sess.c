@@ -13,7 +13,7 @@ static UiIn in; static float L[4096], R[4096];
 static void step(int n) { for (int i = 0; i < n; i++) { in.dt = 1.f / 60; if (in.down) in.held |= in.down; uiUpdate(&in); engRenderF(L, R, 545); in.held &= ~in.down; in.down = 0; } }
 static void tap(int x, int y) { in.touch = 1; in.tx = x; in.ty = y; step(2); in.touch = 0; step(1); }
 static void press(u32 k) { in.down = k; step(1); in.up = k; step(1); in.up = 0; }
-static void openMenu(void) { press(K_SELECT); tap(160, 40 + 5 * 24 + 10); }   // SELECT > PROJECT
+static void openMenu(void) { press(K_SELECT); tap(160, 68 + 5 * 21); }   // SELECT > PROJECT
 static int fails;
 static void check(int ok, const char* what) { printf("%s: %s\n", what, ok ? "ok" : "FAIL"); fails += !ok; }
 #define ITEM(i) 140, 34 + (i) * 24 + 10   // a main-menu button

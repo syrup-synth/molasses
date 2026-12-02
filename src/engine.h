@@ -237,7 +237,8 @@ extern volatile float gStutLen;   // PERFORMANCE: STUTTER loop length in steps (
 extern volatile float gPress[NTRK];   // pressure (aftertouch) per track, 0..1: MIDI aftertouch, or sliding on a held pad
 extern volatile float gCpuLoad;
 extern volatile float gPerfFilt;       // PERFORMANCE: the circle pad's master filter, -1 (low-pass) .. +1 (high-pass); 0 = the MFX knob
-extern volatile float gScGR;           // the sidechain's gain right now (1 = no ducking), for the meters        // the platform's audio thread: render time / buffer time (for the header's meter)
+extern volatile float gScGR;
+extern float gScope[256]; extern volatile int gScopeW;   // the master output, every 4th sample, for the top screen's scope           // the sidechain's gain right now (1 = no ducking), for the meters        // the platform's audio thread: render time / buffer time (for the header's meter)
 void engInput(const short* mono, int n);   // the audio input (3DS microphone, the browser's input): 16-bit mono at the engine's rate
 int engInputOn(void);
 void engSampleTable(int k);            // sample the input (1 s) into USER table k (0..3)

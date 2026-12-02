@@ -16,10 +16,10 @@ static void press(u32 k) { in.down = k; step(1); in.up = k; step(1); }
 static void tap(int x, int y, int hold) { in.touch = 1; in.tx = x; in.ty = y; step(hold); in.touch = 0; step(1); }
 static void drag(int x, int y0, int y1) { in.touch = 1; in.tx = x; in.ty = y0; step(1); for (int k = 1; k <= 10; k++) { in.ty = y0 + (y1 - y0) * k / 10; step(1); } in.touch = 0; step(1); }
 #define TAB(t) tap((t) * 40 + 20, 8, 2)
-static void sub(int k, int n) { tap(k * (320 / n) + 320 / n / 2, 25, 2); }
+static void sub(int k, int n) { (void)n; tap(25 + k * 54 + 27, 30, 2); }   // the first five pills
 #define DIAL(j) ((j) * 80 + 40)
-#define CELL(i) 38 + ((i) % 8) * 35 + 17, 152 + ((i) / 8) * 43 + 20
-static void browse(int i) { press(K_SELECT); tap(160, 40 + i * 24 + 10, 2); step(5); }
+#define CELL(i) 39 + ((i) % 8) * 35 + 17, 137 + ((i) / 8) * 52 + 24
+static void browse(int i) { press(K_SELECT); tap(160, 68 + i * 21, 2); step(5); }
 int main(int argc, char** argv) {
 	engInit(32728); uiInit(); const char* sc = argv[2];
 	press(K_START); step(40);   // START plays
@@ -34,9 +34,9 @@ int main(int argc, char** argv) {
 	if (!strcmp(sc, "mix")) { TAB(7); drag(DIAL(0), 90, 120); step(20); }
 	if (!strcmp(sc, "func")) { TAB(2); in.down = K_Y; step(1); in.held = K_Y; step(5); }
 	if (!strcmp(sc, "plock")) { TAB(2); in.down = K_L; step(1); in.held = K_L; tap(CELL(2), 2); in.held = K_L; drag(DIAL(1), 100, 60); in.held = K_L; step(3); }
-	if (!strcmp(sc, "stephold")) { in.touch = 1; in.tx = 38 + 4 * 35 + 17; in.ty = 152 + 20; step(30); }
-	if (!strcmp(sc, "mute")) { tap(10, 170, 2); tap(CELL(2), 2); tap(CELL(8 + 4), 2); in.down = K_Y; step(1); in.held = K_Y; tap(CELL(8 + 6), 2); in.held = 0; in.up = K_Y; step(1); }
-	if (!strcmp(sc, "pad4d")) { tap(10, 170, 2); tap(10, 170, 2); TAB(4); in.touch = 1; in.tx = 38 + 3 * 35 + 17; in.ty = 220; step(2); in.ty = 180; step(6); }
+	if (!strcmp(sc, "stephold")) { in.touch = 1; in.tx = 39 + 4 * 35 + 17; in.ty = 137 + 24; step(30); }
+	if (!strcmp(sc, "mute")) { tap(10, 160, 2); tap(CELL(2), 2); tap(CELL(8 + 4), 2); in.down = K_Y; step(1); in.held = K_Y; tap(CELL(8 + 6), 2); in.held = 0; in.up = K_Y; step(1); }
+	if (!strcmp(sc, "pad4d")) { tap(10, 160, 2); tap(10, 160, 2); TAB(4); in.touch = 1; in.tx = 39 + 3 * 35 + 17; in.ty = 225; step(2); in.ty = 180; step(6); }
 	if (!strcmp(sc, "browse")) { press(K_SELECT); step(2); }
 	if (!strcmp(sc, "kits")) { browse(0); tap(100, 80, 2); tap(100, 150, 2); }
 	if (!strcmp(sc, "song")) { browse(1); }

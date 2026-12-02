@@ -1,0 +1,1008 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CY-3DS Interactive Dual-Screen UI Mockup</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #080A0E;
+      color: #F1F5F9;
+    }
+    .mono {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    canvas {
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      display: block;
+    }
+    /* Custom subtle scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0D1015; }
+    ::-webkit-scrollbar-thumb { background: #262F3F; border-radius: 3px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-between p-3 sm:p-6 select-none">
+
+  <!-- Top Control Bar: Preset Switcher & Zoom Toggle -->
+  <header class="w-full max-w-5xl bg-[#11151C] border border-[#262F3F] rounded-xl p-3 sm:p-4 mb-4 shadow-2xl">
+    <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="px-2 py-0.5 text-xs font-bold tracking-wider uppercase rounded bg-[#F59E0B] text-[#0B0E13] mono">CY-3DS</span>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight text-[#F1F5F9]">Redesigned High-Contrast Dual-Screen UI</h1>
+        </div>
+        <p class="text-xs text-[#7E8DA2] mt-0.5">
+          Native 400×240 Top &amp; 320×240 Bottom LCD layout • Cool slate contrast • Crisp 1px borders • Thick 3px rotary arcs
+        </p>
+      </div>
+
+      <!-- Scale & Transport Controls -->
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="btnPlay" class="px-3 py-1.5 rounded-lg text-xs font-bold mono bg-[#22C55E] text-[#0B0E13] hover:brightness-110 transition">
+          ▶ PLAY
+        </button>
+        <div class="flex bg-[#0D1015] border border-[#262F3F] rounded-lg p-0.5">
+          <button id="btnScale1x" class="px-2.5 py-1 rounded-md text-xs font-bold mono text-[#7E8DA2] hover:text-white transition">1× NATIVE</button>
+          <button id="btnScale2x" class="px-2.5 py-1 rounded-md text-xs font-bold mono bg-[#262F3F] text-[#00E5FF] transition">2× INSPECT</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4 Screen View Presets matching the screenshot -->
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3 pt-3 border-t border-[#1E2532]">
+      <button data-preset="0" class="preset-btn text-left p-2.5 rounded-lg border border-[#F59E0B] bg-[#1A202C] transition">
+        <div class="text-[11px] font-bold mono text-[#F59E0B]">VIEW 1 • SND + STEP</div>
+        <div class="text-xs text-[#CBD5E1] mt-0.5">8-Track Matrix &amp; Step Dials</div>
+      </button>
+      <button data-preset="1" class="preset-btn text-left p-2.5 rounded-lg border border-[#262F3F] bg-[#0D1015] hover:border-[#3B475E] transition">
+        <div class="text-[11px] font-bold mono text-[#7E8DA2]">VIEW 2 • SND + MUTE</div>
+        <div class="text-xs text-[#CBD5E1] mt-0.5">Macros &amp; ON/OFF/SOLO Pads</div>
+      </button>
+      <button data-preset="2" class="preset-btn text-left p-2.5 rounded-lg border border-[#262F3F] bg-[#0D1015] hover:border-[#3B475E] transition">
+        <div class="text-[11px] font-bold mono text-[#7E8DA2]">VIEW 3 • MOD + 4D PADS</div>
+        <div class="text-xs text-[#CBD5E1] mt-0.5">Bipolar Mod &amp; 4D Pressure</div>
+      </button>
+      <button data-preset="3" class="preset-btn text-left p-2.5 rounded-lg border border-[#262F3F] bg-[#0D1015] hover:border-[#3B475E] transition">
+        <div class="text-[11px] font-bold mono text-[#7E8DA2]">VIEW 4 • SELECT MODAL</div>
+        <div class="text-xs text-[#CBD5E1] mt-0.5">Padded 22px Menu Overlay</div>
+      </button>
+    </div>
+  </header>
+
+  <!-- Nintendo 3DS Dual-Screen Chassis Mockup -->
+  <main class="flex flex-col items-center justify-center my-auto">
+    <!-- Top Screen Bezel -->
+    <div class="bg-[#141820] p-3 sm:p-4 rounded-t-3xl rounded-b-xl border-2 border-[#262F3F] shadow-[0_20px_50px_rgba(0,0,0,0.85)] flex flex-col items-center">
+      <div class="w-full flex items-center justify-between px-2 pb-2 text-[10px] mono text-[#526077]">
+        <span>● 3D OFF</span>
+        <span class="tracking-widest font-bold text-[#7E8DA2]">NINTENDO 3DS • TOP LCD (400×240)</span>
+        <span>VOL ▮▮▮▮</span>
+      </div>
+      <div class="rounded-md overflow-hidden border border-[#2C3545] bg-[#0D1015] shadow-inner">
+        <canvas id="topCanvas" width="400" height="240"></canvas>
+      </div>
+    </div>
+
+    <!-- Hinge -->
+    <div class="w-72 sm:w-96 h-3 bg-gradient-to-b from-[#1E2430] to-[#11151C] border-x border-[#262F3F] flex items-center justify-between px-4">
+      <span class="w-1.5 h-1.5 rounded-full bg-[#22C55E] shadow-[0_0_6px_#22C55E]"></span>
+      <span class="w-8 h-0.5 rounded bg-[#2C3545]"></span>
+      <span class="w-1.5 h-1.5 rounded-full bg-[#00E5FF]"></span>
+    </div>
+
+    <!-- Bottom Resistive Touch Screen Bezel -->
+    <div class="bg-[#141820] p-3 sm:p-4 rounded-t-xl rounded-b-3xl border-2 border-[#262F3F] shadow-[0_25px_60px_rgba(0,0,0,0.9)] flex flex-col items-center">
+      <div class="rounded-md overflow-hidden border border-[#2C3545] bg-[#0D1015] shadow-inner cursor-pointer">
+        <canvas id="botCanvas" width="320" height="240"></canvas>
+      </div>
+      <div class="w-full flex items-center justify-between px-3 pt-2 text-[10px] mono text-[#526077]">
+        <span>SELECT • HOME • START</span>
+        <span class="tracking-widest font-bold text-[#7E8DA2]">BOTTOM TOUCH (320×240)</span>
+        <span>CLICK/DRAG DIALS &amp; PADS</span>
+      </div>
+    </div>
+  </main>
+
+  <!-- Readability Improvement Notes -->
+  <footer class="w-full max-w-5xl mt-5 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs text-[#94A3B8]">
+    <div class="bg-[#11151C] border border-[#262F3F] rounded-xl p-3">
+      <div class="font-bold text-[#F1F5F9] mb-1">1. Cool Slate vs. Muddy Brown</div>
+      Replacing dark brown backgrounds with <code class="text-[#00E5FF]">#0D1015</code> and <code class="text-[#00E5FF]">#161B24</code> cells eliminates color bleed so Coral, Amber, Emerald, and Cyan track badges stay legible.
+    </div>
+    <div class="bg-[#11151C] border border-[#262F3F] rounded-xl p-3">
+      <div class="font-bold text-[#F1F5F9] mb-1">2. Clamped Footer &amp; Scope Box</div>
+      Status hints are rendered as compact hardware pills (<code class="text-[#F59E0B]">[Y:FUNC] [L:P-LOCK] [X:SNIP]</code>) inside <code class="text-[#00E5FF]">X:0..294</code>, preventing text from colliding with the mini-scope.
+    </div>
+    <div class="bg-[#11151C] border border-[#262F3F] rounded-xl p-3">
+      <div class="font-bold text-[#F1F5F9] mb-1">3. Padded Sub-Tabs &amp; 3px Arcs</div>
+      Sub-pages paginate cleanly into 5 readable pills (<code class="text-[#00E5FF]">&lt; STR MAC1 MAC2 LYR NSE &gt;</code>), while thick <code class="text-[#00E5FF]">3px</code> rotary arcs display bold centered readouts.
+    </div>
+  </footer>
+
+  <script>
+    /**
+     * CY-3DS Interactive Dual-Screen Mockup Engine
+     * Renders pixel-crisp 400x240 Top Screen & 320x240 Bottom Touch Screen
+     */
+
+    const topCanvas = document.getElementById('topCanvas');
+    const botCanvas = document.getElementById('botCanvas');
+    const tCtx = topCanvas.getContext('2d');
+    const bCtx = botCanvas.getContext('2d');
+
+    // High-Contrast Cool Dark Palette (matches cy3ds_theme.h)
+    const THEME = {
+      bgMain:      '#0D1015',
+      bgPanel:     '#161B24',
+      bgElevated:  '#1E2532',
+      bgModal:     '#131822',
+      borderDim:   '#262F3F',
+      borderFocus: '#F59E0B',
+      textBright:  '#F1F5F9',
+      textMuted:   '#7E8DA2',
+      textDark:    '#0B0E13',
+      amber:       '#F59E0B',
+      cyan:        '#00E5FF',
+      green:       '#22C55E',
+      solo:        '#FACC15',
+      rec:         '#EF4444',
+      purple:      '#A855F7'
+    };
+
+    const TRACKS = [
+      { name: 'KICK',  short: 'KICK', color: '#FF453A', muted: false, solo: false, pad4d: 0.78 },
+      { name: 'SNARE', short: 'SNAR', color: '#FF9F0A', muted: false, solo: false, pad4d: 0.62 },
+      { name: 'CLAP',  short: 'CLAP', color: '#FFD60A', muted: false, solo: false, pad4d: 0.45 },
+      { name: 'CHAT',  short: 'CHAT', color: '#32D74B', muted: false, solo: false, pad4d: 0.85 },
+      { name: 'OHAT',  short: 'OHAT', color: '#00E5FF', muted: true,  solo: false, pad4d: 0.30 },
+      { name: 'TOM',   short: 'TOM',  color: '#0A84FF', muted: false, solo: false, pad4d: 0.50 },
+      { name: 'PERC',  short: 'PERC', color: '#BF5AF2', muted: false, solo: true,  pad4d: 0.70 },
+      { name: 'ZAP',   short: 'ZAP',  color: '#FF375F', muted: false, solo: false, pad4d: 0.40 }
+    ];
+
+    // 8x16 pattern data (1 = active step, 2 = P-Locked step)
+    const PATTERNS = [
+      [1,0,0,0, 1,0,0,0, 1,0,0,0, 1,0,0,0], // KICK
+      [0,0,0,0, 1,0,0,0, 0,0,0,0, 2,0,0,0], // SNARE
+      [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,0], // CLAP
+      [1,1,1,1, 1,2,1,1, 1,1,1,1, 1,1,2,1], // CHAT
+      [0,0,1,0, 0,0,1,0, 0,0,1,0, 0,0,1,0], // OHAT
+      [0,0,0,0, 0,0,0,1, 0,0,1,0, 0,0,0,0], // TOM
+      [0,0,1,0, 0,0,0,0, 1,0,0,0, 0,1,0,0], // PERC
+      [0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,1]  // ZAP
+    ];
+
+    const TOP_TABS = ['CFG', 'OSC', 'SND', 'FLT', 'MOD', 'AMP', 'EFX', 'MIX'];
+
+    const MODAL_ITEMS = [
+      'KITS & BEATS',
+      'SONG & PERFORM',
+      'PADS: NOTES, 16 LEVELS, REC',
+      'XY PAD',
+      'LINK & MIDI',
+      'PROJECT (SESSIONS)',
+      'MIXER (FADERS, M/S)'
+    ];
+
+    // Interactive State
+    const state = {
+      scale: 2,
+      playing: true,
+      playhead: 4,
+      activeTrack: 0,
+      activeTab: 'SND',      // 'SND' or 'MOD'
+      padMode: 'STEP',       // 'STEP', 'MUTE', '4D'
+      subTabIndex: 0,
+      modalOpen: false,
+      modalSelected: 0,
+      recArmed: true,
+      scopePhase: 0,
+      dialsStep: [
+        { label: 'VEL',   val: 100, min: 0, max: 127, fmt: v => `${Math.round(v)}`, color: '#22C55E' },
+        { label: 'NUDGE', val: 0,   min: -50, max: 50, fmt: v => `${Math.round(v)}`, color: '#00E5FF' },
+        { label: 'ROLL',  val: 1,   min: 1, max: 8,   fmt: v => `${Math.round(v)}X`, color: '#F59E0B' },
+        { label: 'PROB',  val: 100, min: 10, max: 100, fmt: v => `${Math.round(v)}%`, color: '#F1F5F9' }
+      ],
+      dialsMacro: [
+        { label: 'STRUCT', val: 1,  min: 1, max: 22, fmt: v => `S${String(Math.round(v)).padStart(2,'0')}`, color: '#F59E0B' },
+        { label: 'M1',     val: 58, min: 0, max: 100, fmt: v => `${Math.round(v)}`, color: '#F59E0B' },
+        { label: 'M2',     val: 50, min: 0, max: 100, fmt: v => `${Math.round(v)}`, color: '#F59E0B' },
+        { label: 'M3',     val: 72, min: 0, max: 100, fmt: v => `${Math.round(v)}`, color: '#F59E0B' }
+      ],
+      dialsMod: [
+        { label: 'V1.DST', val: 2,  min: 0, max: 10, fmt: v => v === 0 ? 'OFF' : `CUT`, color: '#32D74B' },
+        { label: 'V1.AMT', val: 42, min: -100, max: 100, fmt: v => `${v > 0 ? '+' : ''}${Math.round(v)}`, color: '#32D74B' },
+        { label: 'V2.DST', val: 0,  min: 0, max: 10, fmt: v => v === 0 ? 'OFF' : `WT1`, color: '#00E5FF' },
+        { label: 'V2.AMT', val: 0,  min: -100, max: 100, fmt: v => `${Math.round(v)}`, color: '#00E5FF' }
+      ]
+    };
+
+    function applyScale(scale) {
+      state.scale = scale;
+      topCanvas.style.width = `${400 * scale}px`;
+      topCanvas.style.height = `${240 * scale}px`;
+      botCanvas.style.width = `${320 * scale}px`;
+      botCanvas.style.height = `${240 * scale}px`;
+
+      document.getElementById('btnScale1x').className = scale === 1
+        ? 'px-2.5 py-1 rounded-md text-xs font-bold mono bg-[#262F3F] text-[#00E5FF] transition'
+        : 'px-2.5 py-1 rounded-md text-xs font-bold mono text-[#7E8DA2] hover:text-white transition';
+      document.getElementById('btnScale2x').className = scale === 2
+        ? 'px-2.5 py-1 rounded-md text-xs font-bold mono bg-[#262F3F] text-[#00E5FF] transition'
+        : 'px-2.5 py-1 rounded-md text-xs font-bold mono text-[#7E8DA2] hover:text-white transition';
+    }
+
+    function setPreset(idx) {
+      document.querySelectorAll('.preset-btn').forEach((btn, i) => {
+        const title = btn.querySelector('div:first-child');
+        if (i === idx) {
+          btn.className = 'preset-btn text-left p-2.5 rounded-lg border border-[#F59E0B] bg-[#1A202C] transition';
+          title.className = 'text-[11px] font-bold mono text-[#F59E0B]';
+        } else {
+          btn.className = 'preset-btn text-left p-2.5 rounded-lg border border-[#262F3F] bg-[#0D1015] hover:border-[#3B475E] transition';
+          title.className = 'text-[11px] font-bold mono text-[#7E8DA2]';
+        }
+      });
+
+      if (idx === 0) {
+        state.activeTrack = 0;
+        state.activeTab = 'SND';
+        state.padMode = 'STEP';
+        state.modalOpen = false;
+      } else if (idx === 1) {
+        state.activeTrack = 2;
+        state.activeTab = 'SND';
+        state.padMode = 'MUTE';
+        state.modalOpen = false;
+      } else if (idx === 2) {
+        state.activeTrack = 3;
+        state.activeTab = 'MOD';
+        state.padMode = '4D';
+        state.modalOpen = false;
+      } else if (idx === 3) {
+        state.activeTrack = 0;
+        state.activeTab = 'SND';
+        state.padMode = 'STEP';
+        state.modalOpen = true;
+      }
+      render();
+    }
+
+    // Helper: Rounded Rect
+    function fillRoundRect(ctx, x, y, w, h, r, fill, stroke = null, lineWidth = 1) {
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, r);
+      if (fill) {
+        ctx.fillStyle = fill;
+        ctx.fill();
+      }
+      if (stroke) {
+        ctx.lineWidth = lineWidth;
+        ctx.strokeStyle = stroke;
+        ctx.stroke();
+      }
+    }
+
+    // =========================================================================
+    // TOP SCREEN RENDERER (400 x 240)
+    // =========================================================================
+    function renderTopScreen() {
+      const ctx = tCtx;
+      ctx.fillStyle = THEME.bgMain;
+      ctx.fillRect(0, 0, 400, 240);
+
+      const trk = TRACKS[state.activeTrack];
+
+      // 1. TOP STATUS HEADER (Y: 0..18)
+      ctx.fillStyle = THEME.bgPanel;
+      ctx.fillRect(0, 0, 400, 18);
+      ctx.fillStyle = THEME.borderDim;
+      ctx.fillRect(0, 18, 400, 1);
+
+      ctx.font = 'bold 9px "JetBrains Mono", monospace';
+      ctx.textBaseline = 'middle';
+
+      // Pattern & Transport
+      ctx.fillStyle = THEME.amber;
+      ctx.fillText('M01', 6, 9);
+      ctx.fillStyle = state.playing ? THEME.green : THEME.textMuted;
+      ctx.fillText(state.playing ? '▶ P1 92A' : '■ P1 92A', 30, 9);
+
+      // Active Track High-Contrast Pill
+      fillRoundRect(ctx, 84, 2, 62, 14, 3, trk.color);
+      ctx.fillStyle = THEME.textDark;
+      ctx.fillText(`T${state.activeTrack + 1} ${trk.name}`, 88, 9);
+
+      // Sub-mode Pill
+      fillRoundRect(ctx, 152, 2, 46, 14, 3, THEME.bgElevated, THEME.borderDim);
+      ctx.fillStyle = THEME.textBright;
+      ctx.fillText('LAYERS', 158, 9);
+
+      // Right Telemetry (Swing & CPU)
+      ctx.fillStyle = THEME.textMuted;
+      ctx.fillText('SW 55%', 312, 9);
+      ctx.fillText('CPU 8%', 356, 9);
+
+      // 2. 8-TRACK STEP MATRIX (Y: 21..132)
+      const rowH = 13;
+      const startY = 21;
+      const labelW = 48;
+      const gridX = 50;
+      const cellW = 21;
+      const cellGap = 1;
+
+      for (let r = 0; r < 8; r++) {
+        const y = startY + r * (rowH + 1);
+        const rowTrk = TRACKS[r];
+        const isSelected = r === state.activeTrack;
+
+        // Track Label Row Header
+        ctx.fillStyle = isSelected ? THEME.bgElevated : THEME.bgMain;
+        ctx.fillRect(0, y, labelW, rowH);
+        // Color Strip on Left
+        ctx.fillStyle = rowTrk.color;
+        ctx.fillRect(2, y + 1, 3, rowH - 2);
+
+        ctx.font = isSelected ? 'bold 8px "JetBrains Mono", monospace' : '500 8px "JetBrains Mono", monospace';
+        ctx.fillStyle = isSelected ? THEME.textBright : THEME.textMuted;
+        ctx.fillText(rowTrk.name, 9, y + rowH / 2 + 0.5);
+
+        // 16 Steps
+        for (let s = 0; s < 16; s++) {
+          const sx = gridX + s * (cellW + cellGap);
+          const stepVal = PATTERNS[r][s];
+          const isPlayhead = s === state.playhead;
+
+          // Base dark cell
+          ctx.fillStyle = (s % 4 === 0) ? '#171D27' : '#12161E';
+          ctx.fillRect(sx, y, cellW, rowH);
+
+          // Step active fill
+          if (stepVal > 0) {
+            ctx.globalAlpha = rowTrk.muted ? 0.25 : 1.0;
+            fillRoundRect(ctx, sx + 2, y + 2, cellW - 4, rowH - 4, 2, rowTrk.color);
+            // P-Lock indicator dot
+            if (stepVal === 2) {
+              ctx.fillStyle = THEME.textDark;
+              ctx.fillRect(sx + cellW - 6, y + 3, 3, 3);
+            }
+            ctx.globalAlpha = 1.0;
+          }
+
+          // Clean Playhead Column Highlight (Translucent column + crisp frame on active track)
+          if (isPlayhead) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+            ctx.fillRect(sx, y, cellW, rowH);
+            if (isSelected) {
+              ctx.strokeStyle = THEME.textBright;
+              ctx.lineWidth = 1.5;
+              ctx.strokeRect(sx + 0.75, y + 0.75, cellW - 1.5, rowH - 1.5);
+            }
+          }
+        }
+      }
+
+      // Divider
+      ctx.fillStyle = THEME.borderDim;
+      ctx.fillRect(0, 135, 400, 1);
+
+      // 3. CONTEXT TELEMETRY ZONE (Y: 138..210)
+      if (state.activeTab === 'MOD') {
+        // Bipolar Modulation Meters (Improved contrast & 4px bars)
+        ctx.font = 'bold 8px "JetBrains Mono", monospace';
+        ctx.fillStyle = THEME.amber;
+        ctx.fillText('MODULATION MATRIX (4D / ENV)', 8, 144);
+
+        const mods = [
+          { name: 'VEL 1 -> CUTOFF', val: 0.42, color: THEME.green },
+          { name: 'VEL 2 -> OFF',    val: 0.00, color: THEME.textMuted },
+          { name: 'PRS 1 -> WT POS', val: 0.65, color: THEME.cyan },
+          { name: 'PRS 2 -> OFF',    val: 0.00, color: THEME.textMuted },
+          { name: 'M.ENV -> PITCH',  val: -0.35, color: THEME.purple }
+        ];
+
+        mods.forEach((m, i) => {
+          const my = 156 + i * 11;
+          ctx.fillStyle = m.val !== 0 ? THEME.textBright : THEME.textMuted;
+          ctx.fillText(m.name, 8, my);
+
+          // Bipolar Bar Track (X: 135..388, Center: 261)
+          const barX = 135;
+          const barW = 252;
+          const center = barX + barW / 2;
+          ctx.fillStyle = THEME.bgPanel;
+          ctx.fillRect(barX, my - 3, barW, 6);
+          ctx.fillStyle = THEME.borderDim;
+          ctx.fillRect(center, my - 4, 1, 8);
+
+          if (m.val !== 0) {
+            const fillW = (barW / 2) * Math.abs(m.val);
+            ctx.fillStyle = m.color;
+            if (m.val > 0) {
+              ctx.fillRect(center + 1, my - 3, fillW, 6);
+            } else {
+              ctx.fillRect(center - fillW, my - 3, fillW, 6);
+            }
+          }
+        });
+      } else {
+        // Signal Routing Block Diagram
+        ctx.font = 'bold 8px "JetBrains Mono", monospace';
+        ctx.fillStyle = THEME.amber;
+        ctx.fillText(`STRUCTURE: STR-01 DUAL PUNCH (${trk.name})`, 8, 145);
+
+        const blocks = ['WAVE', 'BODY', 'NOISE', 'CLICK', 'FILT', 'DRIVE'];
+        const bxStart = 8;
+        const bw = 54;
+        const bh = 22;
+        const by = 160;
+        const gap = 12;
+
+        blocks.forEach((b, i) => {
+          const bx = bxStart + i * (bw + gap);
+          const isLit = (i === 0 || i === 1 || i === 4);
+          fillRoundRect(
+            ctx, bx, by, bw, bh, 4,
+            isLit ? THEME.bgElevated : THEME.bgPanel,
+            isLit ? THEME.amber : THEME.borderDim,
+            isLit ? 1.5 : 1
+          );
+          ctx.fillStyle = isLit ? THEME.textBright : THEME.textMuted;
+          ctx.textAlign = 'center';
+          ctx.fillText(b, bx + bw / 2, by + bh / 2 + 0.5);
+          ctx.textAlign = 'left';
+
+          // Connector Arrow
+          if (i < blocks.length - 1) {
+            const ax = bx + bw + 2;
+            const ay = by + bh / 2;
+            ctx.strokeStyle = THEME.cyan;
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(ax, ay);
+            ctx.lineTo(ax + gap - 4, ay);
+            ctx.stroke();
+            // Arrow head
+            ctx.fillStyle = THEME.cyan;
+            ctx.beginPath();
+            ctx.moveTo(ax + gap - 2, ay);
+            ctx.lineTo(ax + gap - 6, ay - 3);
+            ctx.lineTo(ax + gap - 6, ay + 3);
+            ctx.fill();
+          }
+        });
+
+        // Routing Destination Breadcrumb
+        ctx.fillStyle = THEME.textMuted;
+        ctx.fillText('BUS: [DRY]   REV SEND: 24%   SIDECHAIN: KEY ON', 8, 196);
+      }
+
+      // 4. BOTTOM STATUS & CLAMPED MINI-SCOPE BAR (Y: 212..240)
+      ctx.fillStyle = THEME.borderDim;
+      ctx.fillRect(0, 211, 400, 1);
+      ctx.fillStyle = THEME.bgPanel;
+      ctx.fillRect(0, 212, 400, 28);
+
+      // Left Zone: Context Title + Compact Pill Badges (Clamped at X=294 so zero overlap!)
+      ctx.font = 'bold 8px "JetBrains Mono", monospace';
+      ctx.fillStyle = THEME.amber;
+      const modeTitle = state.padMode === '4D'
+        ? '4D PADS: Y = VELOCITY • SLIDE = PRESSURE'
+        : state.padMode === 'MUTE'
+          ? 'MIX / MUTE: TAP TOGGLE • Y+TAP SOLO'
+          : 'SND — SOUND STRUCTURE';
+      ctx.fillText(modeTitle, 6, 220);
+
+      // Hardware Shortcut Pills
+      const pills = [
+        { key: 'Y', label: 'FUNC', col: THEME.cyan },
+        { key: 'L', label: 'P-LOCK', col: '#FF2A85' },
+        { key: 'X', label: 'SNIP', col: THEME.amber },
+        { key: 'SEL', label: 'MENU', col: THEME.green }
+      ];
+      let px = 6;
+      pills.forEach(p => {
+        const w = p.key.length * 6 + p.label.length * 6 + 12;
+        fillRoundRect(ctx, px, 227, w, 11, 2, THEME.bgMain, THEME.borderDim);
+        ctx.fillStyle = p.col;
+        ctx.fillText(p.key, px + 4, 232.5);
+        ctx.fillStyle = THEME.textMuted;
+        ctx.fillText(p.label, px + 4 + p.key.length * 6 + 3, 232.5);
+        px += w + 4;
+      });
+
+      // Right Zone: Dedicated Oscilloscope Box (X: 300..396, Y: 214..238)
+      fillRoundRect(ctx, 300, 214, 96, 24, 3, THEME.bgMain, THEME.borderDim);
+      // Center zero line
+      ctx.fillStyle = '#1E2532';
+      ctx.fillRect(301, 226, 94, 1);
+
+      // Waveform Trace
+      ctx.strokeStyle = state.activeTab === 'MOD' ? THEME.green : trk.color;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (let x = 0; x < 92; x++) {
+        const t = (x / 92) * Math.PI * 3 + state.scopePhase;
+        const env = Math.sin((x / 92) * Math.PI);
+        const wave = state.activeTab === 'MOD'
+          ? (Math.sin(t * 2.5) * 0.5 + Math.cos(t * 5) * 0.4) * env * 9
+          : Math.sin(t) * env * 9;
+        const wy = 226 - wave;
+        if (x === 0) ctx.moveTo(302 + x, wy);
+        else ctx.lineTo(302 + x, wy);
+      }
+      ctx.stroke();
+    }
+
+    // =========================================================================
+    // BOTTOM TOUCH SCREEN RENDERER (320 x 240)
+    // =========================================================================
+    function renderBottomScreen() {
+      const ctx = bCtx;
+      ctx.fillStyle = THEME.bgMain;
+      ctx.fillRect(0, 0, 320, 240);
+
+      // 1. TOP 8 NAVIGATION TABS (Y: 0..22, 40px each)
+      const tabW = 40;
+      ctx.font = 'bold 8px "JetBrains Mono", monospace';
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'center';
+
+      TOP_TABS.forEach((tab, i) => {
+        const tx = i * tabW;
+        const active = tab === state.activeTab;
+        ctx.fillStyle = active ? THEME.amber : THEME.bgPanel;
+        ctx.fillRect(tx, 0, tabW - 1, 22);
+        ctx.fillStyle = active ? THEME.textDark : THEME.textMuted;
+        ctx.fillText(tab, tx + tabW / 2, 11);
+      });
+
+      // 2. SUB-PAGE STRIP (Y: 23..40 — Max 5 padded pills so nothing truncates)
+      ctx.fillStyle = THEME.bgMain;
+      ctx.fillRect(0, 22, 320, 19);
+      ctx.fillStyle = THEME.borderDim;
+      ctx.fillRect(0, 40, 320, 1);
+
+      const subTabs = state.activeTab === 'MOD'
+        ? ['VEL', 'PRESS', 'M.ENV', 'M.ENV+', 'GYRO']
+        : ['STR', 'MAC1', 'MAC2', 'LYR', 'NSE'];
+
+      const subW = 54;
+      const subStart = 25;
+      ctx.fillStyle = THEME.textMuted;
+      ctx.fillText('<', 12, 31);
+      ctx.fillText('>', 308, 31);
+
+      subTabs.forEach((st, i) => {
+        const sx = subStart + i * subW;
+        const isSubActive = i === state.subTabIndex;
+        if (isSubActive) {
+          const pillCol = state.activeTab === 'MOD' ? THEME.green : THEME.amber;
+          fillRoundRect(ctx, sx + 2, 24, subW - 4, 14, 3, pillCol);
+          ctx.fillStyle = THEME.textDark;
+        } else {
+          ctx.fillStyle = THEME.textMuted;
+        }
+        ctx.fillText(st, sx + subW / 2, 31);
+      });
+
+      // 3. 4 ROTARY ENCODERS (Y: 42..134, 80x92 each)
+      const dials = state.activeTab === 'MOD'
+        ? state.dialsMod
+        : (state.padMode === 'MUTE' ? state.dialsMacro : state.dialsStep);
+
+      dials.forEach((d, i) => {
+        const dx = i * 80;
+        const dy = 42;
+        const cx = dx + 40;
+        const cy = dy + 46;
+        const radius = 21;
+
+        // Cell divider
+        if (i > 0) {
+          ctx.fillStyle = THEME.borderDim;
+          ctx.fillRect(dx, dy + 4, 1, 84);
+        }
+
+        // Top Parameter Name
+        ctx.font = 'bold 8px "JetBrains Mono", monospace';
+        ctx.fillStyle = THEME.textMuted;
+        ctx.fillText(d.label, cx, dy + 11);
+
+        // Background Arc (270 deg: 135 deg to 405 deg)
+        const startAng = (135 * Math.PI) / 180;
+        const endAng   = (405 * Math.PI) / 180;
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, startAng, endAng);
+        ctx.strokeStyle = '#242C3A';
+        ctx.lineWidth = 3.5;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+
+        // Active Value Arc
+        const norm = (d.val - d.min) / (d.max - d.min || 1);
+        const valAng = startAng + norm * (endAng - startAng);
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, startAng, valAng);
+        ctx.strokeStyle = d.color;
+        ctx.lineWidth = 3.5;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+
+        // Indicator Needle Line
+        const nx = cx + Math.cos(valAng) * (radius - 2);
+        const ny = cy + Math.sin(valAng) * (radius - 2);
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(nx, ny);
+        ctx.strokeStyle = THEME.textBright;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Center Hub
+        ctx.beginPath();
+        ctx.arc(cx, cy, 3, 0, Math.PI * 2);
+        ctx.fillStyle = THEME.bgPanel;
+        ctx.fill();
+
+        // Crisp Tabular Readout Below Dial
+        ctx.font = 'bold 10px "JetBrains Mono", monospace';
+        ctx.fillStyle = THEME.textBright;
+        ctx.fillText(d.fmt(d.val), cx, dy + 80);
+      });
+
+      // Divider above Pad Matrix
+      ctx.fillStyle = THEME.borderDim;
+      ctx.fillRect(0, 134, 320, 1);
+
+      // 4. BOTTOM PAD MATRIX (Y: 136..238)
+      // Left Column (X: 2..36): Mode Toggle + REC Button
+      const modeCol = state.padMode === '4D' ? THEME.purple : (state.padMode === 'MUTE' ? THEME.cyan : THEME.amber);
+      fillRoundRect(ctx, 2, 137, 34, 48, 4, THEME.bgElevated, modeCol, 1.5);
+      ctx.font = 'bold 8px "JetBrains Mono", monospace';
+      ctx.fillStyle = modeCol;
+      ctx.fillText(state.padMode, 19, 155);
+      ctx.fillStyle = THEME.textMuted;
+      ctx.fillText(state.padMode === 'STEP' ? '1/1' : 'PAD', 19, 168);
+
+      // REC Button
+      fillRoundRect(
+        ctx, 2, 189, 34, 48, 4,
+        state.recArmed ? 'rgba(239, 68, 68, 0.2)' : THEME.bgPanel,
+        state.recArmed ? THEME.rec : THEME.borderDim,
+        1.5
+      );
+      ctx.fillStyle = state.recArmed ? THEME.rec : THEME.textMuted;
+      ctx.fillText('● REC', 19, 213);
+
+      // Right 8 Columns (X: 39..318, 35px wide per column)
+      const colStart = 39;
+      const colW = 34;
+      const colGap = 1;
+
+      if (state.padMode === 'STEP') {
+        // 2 rows x 8 columns = 16 Step Pads
+        const padH = 48;
+        const trk = TRACKS[state.activeTrack];
+        for (let s = 0; s < 16; s++) {
+          const col = s % 8;
+          const row = Math.floor(s / 8);
+          const px = colStart + col * (colW + colGap);
+          const py = 137 + row * (padH + 4);
+          const stepState = PATTERNS[state.activeTrack][s];
+          const isHead = s === state.playhead;
+
+          const fill = stepState > 0 ? trk.color : THEME.bgPanel;
+          const border = isHead ? THEME.textBright : (stepState === 2 ? THEME.amber : THEME.borderDim);
+          fillRoundRect(ctx, px, py, colW, padH, 4, fill, border, isHead ? 2 : 1);
+
+          // Step Number
+          ctx.font = 'bold 8px "JetBrains Mono", monospace';
+          ctx.fillStyle = stepState > 0 ? THEME.textDark : THEME.textMuted;
+          ctx.fillText(`${s + 1}`, px + colW - 9, py + padH - 9);
+
+          if (stepState === 2) {
+            ctx.fillStyle = THEME.textDark;
+            ctx.fillText('P', px + 8, py + 10);
+          }
+        }
+      } else if (state.padMode === 'MUTE') {
+        // Top Row: Track Selectors | Bottom Row: ON / OFF / SOLO
+        for (let t = 0; t < 8; t++) {
+          const trk = TRACKS[t];
+          const px = colStart + t * (colW + colGap);
+          const isSel = t === state.activeTrack;
+
+          // Top Pad: Track Name
+          fillRoundRect(
+            ctx, px, 137, colW, 48, 4,
+            isSel ? trk.color : THEME.bgElevated,
+            isSel ? THEME.textBright : trk.color,
+            isSel ? 2 : 1
+          );
+          ctx.font = 'bold 8px "JetBrains Mono", monospace';
+          ctx.fillStyle = isSel ? THEME.textDark : THEME.textBright;
+          ctx.fillText(trk.short, px + colW / 2, 161);
+
+          // Bottom Pad: ON / OFF / SOLO
+          let stFill = trk.color;
+          let stText = 'ON';
+          let txtCol = THEME.textDark;
+          if (trk.solo) {
+            stFill = THEME.solo;
+            stText = 'SOLO';
+            txtCol = THEME.textDark;
+          } else if (trk.muted) {
+            stFill = THEME.bgPanel;
+            stText = 'OFF';
+            txtCol = THEME.textMuted;
+          }
+          fillRoundRect(ctx, px, 189, colW, 48, 4, stFill, THEME.borderDim, 1);
+          ctx.fillStyle = txtCol;
+          ctx.fillText(stText, px + colW / 2, 213);
+        }
+      } else if (state.padMode === '4D') {
+        // 8 Full-Height 4D Velocity + Pressure Pads
+        for (let t = 0; t < 8; t++) {
+          const trk = TRACKS[t];
+          const px = colStart + t * (colW + colGap);
+          const py = 137;
+          const ph = 100;
+          const isSel = t === state.activeTrack;
+
+          fillRoundRect(ctx, px, py, colW, ph, 4, THEME.bgPanel, isSel ? trk.color : THEME.borderDim, isSel ? 1.5 : 1);
+
+          // Top Track Header Strip
+          ctx.fillStyle = trk.color;
+          ctx.fillRect(px + 2, py + 2, colW - 4, 13);
+          ctx.font = 'bold 7px "JetBrains Mono", monospace';
+          ctx.fillStyle = THEME.textDark;
+          ctx.fillText(trk.short, px + colW / 2, py + 8.5);
+
+          // Horizontal Pressure / Velocity Meter Fill
+          const barAreaTop = py + 18;
+          const barAreaH = ph - 22;
+          const fillH = Math.round(barAreaH * trk.pad4d);
+          ctx.globalAlpha = 0.25;
+          ctx.fillStyle = trk.color;
+          ctx.fillRect(px + 3, barAreaTop + (barAreaH - fillH), colW - 6, fillH);
+          ctx.globalAlpha = 1.0;
+
+          // Bright Horizontal Pressure Cursor Line
+          const cursorY = barAreaTop + (barAreaH - fillH);
+          ctx.fillStyle = THEME.textBright;
+          ctx.fillRect(px + 3, cursorY, colW - 6, 2);
+        }
+      }
+
+      // 5. MODAL OVERLAY (View 4: SELECT: OPEN)
+      if (state.modalOpen) {
+        // Dimmed backdrop
+        ctx.fillStyle = 'rgba(6, 8, 12, 0.72)';
+        ctx.fillRect(0, 22, 320, 218);
+
+        const mx = 34;
+        const my = 32;
+        const mw = 252;
+        const mh = 194;
+
+        fillRoundRect(ctx, mx, my, mw, mh, 6, THEME.bgModal, THEME.amber, 2);
+
+        // Modal Header
+        ctx.fillStyle = THEME.bgElevated;
+        ctx.fillRect(mx + 2, my + 2, mw - 4, 20);
+        ctx.font = 'bold 8px "JetBrains Mono", monospace';
+        ctx.fillStyle = THEME.amber;
+        ctx.fillText('SELECT: OPEN', mx + mw / 2, my + 12);
+
+        // Padded 22px Menu Rows
+        ctx.textAlign = 'left';
+        MODAL_ITEMS.forEach((item, idx) => {
+          const ry = my + 26 + idx * 21;
+          const isSel = idx === state.modalSelected;
+          if (isSel) {
+            fillRoundRect(ctx, mx + 6, ry, mw - 12, 19, 3, 'rgba(245, 158, 11, 0.22)', THEME.amber, 1);
+            ctx.fillStyle = THEME.textBright;
+          } else {
+            ctx.fillStyle = '#CBD5E1';
+          }
+          ctx.fillText(item, mx + 12, ry + 9.5);
+        });
+
+        // Modal Footer Hints
+        ctx.textAlign = 'center';
+        ctx.fillStyle = THEME.textMuted;
+        ctx.font = '7px "JetBrains Mono", monospace';
+        ctx.fillText('A / TAP: OPEN   •   B: CLOSE   •   HOLD SELECT: SAVE', mx + mw / 2, my + mh - 8);
+      }
+
+      ctx.textAlign = 'left';
+    }
+
+    function render() {
+      renderTopScreen();
+      renderBottomScreen();
+    }
+
+    // =========================================================================
+    // INTERACTIVE TOUCH / MOUSE HANDLERS ON BOTTOM SCREEN
+    // =========================================================================
+    let draggingDial = -1;
+    let dragStartY = 0;
+    let dragStartVal = 0;
+
+    function getCanvasCoords(e, canvas) {
+      const rect = canvas.getBoundingClientRect();
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      return {
+        x: ((clientX - rect.left) / rect.width) * canvas.width,
+        y: ((clientY - rect.top) / rect.height) * canvas.height
+      };
+    }
+
+    botCanvas.addEventListener('mousedown', handleBotDown);
+    botCanvas.addEventListener('touchstart', e => { e.preventDefault(); handleBotDown(e); }, { passive: false });
+
+    function handleBotDown(e) {
+      const { x, y } = getCanvasCoords(e, botCanvas);
+
+      // Handle Modal clicks first
+      if (state.modalOpen) {
+        const mx = 34, my = 32, mw = 252, mh = 194;
+        if (x < mx || x > mx + mw || y < my || y > my + mh) {
+          state.modalOpen = false;
+          render();
+          return;
+        }
+        for (let idx = 0; idx < MODAL_ITEMS.length; idx++) {
+          const ry = my + 26 + idx * 21;
+          if (y >= ry && y <= ry + 19) {
+            state.modalSelected = idx;
+            render();
+            return;
+          }
+        }
+        return;
+      }
+
+      // Top Navigation Tabs (Y: 0..22)
+      if (y <= 22) {
+        const tabIdx = Math.floor(x / 40);
+        if (TOP_TABS[tabIdx]) {
+          state.activeTab = TOP_TABS[tabIdx];
+          if (state.activeTab === 'MOD') state.padMode = '4D';
+          render();
+        }
+        return;
+      }
+
+      // Sub-Tabs (Y: 23..40)
+      if (y > 22 && y <= 40) {
+        if (x < 25) state.subTabIndex = (state.subTabIndex + 4) % 5;
+        else if (x > 295) state.subTabIndex = (state.subTabIndex + 1) % 5;
+        else state.subTabIndex = Math.min(4, Math.max(0, Math.floor((x - 25) / 54)));
+        render();
+        return;
+      }
+
+      // Rotary Dials (Y: 42..134)
+      if (y > 42 && y <= 134) {
+        const dialIdx = Math.floor(x / 80);
+        const dials = state.activeTab === 'MOD'
+          ? state.dialsMod
+          : (state.padMode === 'MUTE' ? state.dialsMacro : state.dialsStep);
+        if (dials[dialIdx]) {
+          draggingDial = dialIdx;
+          dragStartY = y;
+          dragStartVal = dials[dialIdx].val;
+        }
+        return;
+      }
+
+      // Bottom Pad Matrix (Y: 136..238)
+      if (y >= 136) {
+        // Left Mode Column (X: 2..36)
+        if (x <= 37) {
+          if (y < 187) {
+            const modes = ['STEP', 'MUTE', '4D'];
+            state.padMode = modes[(modes.indexOf(state.padMode) + 1) % modes.length];
+          } else {
+            state.recArmed = !state.recArmed;
+          }
+          render();
+          return;
+        }
+
+        // Right 8 Columns
+        const col = Math.floor((x - 39) / 35);
+        if (col >= 0 && col < 8) {
+          if (state.padMode === 'STEP') {
+            const row = y < 187 ? 0 : 1;
+            const stepIdx = row * 8 + col;
+            PATTERNS[state.activeTrack][stepIdx] = (PATTERNS[state.activeTrack][stepIdx] + 1) % 3;
+          } else if (state.padMode === 'MUTE') {
+            if (y < 187) {
+              state.activeTrack = col;
+            } else {
+              TRACKS[col].muted = !TRACKS[col].muted;
+            }
+          } else if (state.padMode === '4D') {
+            state.activeTrack = col;
+            const norm = 1 - Math.min(1, Math.max(0, (y - 155) / 78));
+            TRACKS[col].pad4d = norm;
+          }
+          render();
+        }
+      }
+    }
+
+    window.addEventListener('mousemove', handleMove);
+    window.addEventListener('touchmove', handleMove, { passive: false });
+
+    function handleMove(e) {
+      if (draggingDial < 0) return;
+      const { y } = getCanvasCoords(e, botCanvas);
+      const dials = state.activeTab === 'MOD'
+        ? state.dialsMod
+        : (state.padMode === 'MUTE' ? state.dialsMacro : state.dialsStep);
+      const d = dials[draggingDial];
+      const delta = (dragStartY - y) / 70;
+      const newVal = dragStartVal + delta * (d.max - d.min);
+      d.val = Math.min(d.max, Math.max(d.min, newVal));
+      render();
+    }
+
+    window.addEventListener('mouseup', () => { draggingDial = -1; });
+    window.addEventListener('touchend', () => { draggingDial = -1; });
+
+    // Top Screen Track Row Click
+    topCanvas.addEventListener('mousedown', e => {
+      const { y } = getCanvasCoords(e, topCanvas);
+      if (y >= 21 && y <= 133) {
+        const row = Math.floor((y - 21) / 14);
+        if (row >= 0 && row < 8) {
+          state.activeTrack = row;
+          render();
+        }
+      }
+    });
+
+    // UI Button Listeners
+    document.querySelectorAll('.preset-btn').forEach(btn => {
+      btn.addEventListener('click', () => setPreset(Number(btn.dataset.preset)));
+    });
+
+    document.getElementById('btnScale1x').addEventListener('click', () => applyScale(1));
+    document.getElementById('btnScale2x').addEventListener('click', () => applyScale(2));
+
+    document.getElementById('btnPlay').addEventListener('click', () => {
+      state.playing = !state.playing;
+      const btn = document.getElementById('btnPlay');
+      btn.textContent = state.playing ? '▶ PLAY' : '■ STOP';
+      btn.className = state.playing
+        ? 'px-3 py-1.5 rounded-lg text-xs font-bold mono bg-[#22C55E] text-[#0B0E13] hover:brightness-110 transition'
+        : 'px-3 py-1.5 rounded-lg text-xs font-bold mono bg-[#262F3F] text-[#F1F5F9] hover:brightness-110 transition';
+      render();
+    });
+
+    // Sequencer Playhead & Oscilloscope Animation Loop
+    setInterval(() => {
+      if (state.playing) {
+        state.playhead = (state.playhead + 1) % 16;
+        state.scopePhase += 0.9;
+        render();
+      }
+    }, 150);
+
+    // Initial Boot
+    applyScale(2);
+    setPreset(0);
+  </script>
+</body>
+</html>
