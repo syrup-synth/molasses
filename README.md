@@ -33,7 +33,7 @@ There's no separate bass sequencer: like CyDrums, every step can hold a NOTE, so
 - **Top**: the whole sequencer, always big. Every track shows its own length and playhead (polymeters).
 - **Bottom**: the track strip, the selected track's 16 steps (a 1 / 2 tab for tracks longer than 16; tap = on / off, hold = step edit, drag a step straight up / down = its velocity, drag across = turn them on with a velocity ramp: drag upward for rising velocity, downward for falling, flat to paint) and two rows of knobs (drag up / down). The TONE, SHAPE, MIX and FX pages sit side by side; the slider along the bottom slides between them (or L / R). MIX is a mixer: a tall fader per track with its level meter, and M (mute) / S (solo) buttons under each. Solo isn't saved; while any track is soloed only soloed tracks play. FX: tempo, swing, delay, reverb and volume, and each track's send.
 
-Pages (L / R; in step edit L / R slide the strip): **TONE** (wave + body), **SHAPE** (noise + out), **DRUM** (Syrup's drum engine), **MIX** (track faders), **FX** (tempo, swing, delay, reverb, volume, sends), **COLOR**, **PADS**, **KITS**, **XY**, **LINK** (LINK and MIDI).
+Pages (L / R; in step edit L / R slide the strip): **TONE** (wave + body), **SHAPE** (noise + out), **DRUM** (Syrup's drum engine and the 303), **MIX** (track faders), **FX** (tempo, swing, delay, reverb, volume, sends), **COLOR**, **PADS**, **KITS**, **SONG**, **XY**, **LINK** (LINK and MIDI).
 
 **COLOR** page: ENSEM / DEPTH (the Rings ensemble, on everything above the kick), TAPE (Airwindows TapeHack2 saturation on the mix), BITS / RATE (Airwindows DeRez lo-fi), VTONE / VDIFF (the reverb's tone and diffusion), DTONE (how dark the delay's repeats get). Row 2: each track's DRIVE kind: SOFT, OD (DaisySP overdrive), FOLD (DaisySP wavefolder), TAPE (Airwindows saturation).
 
@@ -49,6 +49,11 @@ The 808 kit uses the TR-808's own recipe: a bridged-T kick at 56 Hz, a snare fro
 **PADS** page (MPC-style): 16 LEVELS: the 16 pads play the selected track at 16 velocities, or 16 TUNE / DECAY / FILTER values (MODE), and those record as locks. REC: pads, the track buttons, A and TAP hits go into the pattern while it plays. TC (timing correct): OFF, 1/32, 1/16T, 1/16, 1/8T, 1/8; STR: how hard hits are pulled to it (50-100%); swing stays 50-75% like an MPC. Hold TC to apply it to the pattern already there. RPT: NOTE REPEAT: hold a pad (or track button, or A) and it repeats on the TC grid, recording if REC is on. TAP (3DS / 2DS): hit the console (SHAKE, the shake sensor) or tap the mic (MIC; headphones stop the speaker setting it off); how hard you hit is the velocity; SENS sets how small a knock counts. SHAKE: MUTATE (optional): shake the console for a moment and the selected track mutates, its steps (a few flip, velocities wander) and its sound (wave position, scan, FM, tune, decay, shape, noise), as much as you shook; SELECT undoes it.
 
 **CLICK and COUNT** (PADS page): CLICK plays a metronome while recording (REC), always (ON) or never; COUNT gives a count-in of 1 or 2 bars when you press PLAY with REC on. The count shows on the top screen, and PLAY starts exactly on the bar.
+
+**SONG** page (CyDrums' SONG and PERFORMANCE):
+- **SONG ON / END / ADD / DEL / CLEAR**: a chain of up to 32 patterns. ADD puts the pattern you're on at the end (or tap the + box); tap an entry's top to change its pattern, its bottom for how many bars it plays (x1 .. x16). With SONG ON, PLAY starts at the first entry and each moves on at the bar line; END: ONCE stops at the end, LOOP goes round. The top screen shows where the song is.
+- **DIR**: each track's play order: FWD, REV (backwards), PING (back and forth) or RND (random steps, the same each time round until you press PLAY again).
+- **PERFORMANCE** (hold): STUTTER 1/4, 1/8, 1/16, 1/32 loops that much of where you are, and lets go back in time with the song; HOLD RANDOM plays every track in random order; VARI bends the tempo from -50% to +100% while you hold it, and springs back.
 
 **UNDO**: SELECT undoes the last edit (12 deep), SELECT + R redoes; UNDO / REDO are also on the KITS page.
 

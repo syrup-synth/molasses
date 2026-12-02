@@ -35,6 +35,7 @@ enum {
 #define NP6 40   // a MOL6 song: five rows
 #define NBWAVE 3 // SQUELCH, SAW, SQUARE
 #define NSCALE 12
+#define NCHAIN 32   // SONG entries
 #define NSKIT 6  // Syrup's kits: 808 909 LOFI CHIP PERC WAVE
 #define NSSND 10 // drums per kit
 
@@ -104,7 +105,12 @@ typedef struct {
 	u8 xyTarget[2];    // XYT_*
 	u8 tc, tcStrength; // MPC-style timing correct: TC_* and strength 0..100 (were spare bytes in MOL5)
 	u8 opt[16];        // MOL6: MIDI, the click, the pads' scale (OPT_*); all 0 = the defaults
+	// added later in MOL7 (an earlier MOL7 save ends before here: all 0 = forward, no song)
+	u8 dir[NTRK];      // each track's play order: DIR_*
+	u8 chainPat[NCHAIN], chainRep[NCHAIN];   // SONG: patterns in order, each played chainRep + 1 bars
+	u8 chainN, chainLoop, songOn;
 } Song;
+enum { DIR_FWD, DIR_REV, DIR_PING, DIR_RND, NDIR };
 enum { OPT_SET, OPT_MIN, OPT_MOUT, OPT_MAP, OPT_CLK, OPT_CLICK, OPT_COUNT, OPT_PORT, OPT_SCALE, OPT_KEY, OPT_OCT, OPT_LEGATO, NOPT };
 // OPT_PORT: the platform's MIDI connection (0 = off). OPT_SCALE / KEY / OCT: the pads' NOTES mode (OCT 0..9 = -5..+4,
 // 5 = C4). OPT_LEGATO: a pad held while the next is pressed slides into it.
@@ -114,6 +120,7 @@ enum { OPT_SET, OPT_MIN, OPT_MOUT, OPT_MAP, OPT_CLK, OPT_CLICK, OPT_COUNT, OPT_P
 // OPT_COUNT: count-in bars before recording (0..2).
 #define SONG_SIZE_MOL6A ((int)((char*)&((Song6*)0)->opt - (char*)0))   // a MOL6 save from before the options
 #define SONG_SIZE_MOL6 ((int)sizeof(Song6))
+#define SONG_SIZE_MOL7A ((int)((char*)&((Song*)0)->opt - (char*)0))   // the least a MOL7 save holds
 enum { TC_OFF, TC_32, TC_16T, TC_16, TC_8T, TC_8, NTC };
 extern const char* TC_NAMES[NTC];
 extern const float TC_GRID[NTC];   // in 16ths
@@ -165,6 +172,11 @@ void engRender(short* outLR, int frames);           // interleaved stereo 16-bit
 void engRenderF(float* l, float* r, int frames);    // float, non-interleaved (web, tests)
 extern volatile u8 gSolo;   // MIX: soloed tracks (bit per track; not saved)
 int engSilent(int t);       // muted, or another track is soloed
+extern volatile int gSongIdx, gSongRep;   // SONG: the entry playing and its bar
+extern volatile float gStutLen;   // PERFORMANCE: STUTTER loop length in steps (0 = off)
+extern volatile float gVari;      // PERFORMANCE: VARISPEED (1 = as set)
+extern volatile int gPerfRand;    // PERFORMANCE: RANDOM, every track plays random steps
+int engStepIdx(int t, long j, int len);   // which step plays at count j (the track's DIR)
 void engAudition(int t, float vel);
 void engAuditionNote(int t, float vel, int note, int slide);   // play a note (0 = the track's pitch); slide = legato into it
 void engNoteOff(int t);   // let go of the track's live note (the 303 layer holds while a pad is held)

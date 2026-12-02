@@ -19,11 +19,12 @@ cc -O2 -DMOL_TEST -o "$out/link" tests/link.c src/engine.c src/fx3p.c -lm && "$o
 cc -O2 -o "$out/kits" tests/kits.c src/engine.c src/fx3p.c -lm && "$out/kits" > "$out/kits.txt" && echo "kits: every voice ok"
 cc -O2 -o "$out/midi" tests/midi.c src/engine.c src/fx3p.c -lm && "$out/midi" > "$out/midi.txt" && echo "midi + click ok"
 cc -O2 -o "$out/bass" tests/bass.c src/engine.c src/fx3p.c -lm && "$out/bass" > "$out/bass.txt" && echo "303 ok"
+cc -O2 -o "$out/perf" tests/perf.c src/engine.c src/fx3p.c -lm && "$out/perf" > "$out/perf.txt" && echo "song + perf ok"
 cc -O2 -o "$out/migrate" tests/migrate.c src/engine.c src/fx3p.c -lm && "$out/migrate"
 cc -O2 -o "$out/fx" tests/fx.c src/engine.c src/fx3p.c -lm && "$out/fx"
 cc -O2 -o "$out/render" tests/render.c src/engine.c src/fx3p.c -lm && "$out/render" "$out/groove.wav"
 cc -O2 -o "$out/shots" tests/shots.c src/ui.c src/engine.c src/fx3p.c -lm
-for s in tone shape drum bass veldrag riff mix master fx color step lock xy seq pads kits link; do "$out/shots" "$out/$s.ppm" $s; python3 -c "from PIL import Image; Image.open('$out/$s.ppm').save('$out/$s.png')"; done
+for s in tone shape drum bass veldrag riff mix song master fx color step lock xy seq pads kits link; do "$out/shots" "$out/$s.ppm" $s; python3 -c "from PIL import Image; Image.open('$out/$s.ppm').save('$out/$s.png')"; done
 # MPC-style recording: REC + timing correct (1/16 full, 1/16 at 50%, 1/8)
 "$out/shots" "$out/rec.ppm" rec > "$out/rec.txt"
 grep -q "step 4 vel 127 nudge 0" "$out/rec.txt" && grep -q "step 9 vel 8 nudge 2" "$out/rec.txt" && grep -q "step 12 vel 16 nudge 0" "$out/rec.txt" && echo "recording + TC ok"

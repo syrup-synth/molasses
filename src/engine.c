@@ -840,11 +840,33 @@ static void fxRun(float* l, float* r, int n, float sps) {
 // ---------------------------------------------------------------- clock and sequencer
 typedef struct { int off, t, si; float vel; const Step* st; double at; } Ev;
 
-static float stepsPerSample(void) { return engBpm() * 4.f / 60.f / SR; }
+static float stepsPerSample(void) { float v = gVari; v = v < 0.5f ? 0.5f : v > 2.f ? 2.f : v; return engBpm() * v * 4.f / 60.f / SR; }
 
 // does step j of track t play this time round? probability, or a trig condition (Elektron's set)
+volatile int gSongIdx, gSongRep, gPerfRand; volatile float gStutLen, gVari = 1.f;
+int engStepIdx(int t, long j, int len) {   // FWD, REV, PING-PONG, RANDOM (the same random step for the same count)
+	if (len < 1) return 0;
+	int d = gPerfRand ? DIR_RND : gSong.dir[t] % NDIR;
+	if (j < 0) j = 0;
+	switch (d) {
+	case DIR_REV: return len - 1 - (int)(j % len);
+	case DIR_PING: { if (len < 2) return 0; long P = 2L * len - 2, k = j % P; return (int)(k < len ? k : P - k); }
+	case DIR_RND: { u32 h = (u32)j * 2654435761u ^ (u32)(t + 1) * 40503u ^ (u32)gRunSeed * 2246822519u; h ^= h >> 15; h *= 2246822519u; h ^= h >> 13; return (int)(h % (u32)len); }
+	default: return (int)(j % len);
+	}
+}
+static void songStart(void) {   // PLAY in SONG mode: from the first entry
+	gSongIdx = 0; gSongRep = 0;
+	if (gSong.songOn && gSong.chainN) { gSong.curPat = gSong.chainPat[0] % NPAT; gQueuedPat = -1; }
+}
+static void songBar(void) {   // a bar went by: the next entry when this one has had its bars
+	if (!gSong.songOn || !gSong.chainN) return;
+	int i = gSongIdx;
+	if (++gSongRep > gSong.chainRep[i % NCHAIN]) { gSongRep = 0; i++; if (i >= gSong.chainN) { if (gSong.chainLoop) i = 0; else { gPlaying = 0; i = 0; } } gSongIdx = i; }
+	gSong.curPat = gSong.chainPat[gSongIdx % NCHAIN] % NPAT; gQueuedPat = -1;
+}
 static int stepPlays(int t, long j, int len, const Pattern* pat, int depth) {
-	const Step* st = &pat->s[t][j % len]; int c = st->chance;
+	const Step* st = &pat->s[t][engStepIdx(t, j, len)]; int c = st->chance;
 	if (c == 100) return 1;
 	if (c < 100) return (int)(hash2((u32)j, (u32)t * 131u + gRunSeed) % 100u) < c;
 	c -= 101; long loop = j / len;
@@ -857,7 +879,7 @@ static int stepPlays(int t, long j, int len, const Pattern* pat, int depth) {
 	case COND_PRE: case COND_NOTPRE: {   // the last conditional step before this one on the track
 		int r = 1;
 		if (depth < 4) for (long k = j - 1; k >= 0 && k > j - len; k--) {
-			const Step* p = &pat->s[t][k % len];
+			const Step* p = &pat->s[t][engStepIdx(t, k, len)];
 			if (p->on && p->chance != 100) { r = stepPlays(t, k, len, pat, depth + 1); break; }
 		}
 		return c == COND_PRE ? r : !r; }
@@ -875,7 +897,7 @@ static int gatherEvents2(double from, double p0, double p1, float sps16, Ev* ev,
 		for (long j = j0; j <= j1; j++) {
 			// the pattern playing at this step's bar
 			const Pattern* pat = &gSong.pat[gSong.curPat];
-			const Step* st = &pat->s[t][j % len];
+			int si = engStepIdx(t, j, len); const Step* st = &pat->s[t][si];
 			if (!st->on) continue;
 			double tm = (double)j * rm + ((j & 1) ? swing * rm : 0) + (double)st->nudge / 133.3 * rm;
 			int R = st->ratchet < 1 ? 1 : st->ratchet > 4 ? 4 : st->ratchet;
@@ -884,7 +906,7 @@ static int gatherEvents2(double from, double p0, double p1, float sps16, Ev* ev,
 				if (e < from || e >= p1) continue;
 				if (st->chance != 100 && !stepPlays(t, j, len, pat, 0)) break;
 				if (engSilent(t)) continue;
-				if (ne < maxEv) { ev[ne].off = (int)floorx((e - p0) / sps16 + 0.5); ev[ne].t = t; ev[ne].vel = (float)st->vel / 127.f * (r ? 0.85f : 1.f); ev[ne].st = st; ev[ne].at = e; ev[ne].si = (int)(j % len); ne++; }
+				if (ne < maxEv) { ev[ne].off = (int)floorx((e - p0) / sps16 + 0.5); ev[ne].t = t; ev[ne].vel = (float)st->vel / 127.f * (r ? 0.85f : 1.f); ev[ne].st = st; ev[ne].at = e; ev[ne].si = si; ne++; }
 			}
 		}
 	}
@@ -1016,7 +1038,7 @@ static void renderChunk(float* l, float* r, int n) {
 	}
 	if (gLkCmd) {
 		int c = gLkCmd; double v = gLkPos; gLkCmd = 0;
-		if (c == 1) { gPos16 = v < 0 ? 0 : v; gDoneTo = gPos16; gRunSeed++; if (gQueuedPat >= 0) { gSong.curPat = gQueuedPat; gQueuedPat = -1; } gPlaying = 1; }
+		if (c == 1) { gPos16 = v < 0 ? 0 : v; gDoneTo = gPos16; gRunSeed++; if (gQueuedPat >= 0) { gSong.curPat = gQueuedPat; gQueuedPat = -1; } songStart(); gPlaying = 1; }
 		else if (c == 2) gPlaying = 0;
 		else if (c == 3 && gPlaying) { gPos16 += v; if (gPos16 < 0) gPos16 = 0; }
 	}
@@ -1026,15 +1048,23 @@ static void renderChunk(float* l, float* r, int n) {
 	double ck0 = gPlaying ? gPos16 : gCountPos; int clickOn = gCounting;
 	if (gCounting) {
 		double c1 = gCountPos + (double)sps16 * n;
-		if (c1 > 0) { gCounting = 0; gPos16 = gCountPos; gDoneTo = gPos16; gRunSeed++; if (gQueuedPat >= 0) { gSong.curPat = gQueuedPat; gQueuedPat = -1; } gPlaying = 1; }
+		if (c1 > 0) { gCounting = 0; gPos16 = gCountPos; gDoneTo = gPos16; gRunSeed++; if (gQueuedPat >= 0) { gSong.curPat = gQueuedPat; gQueuedPat = -1; } songStart(); gPlaying = 1; }
 		else gCountPos = c1;
 	}
 	{ int cm = gSong.opt[OPT_CLICK]; if (gPlaying && (cm == 2 || (cm == 1 && gRecOn))) clickOn = 1; }
 	// MIDI OUT: START / STOP with the transport, the clock (6 a step), note-offs
 	{ static int was; if (gPlaying != was) { was = gPlaying; if (gSong.opt[OPT_CLK] == 1) moPush(gClock, gPlaying ? 0xFA : 0xFC, 0, 0); } }
 	midiNoteOffs(n);
+	// PERFORMANCE: STUTTER loops the last 1/4 .. 1/32 while it's held; the song carries on underneath and comes back in time
+	static int stOn; static double stA, stL, stReal;
+	if (gPlaying && gStutLen > 0.01f) {
+		if (!stOn || stL != (double)gStutLen) { double L = gStutLen; if (!stOn) stReal = gPos16; stOn = 1; stL = L; stA = floorx((stOn ? stReal : gPos16) / L) * L; if (gPos16 < stA || gPos16 >= stA + L) { gPos16 = stA; gDoneTo = stA; } }
+	} else if (stOn) { stOn = 0; if (gPlaying) { gPos16 = stReal; gDoneTo = gPos16; } }
 	double p0 = gPos16, p1 = gPos16 + (double)sps16 * n;
-	if (gPlaying && gQueuedPat >= 0 && (long)(p1 / 16.0) > (long)(p0 / 16.0)) { gSong.curPat = gQueuedPat; gQueuedPat = -1; }
+	if (gPlaying && !stOn && (long)(p1 / 16.0) > (long)(p0 / 16.0)) {   // a bar line: the queued pattern, or SONG's next
+		if (gSong.songOn && gSong.chainN) songBar();
+		else if (gQueuedPat >= 0) { gSong.curPat = gQueuedPat; gQueuedPat = -1; }
+	}
 	if (gDoneTo < p0 - 0.5 || gDoneTo > p1 + 2.0 || !gPlaying) gDoneTo = p0;   // a real jump: start clean from here
 	Ev ev[48]; int ne = gatherEvents2(gDoneTo < p0 ? gDoneTo : p0, p0, p1, sps16, ev, 48), keep = 0;
 	for (int e = 0; e < ne; e++) {   // drop what already played; what a forward nudge stepped over plays now
@@ -1062,7 +1092,8 @@ static void renderChunk(float* l, float* r, int n) {
 	}
 	if (gPlaying) {
 		gPos16 = p1;
-		for (int t = 0; t < NTRK; t++) { float rm = RATE_M[pstep(gSong.p[t][P_RATE], 5)]; gPlayStep[t] = (int)((long)(gPos16 / rm) % engTrackLen(t)); }
+		if (stOn) { stReal += p1 - p0; if (gPos16 >= stA + stL) { gPos16 -= stL; gDoneTo -= stL; } }   // round the stutter loop
+		for (int t = 0; t < NTRK; t++) { float rm = RATE_M[pstep(gSong.p[t][P_RATE], 5)]; int len = engTrackLen(t); gPlayStep[t] = engStepIdx(t, (long)(gPos16 / rm), len); }
 	}
 	for (int i = 0; i < n; i++) { l[i] = gBusL[i]; r[i] = gBusR[i]; }
 	fxRun(l, r, n, 1.f / sps16);
@@ -1110,7 +1141,7 @@ void engAuditionNote(int t, float vel, int note, int slide) { if (t < 0 || t >= 
 void engNoteOff(int t) { if (t >= 0 && t < NTRK) gNoteOff[t] = 1; }
 void engTransport(int play) {
 	gCountReq = -1;
-	if (play) { gPos16 = 0; gDoneTo = 0; gRunSeed++; if (gQueuedPat >= 0) { gSong.curPat = gQueuedPat; gQueuedPat = -1; } gPlaying = 1; }
+	if (play) { gPos16 = 0; gDoneTo = 0; gRunSeed++; if (gQueuedPat >= 0) { gSong.curPat = gQueuedPat; gQueuedPat = -1; } songStart(); gPlaying = 1; }
 	else gPlaying = 0;
 }
 void engPatternQueue(int p) { if (p < 0 || p >= NPAT) return; if (gPlaying) gQueuedPat = p; else gSong.curPat = p; }
