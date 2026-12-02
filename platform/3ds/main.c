@@ -162,7 +162,7 @@ int main(void) {
 	engInit(DSPRATE);
 	uiInit();
 	linkInit(); midiInit();
-	gCanQuit = 1; uiMenu();   // START menu first: continue, or a session
+	gCanQuit = 1;   // START opens the menu (QUIT lives there)
 	gTapAvail = 1; gUiLatency = (float)(NBUF * BUFN) / DSPRATE + 0.008f;
 	gAudioOK = audioInit();
 	if (!gAudioOK) uiNotice("NO SOUND: NEEDS /3DS/DSPFIRM.CDC", "OPEN SYRUP ONCE, OR RUN DSP1");

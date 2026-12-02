@@ -18,7 +18,7 @@ EXPORT float* lPtr(void) { return gL; }
 EXPORT float* rPtr(void) { return gR; }
 EXPORT void* songPtr(void) { return &gSong; }
 EXPORT int songSize(void) { return (int)sizeof(Song); }
-EXPORT void init(float sr, int haveLen) { gMidiPortN = 2; gMidiPortNames[1] = "WEB MIDI"; if (!engSongValid(&gSong, haveLen)) gSong.magic = 0; engInit(sr); uiInit(); uiMenu(); }
+EXPORT void init(float sr, int haveLen) { gMidiPortN = 2; gMidiPortNames[1] = "WEB MIDI"; if (!engSongValid(&gSong, haveLen)) gSong.magic = 0; engInit(sr); uiInit(); }
 // SESSIONS: the page keeps them in localStorage (the imports below)
 #define IMPORT(n) __attribute__((import_module("env"), import_name(n)))
 IMPORT("sessRead") int jsSessRead(int slot, void* buf, int max);
