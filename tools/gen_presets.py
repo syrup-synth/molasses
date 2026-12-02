@@ -4,10 +4,13 @@
 #   1 KICK  2 SNARE  3 CLAP  4 CLOSED HAT  5 OPEN HAT  6 TOM / LOW  7 PERC  8 FX
 import math, os
 
-NP = 32
+NP = 40
 P = dict(TABLE=0, POS=1, SCAN=2, STIME=3, FM=4, WAVE=5, WOCT=6, WDEC=7, TUNE=8, DROP=9, PTIME=10, SHAPE=11, BODY=12,
          DECAY=13, CLICK=14, DRIVE=15, NOISE=16, NDEC=17, COLOR=18, RES=19, NMODE=20, BURST=21, FILTER=22, CRUSH=23,
-         LEVEL=24, PAN=25, SEND=26, CHOKE=27, VEL=28, LEN=29, RATE=30, XY=31)
+         LEVEL=24, PAN=25, SEND=26, CHOKE=27, VEL=28, LEN=29, RATE=30, XY=31,
+         SYR=32, SKIT=33, SSND=34, PENV=35, PDEC=36, SDEC=37, STONE=38, SDRV=39)
+SKITS = ["808", "909", "LOFI", "CHIP", "PERC", "WAVE"]
+ROLE_SND = [0, 1, 4, 2, 3, 6, 8, 9]
 TABLES = ["BASIC", "METAL", "FORMANT", "HARMONIC", "FOLD", "PULSE", "BITS", "GRIT"]
 lg = math.log2
 cl = lambda v: max(0.0, min(1.0, v))
@@ -15,7 +18,8 @@ cl = lambda v: max(0.0, min(1.0, v))
 def voice(name, table="BASIC", pos=0.0, scan=0.0, sweep=0.03, fm=0.0, wave=0.0, oct=0, wdec=1.0,
           note=40, drop=0, fall=0.03, shape=0.0, body=0.0, decay=0.2, click=0.0, drive=0.0,
           noise=0.0, ndec=0.1, color=4000, res=0.2, mode="HP", burst=0, filt=None, crush=0.0,
-          level=0.75, pan=0.0, send=0.3, choke=0, vel=0.6, xy=0.4):
+          level=0.75, pan=0.0, send=0.3, choke=0, vel=0.6, xy=0.4,
+          drum=0.0, skit="808", snd=None, penv=0, pdec=0.04, sdec=1.0, stone=0.0, sdrv=0.0):
     p = [0.0] * NP
     p[P["TABLE"]] = TABLES.index(table) / 7
     p[P["POS"]] = pos; p[P["SCAN"]] = cl(0.5 + scan / 2); p[P["STIME"]] = cl(lg(sweep / 0.004) / 8)
@@ -29,7 +33,14 @@ def voice(name, table="BASIC", pos=0.0, scan=0.0, sweep=0.03, fm=0.0, wave=0.0, 
     if mode.startswith("GB"): p[P["COLOR"]] = cl(lg(color / 2 / 60) / 8)   # GB: color = the register clock
     p[P["LEVEL"]] = level; p[P["PAN"]] = cl(0.5 + pan / 2); p[P["SEND"]] = send; p[P["CHOKE"]] = choke / 3
     p[P["VEL"]] = vel; p[P["LEN"]] = 15 / 31; p[P["RATE"]] = 0.5; p[P["XY"]] = xy
+    # DRUM: Syrup's drum engine (snd None = the track role's drum, filled in below)
+    p[P["SYR"]] = drum; p[P["SKIT"]] = SKITS.index(skit) / 5; p[P["SSND"]] = -1 if snd is None else snd / 9
+    p[P["PENV"]] = cl(0.5 + penv / 72); p[P["PDEC"]] = cl(lg(pdec / 0.002) / 8); p[P["SDEC"]] = cl(0.5 + lg(sdec) / 4)
+    p[P["STONE"]] = cl(0.5 + stone / 2); p[P["SDRV"]] = sdrv
     return (name[:5], p)
+
+def S(name, kit, snd, level=0.8, **kw):   # a Syrup drum, alone: only the DRUM layer sounds
+    return V(name, note=60, drum=1.0, skit=kit, snd=snd, level=level, **kw)
 
 V = voice
 KITS = [
@@ -124,6 +135,28 @@ KITS = [
    V("ANVIL", table="HARMONIC", pos=0.9, wave=0.8, fm=0.7, note=72, drop=2, decay=0.5, drive=0.3, pan=-0.35, send=0.5, level=0.5),
    V("NOISE", table="GRIT", pos=1.0, scan=-1.0, sweep=0.2, wave=0.6, note=40, drop=-24, fall=0.3, decay=0.6, noise=0.8, ndec=0.5, color=1500, res=0.8, mode="BP", crush=0.5, drive=0.6, send=0.5, level=0.5)]),
 ]
+# Syrup's drum engine (the DRUM layer), kit for kit: the same circuits as SYRUP's own drum machine, played live
+def syrkit(kit, hats=(0.8, 0.68), extra=((6, "TOM"), (8, "BELL"), (9, "CRASH")), lv=(0.86, 0.78, 0.76), **kw):
+    return [S("KICK", kit, 0, level=lv[0], send=0.05), S("SNARE", kit, 1, level=lv[1], send=0.3), S("CLAP", kit, 4, level=lv[2], send=0.45),
+            S("CHAT", kit, 2, level=hats[0], choke=1, pan=0.15, send=0.15), S("OHAT", kit, 3, level=hats[1], choke=1, pan=-0.15, send=0.3),
+            S(extra[0][1], kit, extra[0][0], level=0.76, pan=-0.3, send=0.3), S(extra[1][1], kit, extra[1][0], level=0.6, pan=0.25, send=0.35),
+            S(extra[2][1], kit, extra[2][0], level=0.58, pan=0.2, send=0.4)]
+KITS += [
+ ("S.808", syrkit("808", extra=((6, "TOM"), (8, "COWBL"), (9, "CYMB")))),
+ ("S.909", syrkit("909", extra=((6, "TOM"), (5, "RIM"), (9, "CRASH")))),
+ ("S.LOFI", syrkit("LOFI", extra=((6, "TOM"), (5, "RIM"), (9, "CRASH")), lv=(0.9, 0.8, 0.76))),
+ ("S.CHIP", syrkit("CHIP", hats=(1.0, 0.95), lv=(0.95, 0.95, 1.0), extra=((6, "TOM"), (7, "H.TOM"), (8, "BELL")))),
+ ("S.PERC", [S("KICK", "808", 0, level=0.84, sdec=0.6, send=0.05), S("CNG.H", "PERC", 7, level=0.72, pan=0.2, send=0.3), S("CLAVE", "PERC", 5, level=0.6, pan=0.3, send=0.4),
+             S("SHAKR", "PERC", 0, level=0.62, choke=1, pan=0.15, send=0.2), S("TAMB", "PERC", 3, level=0.56, choke=1, pan=-0.15, send=0.3),
+             S("CNG.L", "PERC", 6, level=0.76, pan=-0.3, send=0.3), S("BONGO", "PERC", 8, level=0.66, pan=0.35, send=0.3), S("GUIRO", "PERC", 4, level=0.56, pan=-0.2, send=0.35)]),
+ ("S.WAVE", [S("KICK", "WAVE", 0, level=0.86, send=0.05), S("SNARE", "WAVE", 1, table="FORMANT", pos=0.4, send=0.3), S("CLAP", "WAVE", 4, table="FORMANT", pos=0.4, send=0.45),
+             S("CHAT", "WAVE", 2, table="METAL", pos=0.5, level=0.7, choke=1, pan=0.15, send=0.15), S("OHAT", "WAVE", 3, table="METAL", pos=0.5, level=0.6, choke=1, pan=-0.15, send=0.3),
+             S("TOM", "WAVE", 6, table="FORMANT", pos=0.3, level=0.76, pan=-0.3, send=0.3), S("BELL", "WAVE", 8, table="HARMONIC", pos=0.6, level=0.6, pan=0.25, send=0.4),
+             S("CRASH", "WAVE", 9, table="METAL", pos=0.7, level=0.55, pan=0.2, send=0.4)]),
+]
+for _, vs in KITS:   # a DRUM SOUND left open: the track role's drum
+    for t, (_, p) in enumerate(vs):
+        if p[P["SSND"]] < 0: p[P["SSND"]] = ROLE_SND[t] / 9
 
 def beat(name, bpm, swing, rows, lens=None, rates=None):
     return (name, bpm, swing, rows, lens or [16] * 8, rates or [1.0] * 8)

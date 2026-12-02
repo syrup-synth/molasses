@@ -15,7 +15,7 @@ typedef uint32_t u32;
 #define TFR 16        // frames per table
 #define TLEN 256      // samples per frame
 
-// per-track sound parameters, all stored 0..1. Four rows of eight = the two sound pages.
+// per-track sound parameters, all stored 0..1. Five rows of eight = the TONE, SHAPE and DRUM pages.
 enum {
 	// TONE, row 1: the wavetable oscillator
 	P_TABLE, P_POS, P_SCAN, P_STIME, P_FM, P_WAVE, P_WOCT, P_WDEC,
@@ -25,8 +25,13 @@ enum {
 	P_NOISE, P_NDEC, P_COLOR, P_RES, P_NMODE, P_BURST, P_FILTER, P_CRUSH,
 	// SHAPE, row 2: out
 	P_LEVEL, P_PAN, P_SEND, P_CHOKE, P_VEL, P_LEN, P_RATE, P_XY,
+	// DRUM: Syrup's drum engine as a layer (its kits' circuits, played live), with Syrup's SOUND editor knobs
+	P_SYR, P_SKIT, P_SSND, P_PENV, P_PDEC, P_SDEC, P_STONE, P_SDRV,
 	NP
 };
+#define NP5 32   // a MOL5 song had the first four rows only
+#define NSKIT 6  // Syrup's kits: 808 909 LOFI CHIP PERC WAVE
+#define NSSND 10 // drums per kit
 
 // master parameters (MASTER page, row 2)
 enum { M_BPM, M_SWING, M_DLY, M_DTIME, M_DFB, M_VERB, M_VSIZE, M_VOL, NM };
@@ -58,6 +63,21 @@ extern volatile float gMeter[NTRK], gMeterL, gMeterR;   // peaks since the UI la
 enum { XYT_POS, XYT_TUNE, XYT_DECAY, XYT_FM, XYT_COLOR, XYT_FILTER, XYT_DRIVE, XYT_SEND, NXYT };
 extern const char* XYT_NAMES[NXYT];
 
+#define SONG_BODY(NPX) \
+	u32 magic; \
+	char name[NTRK][8]; \
+	float p[NTRK][NPX]; \
+	float m[NM]; \
+	Pattern pat[NPAT]; \
+	int curPat; \
+	u8 mute; \
+	float x[8]; \
+	float dtype[NTRK]; \
+	Lock locks[NPAT][NLOCK]; \
+	u8 nlocks[NPAT]; \
+	u8 xyTarget[2]; \
+	u8 tc, tcStrength;
+typedef struct { SONG_BODY(NP5) } Song5;   // MOL5 and older (MOL2..4 are shorter prefixes of it)
 typedef struct {
 	u32 magic;
 	char name[NTRK][8];
@@ -81,12 +101,14 @@ extern const float TC_GRID[NTC];   // in 16ths
 enum { X_ENS, X_EDEPTH, X_TAPE, X_BITS, X_RATE, X_VTONE, X_VDIFF, X_DTONE, NX };
 
 
-#define SONG_MAGIC 0x4D4F4C35   // "MOL5" (engInit converts MOL2 / MOL3 / MOL4)
+#define SONG_MAGIC 0x4D4F4C36   // "MOL6": the DRUM row (engInit converts MOL2 .. MOL5)
+#define SONG_MAGIC_MOL5 0x4D4F4C35
+#define SONG_SIZE_MOL5 ((int)sizeof(Song5))
 #define SONG_MAGIC_MOL4 0x4D4F4C34
-#define SONG_SIZE_MOL4 ((int)((char*)&((Song*)0)->locks - (char*)0))
+#define SONG_SIZE_MOL4 ((int)((char*)&((Song5*)0)->locks - (char*)0))
 #define SONG_MAGIC_OLD 0x4D4F4C32   // the oldest a save can be and still load
 #define SONG_MAGIC_MOL3 0x4D4F4C33
-#define SONG_SIZE_MOL3 ((int)((char*)&((Song*)0)->x - (char*)0))   // a MOL3 / MOL2 file stops where x[] starts
+#define SONG_SIZE_MOL3 ((int)((char*)&((Song5*)0)->x - (char*)0))   // a MOL3 / MOL2 file stops where x[] starts
 
 typedef struct {
 	const char* name;   // shown under the slider
@@ -102,6 +124,8 @@ extern const ParamInfo XINFO[NX];
 void engFmtColor(int idx, float v, char* out, int n);
 void engFmtDrive(float v, char* out, int n);
 extern const char* TABLE_SHORT[NTAB];
+extern const char* SKIT_NAMES[NSKIT];
+extern int gFmtTrk;   // the track whose DRUM SOUND names engFmtParam shows (a PERC kit's are its own)
 
 extern Song gSong;
 extern volatile int gPlaying;

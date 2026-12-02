@@ -17,10 +17,10 @@
 #define C_WHITE 0xFFF4E0
 static const u32 TCOL[NTRK] = {0xFF5A36, 0xFFA62B, 0xFFD23F, 0x9BE564, 0x3FD2C7, 0x4F8CFF, 0xB06CFF, 0xFF5FA8};
 
-enum { PG_TONE, PG_SHAPE, PG_MASTER, PG_FX, PG_COLOR, PG_PADS, PG_KITS, PG_XY, PG_LINK, NPG };
+enum { PG_TONE, PG_SHAPE, PG_DRUM, PG_MASTER, PG_FX, PG_COLOR, PG_PADS, PG_KITS, PG_XY, PG_LINK, NPG };
 #define PG_STEP 90   // step edit: the step's own knobs, at the front of the strip
-#define NSTRIP 5   // TONE, SHAPE, MIX, FX, COLOR: the knob strip
-static const char* PG_NAME[NPG] = {"TONE", "SHAPE", "MIX", "FX", "COLOR", "PADS", "KITS", "XY", "LINK"};
+#define NSTRIP 6   // TONE, SHAPE, DRUM, MIX, FX, COLOR: the knob strip
+static const char* PG_NAME[NPG] = {"TONE", "SHAPE", "DRUM", "MIX", "FX", "COLOR", "PADS", "KITS", "XY", "LINK"};
 
 // SYRUP LINK settings (the platform does the radio work; see platform/3ds/link.c)
 int gLinkMode, gLinkAvail; float gLinkOffsetMs = -25.f, gLinkRx = 99.f; int gLinkPeers; const char* gLinkMsg = "";
@@ -151,7 +151,8 @@ static Slot slotP(int pg, int i) {
 		else if (i >= 8) { s.kind = 4; s.idx = (i - 8) / 2; s.name = BTN[(i - 8) / 2]; }
 		return s;
 	}
-	if (gEdit >= 0 && (pg == PG_TONE || pg == PG_SHAPE)) {   // step edit: every TONE / SHAPE knob sets a lock for the step
+	if (pg == PG_DRUM && i >= 8) return s;   // DRUM: one row (Syrup's drum and its SOUND knobs)
+	if (gEdit >= 0 && (pg == PG_TONE || pg == PG_SHAPE || pg == PG_DRUM)) {   // step edit: every TONE / SHAPE / DRUM knob sets a lock for the step
 		int p = pg * 16 + i; Lock* L = engLockFind(gSong.curPat, gTrk, gEdit, p);
 		gLockVal[p] = L ? (float)L->val / 255.f : gSong.p[gTrk][p];
 		s.v = &gLockVal[p]; s.name = PINFO[p].name; s.help = L ? "LOCKED ON THIS STEP (HOLD THE KNOB = UNLOCK)" : "TURN TO LOCK IT TO THIS STEP"; s.steps = PINFO[p].steps; s.kind = 9; s.idx = p; s.locked = L != 0;
@@ -188,6 +189,7 @@ static Slot selSlot(void) { return slotP(gSelPage, gSel); }
 static void slotFmt(const Slot* s, char* o) {
 	o[0] = 0;
 	if (!s->v) return;
+	gFmtTrk = gTrk;
 	if (s->kind == 0 || s->kind == 3 || s->kind == 6) engFmtParam(s->kind == 3 ? P_LEVEL : s->kind == 6 ? P_SEND : s->idx, *s->v, o, 12);
 	else if (s->kind == 1) engFmtMaster(s->idx, *s->v, o, 12);
 	else if (s->kind == 7) engFmtColor(s->idx, *s->v, o, 12);
@@ -421,8 +423,9 @@ static void drawTop(u32* top) {
 	if (gQueuedPat >= 0) { mm_itoa(gQueuedPat + 1, n); mm_str(b, 32, ">", n, 0); text7(96, 4, b, C_AMBER); }
 	mm_itoa((int)engBpm(), n); mm_str(b, 32, n, "\x0e", 0); text7(gQueuedPat >= 0 ? 112 : 100, 4, b, C_TEXT);   // tempo, with a note sign
 	if (gFill) { rect(80, 1, 30, 13, C_AMBER); text7(82, 4, "FILL", C_BG); }
-	{ int x = 400 - 4; for (int p = NPG - 1; p >= 0; p--) { const char* nm = gEdit >= 0 && p == gPage ? "STEP" : PG_NAME[p]; int w = slen(nm) * 7; x -= w;
-		int on = p == gPage; if (on) rect(x - 3, 1, w + 5, 13, mix(C_BG, C_AMBER, gEdit >= 0 ? 0.6f : 0.35f)); text7(x, 4, nm, on ? C_WHITE : C_DIM); x -= 4; if (p) rect(x + 1, 5, 1, 6, C_LINE); x -= 1; } }
+	{ static const char* PG_TAB[NPG] = {"TONE", "SHP", "DRUM", "MIX", "FX", "COL", "PADS", "KITS", "XY", "LINK"};   // the header's short names
+	  int x = 400 - 3; for (int p = NPG - 1; p >= 0; p--) { const char* nm = gEdit >= 0 && p == gPage ? "STEP" : PG_TAB[p]; int w = slen(nm) * 7; x -= w;
+		int on = p == gPage; if (on) rect(x - 2, 1, w + 3, 13, mix(C_BG, C_AMBER, gEdit >= 0 ? 0.6f : 0.35f)); text7(x, 4, nm, on ? C_WHITE : C_DIM); x -= 2; if (p) rect(x, 5, 1, 6, C_LINE); x -= 2; } }
 	// the sequencer: every track, its own length and playhead
 	for (int t = 0; t < NTRK; t++) {
 		int y = ROW_Y + t * ROW_H, sel = t == gTrk, mut = (gSong.mute >> t) & 1, len = engTrackLen(t);
@@ -512,10 +515,10 @@ static void beatLoad(int b) {   // into the pattern you're on, with its tempo an
 }
 
 #define KB_Y (SL_Y + 11)
-#define BB_Y (SL_Y + 70)
+#define BB_Y (SL_Y + 81)
 static int kitsHit(int x, int y, int* kind) {   // which KITS page button is at x, y
 	if (y >= SL_Y && y < SL_Y + 11 && x >= 200) { *kind = 7; return x >= 260; }   // UNDO, REDO
-	if (y >= KB_Y && y < KB_Y + 44) { int i = ((y - KB_Y) / 22) * 6 + x / 53; if (x / 53 < 6 && i <= NKIT) { *kind = 5; return i; } }
+	if (y >= KB_Y && y < KB_Y + 57) { int i = ((y - KB_Y) / 19) * 6 + x / 53; if (x / 53 < 6 && i <= NKIT) { *kind = 5; return i; } }
 	if (y >= BB_Y && y < BB_Y + 88) { int i = ((y - BB_Y) / 22) * 4 + x / 80; if (i < NBEAT) { *kind = 6; return i; } }
 	return -1;
 }
@@ -524,10 +527,10 @@ static void drawKits(void) {
 	text7(4, SL_Y + 2, "KITS: TAP TO LOAD", C_DIM);
 	frame(200, SL_Y, 58, 10, gHistN ? C_AMBER : C_LINE); text7(211, SL_Y + 1, "UNDO", gHistN ? C_TEXT : C_DIM);
 	frame(260, SL_Y, 58, 10, gRedoN ? C_AMBER : C_LINE); text7(271, SL_Y + 1, "REDO", gRedoN ? C_TEXT : C_DIM);
-	for (int i = 0; i <= NKIT && i < 12; i++) {
-		int x = (i % 6) * 53 + 1, y = KB_Y + (i / 6) * 22, on = i == gKitSel;
-		rect(x, y, 51, 20, on ? mix(C_BG, C_AMBER, 0.45f) : C_PANEL); frame(x, y, 51, 20, on ? C_AMBER : C_LINE);
-		text7C(x + 26, y + 6, i ? KIT_NAMES[i - 1] : "MOLAS", on ? C_WHITE : C_TEXT);
+	for (int i = 0; i <= NKIT && i < 18; i++) {
+		int x = (i % 6) * 53 + 1, y = KB_Y + (i / 6) * 19, on = i == gKitSel;
+		rect(x, y, 51, 17, on ? mix(C_BG, C_AMBER, 0.45f) : C_PANEL); frame(x, y, 51, 17, on ? C_AMBER : C_LINE);
+		text7C(x + 26, y + 5, i ? KIT_NAMES[i - 1] : "MOLAS", on ? C_WHITE : C_TEXT);
 	}
 	text7(4, BB_Y - 11, "BEATS: TAP TO LOAD INTO THIS PATTERN", C_DIM);
 	for (int i = 0; i < NBEAT; i++) {
