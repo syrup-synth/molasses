@@ -33,6 +33,8 @@ static double gDoneTo;                // events before here have played (a LINK 
 static unsigned long long gClock;     // samples since start
 static u32 gSeed = 0x1234567, gRunSeed = 1;
 static volatile float gAud[NTRK];
+volatile u8 gSolo;   // soloed tracks (not saved): while any is soloed, only they play
+int engSilent(int t) { return ((gSong.mute >> t) & 1) || (gSolo && !((gSolo >> t) & 1)); }
 static volatile int gAudNote[NTRK], gAudSlide[NTRK], gAudHold[NTRK], gNoteOff[NTRK];
 static volatile int gLkCmd;            // LINK: 1 = start at gLkPos, 2 = stop, 3 = move by gLkPos
 static volatile double gLkPos;     // audition requests (velocity, 0 = none)
@@ -881,7 +883,7 @@ static int gatherEvents2(double from, double p0, double p1, float sps16, Ev* ev,
 				double e = tm + (double)r * rm / R;
 				if (e < from || e >= p1) continue;
 				if (st->chance != 100 && !stepPlays(t, j, len, pat, 0)) break;
-				if ((gSong.mute >> t) & 1) continue;
+				if (engSilent(t)) continue;
 				if (ne < maxEv) { ev[ne].off = (int)floorx((e - p0) / sps16 + 0.5); ev[ne].t = t; ev[ne].vel = (float)st->vel / 127.f * (r ? 0.85f : 1.f); ev[ne].st = st; ev[ne].at = e; ev[ne].si = (int)(j % len); ne++; }
 			}
 		}
@@ -892,7 +894,7 @@ static int gatherEvents2(double from, double p0, double p1, float sps16, Ev* ev,
 		long k0 = (long)(st / g); if ((double)k0 * g < st) k0++;
 		for (long k = k0; (double)k * g < p1; k++) {
 			double e = (double)k * g;
-			if ((gSong.mute >> t) & 1) continue;
+			if (engSilent(t)) continue;
 			if (ne < maxEv) { ev[ne].off = (int)floorx((e - p0) / sps16 + 0.5); ev[ne].t = t; ev[ne].vel = gRptVel[t]; ev[ne].st = 0; ev[ne].at = e; ev[ne].si = -1; ne++;
 				RptHit* h = &gRptLog[gRptW & 63]; h->t = t; h->at = e; __sync_synchronize(); gRptW++; }
 		}

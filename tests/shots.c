@@ -24,6 +24,8 @@ int main(int argc, char** argv) {
 	if (!strcmp(sc, "color")) { for (int k = 0; k < 5; k++) { in.down = K_R; step(1); } step(30); drag(20, 100, 70); }
 	if (!strcmp(sc, "bass")) { for (int k = 0; k < 7; k++) { in.down = K_R; step(1); } tap(155, 119, 2); tap(94, 219, 2); step(10); tap(300, 8, 2); in.down = K_L; step(1); step(20);
 		for (int k = 0; k < 4; k++) tap(290, 72, 2); tap(290, 120, 2); step(70); in.touch = 1; in.tx = 100; in.ty = 150; step(3); }
+	if (!strcmp(sc, "riff")) { for (int k = 0; k < 7; k++) { in.down = K_R; step(1); } tap(155, 119, 2); tap(160, 66, 2); step(60); }
+	if (!strcmp(sc, "mix")) { for (int k = 0; k < 3; k++) { in.down = K_R; step(1); } step(30); tap(110, 189, 2); tap(51, 189, 2); step(30); }
 	if (!strcmp(sc, "veldrag")) { drag(10, 40, 20); drag(48, 40, 58); }
 	if (!strcmp(sc, "drum")) { in.down = K_R; step(1); in.down = K_R; step(1); step(30); drag(20, 110, 40); drag(60, 110, 60); }
 	if (!strcmp(sc, "fx")) { for (int k = 0; k < 4; k++) { in.down = K_R; step(1); } step(30); }

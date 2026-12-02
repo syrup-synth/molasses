@@ -25,12 +25,13 @@ There's no separate bass sequencer: like CyDrums, every step can hold a NOTE, so
 
 - **Step edit**: NOTE (the step's pitch; blank = the track's own TUNE) and SLIDE (glide into it from the last note, legato, like a 303's slide). The top screen shows each note's name in its step; slides get a bar from the left.
 - **PADS → MODE: NOTES**: the 16 pads play the track's notes from KEY in OCT, CHROMATIC or in a scale (MAJOR, MINOR, DORIAN, PHRYGIAN, LYDIAN, MIXOLYDIAN, HARMONIC MINOR, PENTATONICS, BLUES, ACID). With REC on, they record into the steps' NOTE. Slide your finger from pad to pad to play the next note; with LEGATO on it glides there (the touch screen takes one finger, so that's the 303 slide).
+- **RIFF** (KITS page): a bassline generator. Each tap writes a new 303-style riff to the 303 track (the selected track if its 303 is up, otherwise the first that is): a 4- or 8-step motif in the pads' KEY and SCALE (CHROMATIC picks a dark scale), mostly root with octave jumps, accents and slides, repeated with a few changes. SELECT undoes it.
 - **303 gate**: a note holds for half a step, or right up to the next note when that one slides.
 
 ## The screens
 
 - **Top**: the whole sequencer, always big. Every track shows its own length and playhead (polymeters).
-- **Bottom**: the track strip, the selected track's 16 steps (a 1 / 2 tab for tracks longer than 16; tap = on / off, hold = step edit, drag a step straight up / down = its velocity, drag across = turn them on with a velocity ramp: drag upward for rising velocity, downward for falling, flat to paint) and two rows of knobs (drag up / down). The TONE, SHAPE, MIX and FX pages sit side by side; the slider along the bottom slides between them (or L / R). MIX is a mixer: a tall fader per track with its hit light. FX: tempo, swing, delay, reverb and volume, and each track's send.
+- **Bottom**: the track strip, the selected track's 16 steps (a 1 / 2 tab for tracks longer than 16; tap = on / off, hold = step edit, drag a step straight up / down = its velocity, drag across = turn them on with a velocity ramp: drag upward for rising velocity, downward for falling, flat to paint) and two rows of knobs (drag up / down). The TONE, SHAPE, MIX and FX pages sit side by side; the slider along the bottom slides between them (or L / R). MIX is a mixer: a tall fader per track with its level meter, and M (mute) / S (solo) buttons under each. Solo isn't saved; while any track is soloed only soloed tracks play. FX: tempo, swing, delay, reverb and volume, and each track's send.
 
 Pages (L / R; in step edit L / R slide the strip): **TONE** (wave + body), **SHAPE** (noise + out), **DRUM** (Syrup's drum engine), **MIX** (track faders), **FX** (tempo, swing, delay, reverb, volume, sends), **COLOR**, **PADS**, **KITS**, **XY**, **LINK** (LINK and MIDI).
 

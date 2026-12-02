@@ -163,6 +163,8 @@ void engSongDefault(Song* s);
 void engKitPreset(Song* s, int t, int kind);
 void engRender(short* outLR, int frames);           // interleaved stereo 16-bit
 void engRenderF(float* l, float* r, int frames);    // float, non-interleaved (web, tests)
+extern volatile u8 gSolo;   // MIX: soloed tracks (bit per track; not saved)
+int engSilent(int t);       // muted, or another track is soloed
 void engAudition(int t, float vel);
 void engAuditionNote(int t, float vel, int note, int slide);   // play a note (0 = the track's pitch); slide = legato into it
 void engNoteOff(int t);   // let go of the track's live note (the 303 layer holds while a pad is held)

@@ -319,10 +319,15 @@ static int stripN(void) { return NSTRIP + (gEdit >= 0); }
 static int stripPg(int k) { return gEdit >= 0 ? (k == 0 ? PG_STEP : k - 1) : k; }
 static const char* stripName(int k) { int p = stripPg(k); return p == PG_STEP ? "STEP" : PG_NAME[p]; }
 static void drawFader(int t, int x, int y, int sel) {   // MIX: a tall thick fader per track, with its hit light
-	Slot s = slotP(PG_MASTER, t); int h = 2 * KN_H - 1, mut = (gSong.mute >> t) & 1; u32 c = mut ? C_DIM : TCOL[t];
+	Slot s = slotP(PG_MASTER, t); int h = 2 * KN_H - 1, mut = engSilent(t); u32 c = mut ? C_DIM : TCOL[t];
 	rect(x, y, 40, h, sel ? 0x2A1C12 : C_PANEL);
 	char val[16]; slotFmt(&s, val); text7C(x + 20, y + 3, val, sel ? C_WHITE : C_TEXT);
-	int ty = y + 14, th = h - 30, tx = x + 9, tw = 22;
+	int ty = y + 14, th = h - 48, tx = x + 9, tw = 22;
+	{   // MUTE and SOLO
+		int by = y + h - 31, m = (gSong.mute >> t) & 1, so = (gSolo >> t) & 1;
+		rect(x + 2, by, 17, 14, m ? 0xC8462A : 0x2A1C12); frame(x + 2, by, 17, 14, m ? 0xFF6A40 : C_LINE); text7C(x + 11, by + 4, "M", m ? C_WHITE : C_DIM);
+		rect(x + 21, by, 17, 14, so ? 0xE8B21F : 0x2A1C12); frame(x + 21, by, 17, 14, so ? 0xFFD54A : C_LINE); text7C(x + 30, by + 4, "S", so ? C_BG : C_DIM);
+	}
 	rect(tx, ty, tw, th, 0x0C0805);
 	for (int k = 0; k <= 4; k++) { int yy = ty + th - 3 - k * (th - 6) / 4; rect(tx - 5, yy, 4, 1, C_DIM); }
 	int fh = (int)(*s.v * (float)(th - 6));
@@ -381,7 +386,7 @@ static void drawBottom(u32* bot) {
 	FB = bot; FW = BOTW; rect(0, 0, BOTW, SCRH, C_BG);
 	// track strip
 	for (int t = 0; t < NTRK; t++) {
-		int x = t * 40, sel = t == gTrk, mut = (gSong.mute >> t) & 1;
+		int x = t * 40, sel = t == gTrk, mut = engSilent(t);
 		u32 c = TCOL[t];
 		rect(x, 0, 39, STRIP_H - 1, sel ? mix(C_BG, c, 0.45f) : mix(C_BG, c, 0.12f + gFlash[t] * 0.4f));
 		if (sel) rect(x, STRIP_H - 3, 39, 2, c);
@@ -475,10 +480,10 @@ static void drawTop(u32* top) {
 		int on = p == gPage; if (on) rect(x - 2, 1, w + 3, 13, mix(C_BG, C_AMBER, gEdit >= 0 ? 0.6f : 0.35f)); text7(x, 4, nm, on ? C_WHITE : C_DIM); x -= 2; if (p) rect(x, 5, 1, 6, C_LINE); x -= 2; } }
 	// the sequencer: every track, its own length and playhead
 	for (int t = 0; t < NTRK; t++) {
-		int y = ROW_Y + t * ROW_H, sel = t == gTrk, mut = (gSong.mute >> t) & 1, len = engTrackLen(t);
+		int y = ROW_Y + t * ROW_H, sel = t == gTrk, mut = engSilent(t), len = engTrackLen(t);
 		u32 c = TCOL[t];
 		if (sel) rect(0, y, TOPW, ROW_H - 1, 0x2A1C12);
-		rect(0, y, 4, ROW_H - 1, mut ? C_LINE : c);
+		rect(0, y, 4, ROW_H - 1, (gSolo >> t) & 1 ? 0xFFD54A : mut ? C_LINE : c);
 		char nm[8]; int k = 0; for (; gSong.name[t][k] && k < 5; k++) nm[k] = gSong.name[t][k]; nm[k] = 0;
 		text(7, y + 8, nm, mut ? C_DIM : sel ? C_WHITE : C_TEXT);
 		// which 16 to show: the page with the playhead (or the step being edited)
@@ -576,6 +581,7 @@ static void beatLoad(int b) {   // into the pattern you're on, with its tempo an
 #define BB_Y (SL_Y + 81)
 static int kitsHit(int x, int y, int* kind) {   // which KITS page button is at x, y
 	if (y >= SL_Y && y < SL_Y + 11 && x >= 200) { *kind = 7; return x >= 260; }   // UNDO, REDO
+	if (y >= SL_Y && y < SL_Y + 11 && x >= 138) { *kind = 17; return 0; }   // RIFF
 	if (y >= KB_Y && y < KB_Y + 57) { int i = ((y - KB_Y) / 19) * 7 + x / 45; if (x / 45 < 7 && i <= NKIT) { *kind = 5; return i; } }
 	if (y >= BB_Y && y < BB_Y + 88) { int i = ((y - BB_Y) / 22) * 5 + x / 64; if (x / 64 < 5 && i < NBEAT) { *kind = 6; return i; } }
 	return -1;
@@ -583,6 +589,7 @@ static int kitsHit(int x, int y, int* kind) {   // which KITS page button is at 
 static void drawKits(void) {
 	rect(0, SL_Y, BOTW, SCRH - SL_Y, C_BG);
 	text7(4, SL_Y + 2, "KITS: TAP TO LOAD", C_DIM);
+	rect(138, SL_Y, 58, 10, mix(C_PANEL, 0xFF5FA8, 0.35f)); frame(138, SL_Y, 58, 10, 0xFF5FA8); text7(149, SL_Y + 1, "RIFF", C_WHITE);
 	frame(200, SL_Y, 58, 10, gHistN ? C_AMBER : C_LINE); text7(211, SL_Y + 1, "UNDO", gHistN ? C_TEXT : C_DIM);
 	frame(260, SL_Y, 58, 10, gRedoN ? C_AMBER : C_LINE); text7(271, SL_Y + 1, "REDO", gRedoN ? C_TEXT : C_DIM);
 	for (int i = 0; i <= NKIT && i < 21; i++) {
@@ -650,6 +657,44 @@ void uiTapHit(float vel) {   // the platform heard a tap (shake sensor or mic)
 }
 static u32 gMutSeed = 0x2545F491;
 static float mrand(void) { gMutSeed ^= gMutSeed << 13; gMutSeed ^= gMutSeed >> 17; gMutSeed ^= gMutSeed << 5; return (float)(gMutSeed & 0xFFFFFF) / 16777216.f; }
+// RIFF: a bassline generator, 303-style. A 4- or 8-step motif in the pads' KEY and SCALE (CHROMATIC picks a dark one),
+// root-heavy with octave jumps, accents and slides, then repeated with a few changes. Goes on the 303 track
+// (the selected one if it has the 303 up, else the first that does). SELECT undoes it.
+static void selectTrack(int t);
+static void riffGen(void) {
+	int t = gTrk; if (gSong.p[t][P_BASS] < 0.01f) for (int k = 0; k < NTRK; k++) if (gSong.p[k][P_BASS] >= 0.01f) { t = k; break; }
+	histBegin();
+	gMutSeed ^= (u32)engSampleClock() * 2654435761u; mrand();
+	static const u8 DARK[6] = {2, 4, 11, 3, 9, 10};   // MINOR PHRYG ACID DORIAN PENT MIN BLUES
+	int sc = gSong.opt[OPT_SCALE] % NSCALE; if (!sc) sc = DARK[(int)(mrand() * 6.f) % 6];
+	int key = gSong.opt[OPT_KEY] % 12, n = 0; while (engScaleNote(sc, 0, 5, n + 1) < 72) n++; n++;   // notes per octave
+	int len = engTrackLen(t), M = len >= 16 ? (mrand() < 0.6f ? 8 : 4) : len;
+	float dens = 0.55f + mrand() * 0.3f, slideP = 0.12f + mrand() * 0.2f, accP = 0.18f + mrand() * 0.18f, octP = 0.12f + mrand() * 0.18f;
+	Step* row = gSong.pat[gSong.curPat].s[t];
+	Step mot[8]; mm_set(mot, 0, sizeof(mot));
+	for (int i = 0; i < M; i++) {
+		Step* st = &mot[i];
+		st->on = i == 0 || mrand() < dens;
+		float r = mrand(); int deg = r < 0.38f ? 0 : r < 0.5f ? n : 1 + (int)(mrand() * (float)(n - 1));   // the root most, the octave next
+		int note = engScaleNote(sc, key, 5, deg);
+		if (deg == 0 && mrand() < octP) note += 12; else if (mrand() < octP * 0.3f) note -= 12;
+		st->note = (u8)note; st->vel = mrand() < accP ? 127 : 88;
+		st->slide = i > 0 && mot[i - 1].on && st->on && mrand() < slideP;
+	}
+	for (int i = 0; i < len; i++) {
+		Step* st = &row[i]; Step src = mot[i % M];
+		if (i >= M && mrand() < 0.16f) {   // the repeats: now and then a different note, or a rest / a new hit
+			if (mrand() < 0.5f) src.on ^= 1; else { int deg = (int)(mrand() * (float)(n + 1)); src.note = (u8)engScaleNote(sc, key, 5, deg); }
+			if (src.on && i > 0 && !row[i - 1].on) src.slide = 0;
+		}
+		mm_set(st, 0, sizeof(*st)); st->on = src.on; st->vel = src.vel ? src.vel : 88; st->ratchet = 1; st->chance = 100; st->note = src.note; st->slide = src.on ? src.slide : 0;
+	}
+	for (int i = 0; i < len; i++) engLockClear(gSong.curPat, t, i, -1);
+	gChanged = 1; selectTrack(t);
+	{ static const char* KN[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"}; char m[40]; mm_str(m, 40, "RIFF: ", KN[key], " "); toast(m, SCALE_NAMES[sc]); }
+	if (gSong.p[t][P_BASS] < 0.01f) toast("RIFF: TURN UP 303 (DRUM PAGE) TO HEAR IT AS BASS", 0);
+	if (!gPlaying) engTransport(1);
+}
 void uiShake(float amt) {   // a sustained shake: the selected track mutates, as much as you shook (SELECT undoes it)
 	if (!gMutate) return;
 	histBegin();   // so SELECT undoes the mutation
@@ -804,6 +849,9 @@ static void touchDown(int x, int y) {
 			if (y >= SC_Y) { gTouchKind = 8; touchScroll(x); return; }
 			int c = (int)(((float)x + gScroll * 40.f) / 40.f); if (c < 0) c = 0; if (c >= NCOL) c = NCOL - 1;
 			int pg = stripPg(c / 8), i = c % 8, r = (y - KN_Y) / KN_H; if (r > 1) r = 1; if (pg == PG_MASTER) r = 0;
+			if (pg == PG_MASTER && y >= KN_Y + 2 * KN_H - 1 - 31 && y < KN_Y + 2 * KN_H - 1 - 17) {   // MIX: the M / S buttons under a fader
+				int xin = (int)((float)x + gScroll * 40.f) % 40; gTouchKind = 16; gTouchIdx = i * 2 + (xin >= 20); return;
+			}
 			if (pg == PG_STEP && r == 1) { gTouchKind = 4; gTouchIdx = i / 2; return; }
 			Slot s = slotP(pg, r * 8 + i); if (!s.v) return;
 			gTouchKind = 3; gTouchIdx = r * 8 + i; gTouchPage = pg; gSel = gTouchIdx; gSelPage = gTouchPage; return;
@@ -867,6 +915,12 @@ static void touchUp(void) {
 	else if (gTouchKind == 11) gXYTouch = 0;   // springs back
 	else if (gTouchKind == 12) { liveRelease(gTrk); if (gLvMode == LV_NOTES) engNoteOff(gTrk); gPadDown = -1; }
 	else if (gTouchKind == 15) { liveRelease(gTouchIdx); selectTrack(gTouchIdx); }
+	else if (gTouchKind == 17) riffGen();
+	else if (gTouchKind == 16) {   // MIX: MUTE / SOLO
+		int t = gTouchIdx / 2;
+		if (gTouchIdx & 1) { gSolo ^= (u8)(1 << t); toast(gSong.name[t], (gSolo >> t) & 1 ? " SOLO" : " SOLO OFF"); }
+		else { gSong.mute ^= (u8)(1 << t); gChanged = 1; toast(gSong.name[t], (gSong.mute >> t) & 1 ? " MUTED" : " ON"); }
+	}
 	else if (gTouchKind == 13) {
 		if (gTouchIdx == 0) { gRec ^= 1; toast(gRec ? "REC: HITS GO INTO THE PATTERN" : "REC OFF", 0); }
 		if (gTouchIdx == 1) { gRpt ^= 1; toast(gRpt ? "NOTE REPEAT: HOLD A PAD" : "NOTE REPEAT OFF", 0); }
