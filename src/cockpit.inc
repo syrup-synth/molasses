@@ -467,6 +467,7 @@ static void browseOpen(int i) {
 // ---- input
 static int cLockable(const Slot* s) { return s->kind == 0 && s->idx < NP && s->idx != P_LEN && s->idx != P_RATE && s->idx != P_STRUCT; }
 static int cHoldOK(void) { return gHoldStep >= 0 && gEdit == gHoldStep; }
+static float gDialAcc[4];   // a dial drag's leftover movement
 static void cTouchDown(int x, int y) {
 	gTouchX0 = x; gTouchY0 = y; gTouchLastY = y; gTouchT = 0; gTouchMoved = 0; gTouchKind = 0;
 	if (gBrowse) { if (x >= BR_X && x < BR_X + BR_W && y >= BR_Y + 26 && y < BR_Y + 26 + NBR * 21) { gBrowseSel = (y - BR_Y - 26) / 21; gTouchKind = 40; } else if (x < BR_X || x >= BR_X + BR_W || y < BR_Y || y >= BR_Y + BR_H) gBrowse = 0; return; }
@@ -490,7 +491,7 @@ static void cTouchDown(int x, int y) {
 		if ((gHeldKeys & K_B) && cLockable(&s)) { engLockClear(gSong.curPat, gTrk, -1, s.idx); gChanged = 1; toast("LOCKS CLEARED: ", s.name); return; }
 		CK.mPar = -1; CK.mCnt = 0; CK.mFull = 0;
 		if (gRec && gPlaying && gEdit < 0 && !gLHeld && cLockable(&s)) { CK.mPar = s.idx; CK.mTrk = gTrk; CK.mBase = *s.v; }
-		gTouchKind = 43; gTouchIdx = j; gCSel = j; gSelT = 2.f; return;
+		gDialAcc[0] = gDialAcc[1] = gDialAcc[2] = gDialAcc[3] = 0; gTouchKind = 43; gTouchIdx = j; gCSel = j; gSelT = 2.f; return;
 	}
 	if (y >= CM_Y - 2) {
 		if (x < CM_X - 3) { gTouchKind = y < CM_Y + CM_RH - 2 ? 44 : 45; CK.recT = 0; CK.recHold = 0; return; }   // the mode pill / REC (a 2 px no-man's-land before the grid)
@@ -532,8 +533,13 @@ static void cTouchHeld(int x, int y, float dt) {
 	if (gTouchKind == 43) {   // a dial: relative drag, no jumps
 		Slot s = cSlot(gTouchIdx); float d = (float)(gTouchLastY - y) / 100.f;
 		if (d != 0 && s.v) {
-			static float acc[4]; float nv;
-			if (s.steps > 1) { acc[gTouchIdx] += d; float stp = 1.f / (float)(s.steps - 1), need = s.steps > 40 ? stp : stp < 0.2f ? 0.2f : stp;
+			float* acc = gDialAcc; float nv;
+			if (s.steps > 40) {   // long ranges (LEN's 128 steps): one step per 5 px of a slow drag, a fast flick moves 3x
+				int pd = gTouchLastY - y; float stp = 1.f / (float)(s.steps - 1);
+				acc[gTouchIdx] += (float)pd * (pd > 6 || pd < -6 ? 3.f : 1.f);
+				nv = *s.v; while (acc[gTouchIdx] >= 5.f) { nv += stp; acc[gTouchIdx] -= 5.f; } while (acc[gTouchIdx] <= -5.f) { nv -= stp; acc[gTouchIdx] += 5.f; }
+				nv = quant(nv < 0 ? 0 : nv > 1 ? 1 : nv, s.steps); }
+			else if (s.steps > 1) { acc[gTouchIdx] += d; float stp = 1.f / (float)(s.steps - 1), need = s.steps > 40 ? stp : stp < 0.2f ? 0.2f : stp;
 				nv = *s.v; while (acc[gTouchIdx] >= need * 0.6f) { nv += stp; acc[gTouchIdx] -= need * 0.6f; } while (acc[gTouchIdx] <= -need * 0.6f) { nv -= stp; acc[gTouchIdx] += need * 0.6f; }
 				nv = quant(nv < 0 ? 0 : nv > 1 ? 1 : nv, s.steps); }
 			else nv = *s.v + d;

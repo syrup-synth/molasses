@@ -14,8 +14,8 @@
 #include <malloc.h>
 
 #define DSPRATE 32728.f
-#define NBUF 3
-#define BUFN 256                 // frames per wave buffer (~7.8 ms): ~23 ms of audio in flight
+#define NBUF 4
+#define BUFN 256                 // frames per wave buffer (~7.8 ms): ~31 ms of audio in flight
 #define SAVE_PATH "sdmc:/3ds/butter/song.bin"
 
 static ndspWaveBuf gWb[NBUF];
@@ -27,13 +27,17 @@ static LightLock gEngLock;   // the audio thread renders while the UI thread edi
 static int gAudioOK;
 
 static void audCb(void* d) { (void)d; LightEvent_Signal(&gAudEv); }
+// VFP "RunFast": flush denormals to zero and use the default NaN. The ARM11's VFP doesn't do denormals in hardware;
+// without this, every one (a reverb or filter tail dying away) traps to slow support code and the audio falls behind.
+static inline void vfpRunFast(void) { u32 f; __asm__ volatile("vmrs %0, fpscr" : "=r"(f)); f |= (1u << 24) | (1u << 25); __asm__ volatile("vmsr fpscr, %0" : : "r"(f)); }
 static void audThread(void* a) {
 	(void)a;
+	vfpRunFast();
 	while (gAudRun) {
 		for (int i = 0; i < NBUF; i++) if (gWb[i].status == NDSP_WBUF_DONE) {
 			u64 t0 = svcGetSystemTick();
 			LightLock_Lock(&gEngLock); engRender(gWb[i].data_pcm16, BUFN); LightLock_Unlock(&gEngLock);
-			{ float load = (float)(svcGetSystemTick() - t0) / ((float)BUFN / DSPRATE * (float)SYSCLOCK_ARM11); gCpuLoad += (load - gCpuLoad) * 0.05f; }   // the header's CPU meter
+			{ float load = (float)(svcGetSystemTick() - t0) / ((float)BUFN / DSPRATE * (float)SYSCLOCK_ARM11); gCpuLoad = load > gCpuLoad ? load : gCpuLoad + (load - gCpuLoad) * 0.01f; }   // the header's CPU meter: peaks show, then ease off
 			DSP_FlushDataCache(gWb[i].data_pcm16, BUFN * 4);
 			ndspChnWaveBufAdd(0, &gWb[i]);
 		}
@@ -241,6 +245,7 @@ static void tapPoll(float dt) {
 }
 
 int main(void) {
+	vfpRunFast();   // the UI thread runs the engine too (auditions, exports): the same float mode
 	gfxInitDefault();
 	gfxSetDoubleBuffering(GFX_TOP, true); gfxSetDoubleBuffering(GFX_BOTTOM, true);
 	osSetSpeedupEnable(true);   // New 3DS / New 2DS: the faster clock (the Old 2DS just runs as is)
