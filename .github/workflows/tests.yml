@@ -1,4 +1,4 @@
-name: Molasses tests
+name: Butter tests
 
 # The engine and UI on a normal computer: hit timing to the sample (swing, nudge, ratchets), every kit voice
 # for silence / NaN / clipping, and the screens rendered as PNGs (attached to the run).

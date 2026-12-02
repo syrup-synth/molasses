@@ -1,10 +1,11 @@
-// Molasses on the 3DS / 2DS: the shared engine streams into one stereo DSP channel at the DSP's own rate; the UI is
-// drawn into plain buffers and copied to the (rotated) framebuffers. The song saves to sdmc:/3ds/molasses/song.bin.
+// Butter on the 3DS / 2DS: the shared engine streams into one stereo DSP channel at the DSP's own rate; the UI is
+// drawn into plain buffers and copied to the (rotated) framebuffers. The song saves to sdmc:/3ds/butter/song.bin.
 #include <3ds.h>
 #include <stdio.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
+#include <dirent.h>
 #include <sys/stat.h>
 #include "../../src/engine.h"
 #include "../../src/ui.h"
@@ -15,7 +16,7 @@
 #define DSPRATE 32728.f
 #define NBUF 3
 #define BUFN 256                 // frames per wave buffer (~7.8 ms): ~23 ms of audio in flight
-#define SAVE_PATH "sdmc:/3ds/molasses/song.bin"
+#define SAVE_PATH "sdmc:/3ds/butter/song.bin"
 
 static ndspWaveBuf gWb[NBUF];
 static s16* gPcm;
@@ -73,14 +74,14 @@ static int songLoad(void) {
 	if (ok) gSong = s;
 	return ok;
 }
-// SESSIONS (the START menu): sdmc:/3ds/molasses/sessions/01.bin .. 16.bin
-static void sessPath(int slot, char* p) { snprintf(p, 64, "sdmc:/3ds/molasses/sessions/%02d.bin", slot); }
+// SESSIONS (the START menu): sdmc:/3ds/butter/sessions/01.bin .. 16.bin
+static void sessPath(int slot, char* p) { snprintf(p, 64, "sdmc:/3ds/butter/sessions/%02d.bin", slot); }
 int platSessRead(int slot, void* buf, int max) {
 	char p[64]; sessPath(slot, p); FILE* f = fopen(p, "rb"); if (!f) return 0;
 	int n = (int)fread(buf, 1, (size_t)max, f); fclose(f); return n;
 }
 int platSessWrite(int slot, const void* buf, int len) {
-	mkdir("sdmc:/3ds", 0777); mkdir("sdmc:/3ds/molasses", 0777); mkdir("sdmc:/3ds/molasses/sessions", 0777);
+	mkdir("sdmc:/3ds", 0777); mkdir("sdmc:/3ds/butter", 0777); mkdir("sdmc:/3ds/butter/sessions", 0777);
 	char p[64], q[70]; sessPath(slot, p); snprintf(q, sizeof q, "%s.part", p);
 	FILE* f = fopen(q, "wb"); if (!f) return 0;
 	int ok = fwrite(buf, 1, (size_t)len, f) == (size_t)len; ok &= fclose(f) == 0;
@@ -102,8 +103,67 @@ int platTextInput(const char* hint, char* buf, int max) {   // the system keyboa
 	if (swkbdInputText(&kb, out, sizeof(out)) != SWKBD_BUTTON_CONFIRM) return 0;
 	snprintf(buf, (size_t)max + 1, "%s", out); return 1;
 }
+// SD WAVETABLES (sdmc:/3ds/butter/wavetables/*.wav) & WAV EXPORT (sdmc:/3ds/butter/exports/*.wav)
+#define SD_WT_DIR  "sdmc:/3ds/butter/wavetables"
+#define SD_EXP_DIR "sdmc:/3ds/butter/exports"
+static char gSdWavs[64][32];
+static int gSdWavN;
+static int hasWavExt(const char* s) {
+	size_t n = strlen(s);
+	if (n < 5 || (s[0] == '.' && s[1] == '_')) return 0;
+	const char* e = s + n - 4;
+	return e[0] == '.' && (e[1] == 'w' || e[1] == 'W') && (e[2] == 'a' || e[2] == 'A') && (e[3] == 'v' || e[3] == 'V');
+}
+int platWavList(int idx, char* name32) {
+	if (idx == 0) {
+		mkdir("sdmc:/3ds", 0777); mkdir("sdmc:/3ds/butter", 0777); mkdir(SD_WT_DIR, 0777);
+		gSdWavN = 0;
+		DIR* d = opendir(SD_WT_DIR);
+		if (d) {
+			struct dirent* e;
+			while ((e = readdir(d)) != NULL && gSdWavN < 64) {
+				if (!hasWavExt(e->d_name)) continue;
+				snprintf(gSdWavs[gSdWavN], 32, "%.31s", e->d_name);
+				gSdWavN++;
+			}
+			closedir(d);
+		}
+	}
+	if (idx < 0 || idx >= gSdWavN) { name32[0] = 0; return 0; }
+	snprintf(name32, 32, "%s", gSdWavs[idx]);
+	return 1;
+}
+int platWavRead(int idx, void* buf, int max) {
+	if (idx < 0 || idx >= gSdWavN || !buf || max <= 0) return 0;
+	char p[128];
+	snprintf(p, sizeof(p), "%s/%s", SD_WT_DIR, gSdWavs[idx]);
+	FILE* f = fopen(p, "rb");
+	if (!f) return 0;
+	int n = (int)fread(buf, 1, (size_t)max, f);
+	fclose(f);
+	return n;
+}
+static FILE* gExpFile;
+int platExportOpen(const char* name) {
+	if (gExpFile) { fclose(gExpFile); gExpFile = NULL; }
+	mkdir("sdmc:/3ds", 0777); mkdir("sdmc:/3ds/butter", 0777); mkdir(SD_EXP_DIR, 0777);
+	char p[128];
+	snprintf(p, sizeof(p), "%s/%.31s", SD_EXP_DIR, name);
+	gExpFile = fopen(p, "wb");
+	return gExpFile != NULL;
+}
+int platExportWrite(const void* buf, int len) {
+	if (!gExpFile || len <= 0) return 0;
+	return fwrite(buf, 1, (size_t)len, gExpFile) == (size_t)len;
+}
+int platExportClose(void) {
+	if (!gExpFile) return 0;
+	int ok = fclose(gExpFile) == 0;
+	gExpFile = NULL;
+	return ok;
+}
 static void songSave(void) {
-	mkdir("sdmc:/3ds", 0777); mkdir("sdmc:/3ds/molasses", 0777);
+	mkdir("sdmc:/3ds", 0777); mkdir("sdmc:/3ds/butter", 0777);
 	FILE* f = fopen(SAVE_PATH ".part", "wb"); if (!f) return;
 	int ok = fwrite(&gSong, 1, sizeof(gSong), f) == sizeof(gSong); fclose(f);
 	if (ok) { remove(SAVE_PATH); rename(SAVE_PATH ".part", SAVE_PATH); } else remove(SAVE_PATH ".part");
@@ -184,6 +244,10 @@ int main(void) {
 	gfxInitDefault();
 	gfxSetDoubleBuffering(GFX_TOP, true); gfxSetDoubleBuffering(GFX_BOTTOM, true);
 	osSetSpeedupEnable(true);   // New 3DS / New 2DS: the faster clock (the Old 2DS just runs as is)
+	{   // renamed from Molasses: move the old SD folder (song, sessions, wavetables) over once
+		struct stat st;
+		if (stat("sdmc:/3ds/butter", &st) != 0 && stat("sdmc:/3ds/molasses", &st) == 0) rename("sdmc:/3ds/molasses", "sdmc:/3ds/butter");
+	}
 	songLoad();
 	engInit(DSPRATE);
 	uiInit();

@@ -52,8 +52,8 @@ static void amReply(int s, struct sockaddr_in* a, const u8* pk, int n) {
 	if (n < 4) return;
 	if (pk[2] == 'I' && pk[3] == 'N' && n >= 16) {   // invitation: accept
 		if (s == gUd) { gPeer = *a; gPeerOk = 1; }
-		u8 r[32] = {0xFF, 0xFF, 'O', 'K'}; memcpy(r + 4, pk + 4, 8); r[12] = gSsrc >> 24; r[13] = gSsrc >> 16; r[14] = gSsrc >> 8; r[15] = gSsrc; memcpy(r + 16, "Molasses 3DS", 13);
-		sendto(s, r, 29, 0, (struct sockaddr*)a, sizeof(*a));
+		u8 r[32] = {0xFF, 0xFF, 'O', 'K'}; memcpy(r + 4, pk + 4, 8); r[12] = gSsrc >> 24; r[13] = gSsrc >> 16; r[14] = gSsrc >> 8; r[15] = gSsrc; memcpy(r + 16, "Butter 3DS", 11);
+		sendto(s, r, 27, 0, (struct sockaddr*)a, sizeof(*a));
 		if (n > 16) snprintf(gPeerName, sizeof(gPeerName), "%.20s", (const char*)pk + 16);
 	} else if (pk[2] == 'C' && pk[3] == 'K' && n >= 36) {   // clock sync: answer counts 0 and 1
 		u8 r[36]; memcpy(r, pk, 36); r[4] = gSsrc >> 24; r[5] = gSsrc >> 16; r[6] = gSsrc >> 8; r[7] = gSsrc;

@@ -1,4 +1,4 @@
-// Molasses UI. Top screen = the unit's display: the whole sequencer, always big (every track, its own playhead).
+// Butter UI. Top screen = the unit's display: the whole sequencer, always big (every track, its own playhead).
 // Bottom screen = the controls: track strip, the selected track's touch steps, two rows of thick vertical sliders.
 // D-pad = transport and patterns, L / R = pages, A = play the track, X = tap tempo, Y = mute, C-stick = the slider
 // last touched, circle pad = XY (wavetable POS and TUNE of the whole kit), or velocity / nudge while editing a step.
@@ -37,14 +37,14 @@ int gLinkMode, gLinkAvail; float gLinkOffsetMs = -25.f, gLinkRx = 99.f; int gLin
 static float gLinkV[8] = {0, 0.375f};   // the sliders: mode, delay (-100..+100 ms; starts at -25: Molasses buffers a little more audio than Syrup)
 static const char* LINK_N[5] = {"OFF", "HOST", "JOIN", "IR OUT", "IR IN"};
 int gMidiPort, gMidiPortN = 1; const char* gMidiPortNames[4] = {"OFF", "", "", ""}; const char* gMidiMsg = ""; char gMidiAddr[40];
-static const char* MAP_N[2] = {"GM", "C1 ROW"};
+static const char* MAP_N[3] = {"GM", "C1 ROW", "CH 1-8"};
 static const char* CLK_N[3] = {"OFF", "SEND", "FOLLOW"};
 static const char* CLICK_N[3] = {"OFF", "REC", "ON"};
 static const char* COUNT_N[3] = {"OFF", "1 BAR", "2 BARS"};
 static void midiToSliders(void) {   // the MIDI sliders follow the song's settings (a loaded song, the platform turning a port off)
 	gLinkV[2] = gMidiPortN > 1 ? (float)gMidiPort / (float)(gMidiPortN - 1) : 0;
 	gLinkV[3] = (float)gSong.opt[OPT_MIN] / 17.f; gLinkV[4] = (float)gSong.opt[OPT_MOUT] / 16.f;
-	gLinkV[5] = (float)gSong.opt[OPT_MAP]; gLinkV[6] = (float)gSong.opt[OPT_CLK] / 2.f;
+	gLinkV[5] = (float)(gSong.opt[OPT_MAP] % 3) / 2.f; gLinkV[6] = (float)gSong.opt[OPT_CLK] / 2.f;
 }
 
 static int gTrk, gPage, gEdit = -1, gSel = -1;
@@ -63,6 +63,21 @@ static char gToast[48]; static float gToastT;
 static int gMenu;   // the START menu (sessions) is open
 static int gChanged;
 static void toast(const char* a, const char* b);
+static void togglePatMute(int t) {   // tap: per-pattern mute (or unmute a globally muted track)
+	int p = gSong.curPat % NPAT;
+	u8 b = (u8)(1 << t);
+	if (gSong.mute & b) { gSong.mute &= (u8)~b; gSong.patMute[p] &= (u8)~b; toast(gSong.name[t], " ON"); }
+	else { gSong.patMute[p] ^= b; toast(gSong.name[t], (gSong.patMute[p] & b) ? " MUTE (PTN)" : " ON"); }
+	gChanged = 1;
+}
+static void toggleGlobMute(int t) {   // hold / L+tap: global mute (persists across pattern switches)
+	int p = gSong.curPat % NPAT;
+	u8 b = (u8)(1 << t);
+	gSong.mute ^= b;
+	if (gSong.mute & b) gSong.patMute[p] &= (u8)~b;
+	toast(gSong.name[t], (gSong.mute & b) ? " GLOBAL MUTE" : " GLOBAL OFF");
+	gChanged = 1;
+}
 // ---- UNDO / REDO for every edit: a snapshot is taken before each gesture (a touch, a button, a C-stick turn) and
 // kept if the song changed. The pattern you're on isn't part of it (undo never moves you to another pattern).
 #define NHIST 12
@@ -137,8 +152,38 @@ static void text7(int x, int y, const char* s, u32 c) {   // condensed (7 px): s
 	for (; *s; s++, x += 7) { const u8* g = FONT8 + (u8)*s * 8; for (int r = 0; r < 8; r++) for (int b = 0; b < 7; b++) if (g[r] & (0x80 >> b)) pset(x + b, y + r, c); }
 }
 static void text7C(int cx, int y, const char* s, u32 c) { text7(cx - (slen(s) * 7 - 1) / 2, y, s, c); }
+static void textFitC(int cx, int y, int maxW, const char* s, u32 c) {   // text7C if it fits, else tight proportional glyphs clipped to maxW
+	if (slen(s) * 7 - 1 <= maxW) { text7C(cx, y, s, c); return; }
+	int tw = 0;
+	for (const char* p = s; *p; p++) {
+		if (*p == ' ') { tw += 3; continue; }
+		const u8* g = FONT8 + (u8)*p * 8; u8 m = 0; for (int r = 0; r < 8; r++) m |= g[r];
+		int l = 0, r = 7; while (l < 7 && !(m & (0x80 >> l))) l++; while (r > l && !(m & (0x80 >> r))) r--;
+		tw += (r - l + 1) + 1;
+	}
+	if (tw > 0) tw--;
+	int x0 = cx - (tw > maxW ? maxW : tw) / 2, x = x0, xMax = x0 + maxW;
+	for (const char* p = s; *p; p++) {
+		if (*p == ' ') { x += 3; continue; }
+		const u8* g = FONT8 + (u8)*p * 8; u8 m = 0; for (int r = 0; r < 8; r++) m |= g[r];
+		int l = 0, r = 7; while (l < 7 && !(m & (0x80 >> l))) l++; while (r > l && !(m & (0x80 >> r))) r--;
+		int w = r - l + 1; if (x + w > xMax) break;
+		for (int row = 0; row < 8; row++) for (int b = l; b <= r; b++) if (g[row] & (0x80 >> b)) pset(x + (b - l), y + row, c);
+		x += w + 1;
+	}
+}
 static void textC(int cx, int y, const char* s, u32 c) { text(cx - slen(s) * 4, y, s, c); }
 static void textN(int x, int y, const char* s, int maxc, u32 c) { char b[64]; int i = 0; for (; s[i] && i < maxc && i < 63; i++) b[i] = s[i]; b[i] = 0; text(x, y, b, c); }
+static void text7N(int x, int y, const char* s, int maxc, u32 c) {   // condensed text, truncating cleanly at a word boundary
+	char b[64]; int n = slen(s);
+	if (n <= maxc) { text7(x, y, s, c); return; }
+	int cut = maxc - 2; if (cut > 61) cut = 61;
+	int sp = cut; while (sp > cut - 12 && sp > 0 && s[sp] != ' ') sp--;
+	if (sp > 0 && s[sp] == ' ') cut = sp;
+	for (int i = 0; i < cut; i++) b[i] = s[i];
+	b[cut] = '.'; b[cut + 1] = '.'; b[cut + 2] = 0;
+	text7(x, y, b, c);
+}
 static void lineV(int x, int y0, int y1, u32 c) { if (y0 > y1) { int t = y0; y0 = y1; y1 = t; } for (int y = y0; y <= y1; y++) pset(x, y, c); }
 
 static void toast(const char* a, const char* b) { mm_str(gToast, sizeof(gToast), a, b, 0); gToastT = 1.6f; }
@@ -194,7 +239,7 @@ static Slot slotP(int pg, int i) {
 		if (i == 2) { s.v = &gLinkV[2]; s.name = "MIDI"; s.help = gMidiPortN > 2 ? "MIDI: WI-FI (RTP-MIDI / UDP) OR THE IR ADAPTER" : "MIDI: THE BROWSER'S MIDI DEVICES"; s.steps = gMidiPortN; s.kind = 5; s.idx = 2; }
 		if (i == 3) { s.v = &gLinkV[3]; s.name = "IN"; s.help = "MIDI IN CHANNEL: NOTES PLAY THE TRACKS"; s.steps = 18; s.kind = 5; s.idx = 3; }
 		if (i == 4) { s.v = &gLinkV[4]; s.name = "OUT"; s.help = "MIDI OUT CHANNEL: THE SEQUENCER'S HITS"; s.steps = 17; s.kind = 5; s.idx = 4; }
-		if (i == 5) { s.v = &gLinkV[5]; s.name = "NOTES"; s.help = "GM DRUM NOTES, OR C1..G1 = TRACKS 1-8"; s.steps = 2; s.kind = 5; s.idx = 5; }
+		if (i == 5) { s.v = &gLinkV[5]; s.name = "NOTES"; s.help = "GM, C1 ROW, OR CH 1-8 (CHROMATIC)"; s.steps = 3; s.kind = 5; s.idx = 5; }
 		if (i == 6) { s.v = &gLinkV[6]; s.name = "CLOCK"; s.help = "MIDI CLOCK: SEND IT, OR FOLLOW IT"; s.steps = 3; s.kind = 5; s.idx = 6; }
 		return s;
 	}
@@ -249,7 +294,7 @@ static void slotFmt(const Slot* s, char* o) {
 		case 2: mm_str(o, 12, gMidiPortNames[gMidiPort], 0, 0); break;
 		case 3: c = gSong.opt[OPT_MIN]; if (c > 16) mm_str(o, 12, "OFF", 0, 0); else if (c == 16) mm_str(o, 12, "OMNI", 0, 0); else mm_itoa(c + 1, o); break;
 		case 4: c = gSong.opt[OPT_MOUT]; if (c > 15) mm_str(o, 12, "OFF", 0, 0); else mm_itoa(c + 1, o); break;
-		case 5: mm_str(o, 12, MAP_N[gSong.opt[OPT_MAP] & 1], 0, 0); break;
+		case 5: mm_str(o, 12, MAP_N[gSong.opt[OPT_MAP] % 3], 0, 0); break;
 		default: mm_str(o, 12, CLK_N[gSong.opt[OPT_CLK] % 3], 0, 0);
 		}
 	}
@@ -355,9 +400,11 @@ static void drawFader(int t, int x, int y, int sel) {   // MIX: a tall thick fad
 	rect(x, y, 40, h, sel ? 0x1E2532 : C_PANEL);
 	char val[16]; slotFmt(&s, val); text7C(x + 20, y + 3, val, sel ? C_WHITE : C_TEXT);
 	int ty = y + 14, th = h - 48, tx = x + 9, tw = 22;
-	{   // MUTE and SOLO
-		int by = y + h - 31, m = (gSong.mute >> t) & 1, so = (gSolo >> t) & 1;
-		rect(x + 2, by, 17, 14, m ? 0xC8462A : 0x1E2532); frame(x + 2, by, 17, 14, m ? 0xFF6A40 : C_LINE); text7C(x + 11, by + 4, "M", m ? C_WHITE : C_DIM);
+	{   // MUTE (G = global, M = pattern) and SOLO
+		int by = y + h - 31, pm = engMutedPat(t), gm = engMutedGlob(t), so = (gSolo >> t) & 1;
+		rect(x + 2, by, 17, 14, gm ? C_AMBER : pm ? 0xC8462A : 0x1E2532);
+		frame(x + 2, by, 17, 14, gm ? C_WHITE : pm ? 0xFF6A40 : C_LINE);
+		text7C(x + 11, by + 4, gm ? "G" : "M", gm ? C_BG : pm ? C_WHITE : C_DIM);
 		rect(x + 21, by, 17, 14, so ? 0xE8B21F : 0x1E2532); frame(x + 21, by, 17, 14, so ? 0xFACC15 : C_LINE); text7C(x + 30, by + 4, "S", so ? C_BG : C_DIM);
 	}
 	rect(tx, ty, tw, th, 0x0B0E13);
@@ -480,8 +527,8 @@ static void drawBottom(u32* bot) {
 // ---------------------------------------------------------------- top screen
 #define ROW_Y 21
 #define ROW_H 14
-#define GRID_X 50
-#define CELL_W 21
+#define GRID_X 48
+#define CELL_W 20
 
 
 static void rrect(int x, int y, int w, int h, u32 c) { rect(x + 1, y, w - 2, 1, c); rect(x, y + 1, w, h - 2, c); rect(x + 1, y + h - 1, w - 2, 1, c); }   // 1 px rounded corners
@@ -496,12 +543,13 @@ static void drawTop(u32* top) {
 	FB = top; FW = TOPW; rect(0, 0, TOPW, SCRH, C_BG);
 	// header (0..18): transport, pattern, tempo; the track (a pill in its colour), its structure; swing, CPU
 	rect(0, 0, TOPW, 18, C_PANEL); rect(0, 18, TOPW, 1, C_LINE);
-	text7(5, 5, "MOL", C_AMBER);
-	if (gPlaying) { for (int k = 0; k < 7; k++) rect(30 + k, 5 + k / 2, 1, 8 - (k / 2) * 2, C_GREEN); }
-	else rect(30, 5, 7, 7, C_DIM);
-	if (gRec) { for (int k = 0; k < 7; k++) rect(30, 5 + k, 7, 1, C_REC); }
-	char b[32], n[8]; mm_itoa(gSong.curPat + 1, n); mm_str(b, 32, "P", n, 0); text7(40, 5, b, gPlaying ? C_GREEN : C_TEXT);
-	int hx = 40 + slen(b) * 7 + 4;
+	text7(5, 5, "BTR", C_AMBER);
+	if (gPlaying) { for (int k = 0; k < 7; k++) rect(29 + k, 5 + k / 2, 1, 8 - (k / 2) * 2, C_GREEN); }
+	else rect(29, 5, 7, 7, C_DIM);
+	int hx = 39;
+	if (gRec) { rrect(38, 6, 6, 6, C_REC); hx = 47; }
+	char b[32], n[8]; mm_itoa(gSong.curPat + 1, n); mm_str(b, 32, "P", n, 0); text7(hx, 5, b, gPlaying ? C_GREEN : C_TEXT);
+	hx += slen(b) * 7 + 4;
 	if (gQueuedPat >= 0) { mm_itoa(gQueuedPat + 1, n); mm_str(b, 32, ">", n, 0); text7(hx, 5, b, C_AMBER); hx += slen(b) * 7 + 4; }
 	mm_itoa((int)engBpm(), n); mm_str(b, 32, n, "\x0e", 0); text7(hx, 5, b, gVari != 1.f ? C_AMBER : C_TEXT); hx += slen(b) * 7 + 6;
 	if (gFill) { rrect(36, 2, 34, 14, C_AMBER); text7(39, 5, "FILL", C_DARK); }
@@ -519,10 +567,10 @@ static void drawTop(u32* top) {
 	for (int t = 0; t < NTRK; t++) {
 		int y = ROW_Y + t * ROW_H, sel = t == gTrk, mut = engSilent(t), len = engTrackLen(t);
 		u32 c = TCOL[t];
-		rect(0, y, 48, ROW_H - 1, sel ? C_ELEV : C_BG);
-		rect(2, y + 1, 3, ROW_H - 3, (gSolo >> t) & 1 ? C_SOLO : mut ? C_LINE : c);
+		rect(0, y, 46, ROW_H - 1, sel ? C_ELEV : C_BG);
+		rect(2, y + 1, 3, ROW_H - 3, (gSolo >> t) & 1 ? C_SOLO : engMutedGlob(t) ? C_AMBER : mut ? C_LINE : c);
 		char nm[8]; int k = 0; for (; gSong.name[t][k] && k < 5; k++) nm[k] = gSong.name[t][k]; nm[k] = 0;
-		text7(9, y + 3, nm, mut ? C_LINE : sel ? C_WHITE : C_DIM);
+		text7(8, y + 3, nm, mut ? C_LINE : sel ? C_WHITE : C_DIM);
 		int ps = gPlaying ? gPlayStep[t] : 0; if (sel && gEdit >= 0) ps = gEdit;
 		int base = len > 16 ? (ps / 16) * 16 : 0;
 		const Step* st = gSong.pat[gSong.curPat].s[t];
@@ -547,17 +595,17 @@ static void drawTop(u32* top) {
 			if (head && sel) frame(x, y, cw, ch, C_WHITE);
 			if (sel && si == gEdit) frame(x, y, cw, ch, C_AMBER);
 		}
-		if (len > 16) { char pg[4] = {(char)('1' + base / 16), '/', (char)('0' + (len + 15) / 16), 0}; text7(GRID_X + 16 * CELL_W, y + 3, pg, C_DIM); }
-		else { int mx = GRID_X + 16 * CELL_W + 2, mt = ROW_H - 3, mh = (int)(gLvl[t] * (float)mt); rect(mx, y + 1, 4, mt, 0x12161E); rect(mx, y + 1 + mt - mh, 4, mh, meterCol(gLvl[t], c)); }
+		if (len > 16) { char pg[4] = {(char)('1' + base / 16), '/', (char)('0' + (len + 15) / 16), 0}; text7(GRID_X + 16 * CELL_W + 2, y + 3, pg, C_DIM); }
+		{ int mx = TOPW - 6, mt = ROW_H - 3, mh = (int)(gLvl[t] * (float)mt); rect(mx, y + 1, 4, mt, 0x12161E); rect(mx, y + 1 + mt - mh, 4, mh, meterCol(gLvl[t], c)); }
 	}
 	rect(0, 135, TOPW, 1, C_LINE);
 	drawContext(0, 137, TOPW, 74);   // what the cockpit's tab is about
 	// footer (212..240): what's happening on the left, the key pills, the scope on the right (never under the text)
 	int fy = 212; rect(0, 211, TOPW, 1, C_LINE); rect(0, fy, TOPW, SCRH - fy, C_PANEL);
-	if (gNote1) { textN(5, fy + 3, gNote1, 41, 0xFF453A); textN(5, fy + 15, gNote2, 41, C_TEXT); }
-	else if (gToastT > 0) { textN(5, fy + 3, gToast, 41, C_AMBER); }
+	if (gNote1) { text7N(5, fy + 3, gNote1, 41, 0xFF453A); text7N(5, fy + 15, gNote2, 41, C_TEXT); }
+	else if (gToastT > 0) { text7N(5, fy + 3, gToast, 41, C_AMBER); }
 	if (!gNote1 && !cockFooter(fy)) {
-		if (gSel >= 0) { Slot s = selSlot(); char v[16]; slotFmt(&s, v); char l[64]; mm_str(l, 64, s.name, " ", v); if (gToastT <= 0) text7(5, fy + 4, l, C_AMBER); textN(5, fy + 15, s.help, 36, C_DIM); }
+		if (gSel >= 0) { Slot s = selSlot(); char v[16]; slotFmt(&s, v); char l[64]; mm_str(l, 64, s.name, " ", v); if (gToastT <= 0) text7N(5, fy + 4, l, 41, C_AMBER); text7N(5, fy + 15, s.help, 41, C_DIM); }
 		else { if (gToastT <= 0) { char l[48]; mm_str(l, 48, gSong.name[gTrk], " - ", gEdit >= 0 ? "STEP EDIT" : PG_NAME[gPage]); text7(5, fy + 4, l, C_AMBER); }
 			int px = 5; pill(px, fy + 15, "B", "BACK", C_CYAN); px += drawPillW("B", "BACK"); pill(px, fy + 15, "SEL", "MENU", C_GREEN); }
 	}
@@ -592,9 +640,9 @@ static void kitLoad(int k) {   // the sounds change; the steps, lengths and rate
 		else { for (int i = 0; i < NP; i++) gSong.p[t][i] = KIT_P[k - 1][t][i]; mm_str(gSong.name[t], 8, KIT_TRACK[k - 1][t], 0, 0); }
 		gSong.p[t][P_LEN] = len; gSong.p[t][P_RATE] = rate; mm_cpy(&gSong.p[t][P_DIR], seq, sizeof(seq));
 	}
-	gKitSel = k; toast("KIT: ", k ? KIT_NAMES[k - 1] : "MOLASSES"); gChanged = 1; markTake(); gMarkFlash = 0;
+	gKitSel = k; toast("KIT: ", k ? KIT_NAMES[k - 1] : "BUTTER"); gChanged = 1; markTake(); gMarkFlash = 0;
 }
-static void beatLoad(int b) {   // into the pattern you're on, with its tempo and swing (the sounds stay)
+static void beatLoad(int b) {   // into the pattern you're on, with its swing (the sounds and BPM stay)
 	const BeatDef* d = &BEATS[b]; Pattern* p = &gSong.pat[gSong.curPat];
 	for (int t = 0; t < NTRK; t++) {
 		int len = d->len[t]; gSong.p[t][P_LEN] = (float)(len - 1) / (NSTEP - 1);
@@ -610,36 +658,49 @@ static void beatLoad(int b) {   // into the pattern you're on, with its tempo an
 		}
 	}
 	gSong.nlocks[gSong.curPat] = 0;   // a new beat starts without locks
-	engSetBpm(d->bpm); gSong.m[M_SWING] = d->swing;
+	gSong.m[M_SWING] = d->swing;
 	gBeatSel = b; char n[4]; mm_itoa(gSong.curPat + 1, n); toast(d->name, " > PAT "); { int k = slen(gToast); mm_str(gToast + k, 8, n, 0, 0); }
 	gChanged = 1;
 }
 
 #define KB_Y (SL_Y + 11)
 #define BB_Y (SL_Y + 81)
+static int gKitPg, gBeatPg;
 static int kitsHit(int x, int y, int* kind) {   // which KITS page button is at x, y
+	int nkp = (NKIT + 21) / 21, nbp = (NBEAT + 19) / 20;
 	if (y >= SL_Y && y < SL_Y + 11 && x >= 200) { *kind = 7; return x >= 260; }   // UNDO, REDO
 	if (y >= SL_Y && y < SL_Y + 11 && x >= 138) { *kind = 17; return 0; }   // RIFF
-	if (y >= KB_Y && y < KB_Y + 57) { int i = ((y - KB_Y) / 19) * 7 + x / 45; if (x / 45 < 7 && i <= NKIT) { *kind = 5; return i; } }
-	if (y >= BB_Y && y < BB_Y + 88) { int i = ((y - BB_Y) / 22) * 5 + x / 64; if (x / 64 < 5 && i < NBEAT) { *kind = 6; return i; } }
+	if (y >= SL_Y && y < SL_Y + 11 && x >= 36 && x < 104 && nkp > 1) { *kind = 18; return x >= 70 ? 1 : 0; }   // KITS page
+	if (y >= BB_Y - 11 && y < BB_Y && x >= 254 && nbp > 1) { *kind = 18; return x >= 286 ? 3 : 2; }   // BEATS page
+	if (y >= KB_Y && y < KB_Y + 57) { int i = gKitPg * 21 + ((y - KB_Y) / 19) * 7 + x / 45; if (x / 45 < 7 && i <= NKIT) { *kind = 5; return i; } }
+	if (y >= BB_Y && y < BB_Y + 88) { int i = gBeatPg * 20 + ((y - BB_Y) / 22) * 5 + x / 64; if (x / 64 < 5 && i < NBEAT) { *kind = 6; return i; } }
 	return -1;
 }
 static void drawKits(void) {
+	int nkp = (NKIT + 21) / 21, nbp = (NBEAT + 19) / 20;
+	if (gKitPg >= nkp) gKitPg = 0;
+	if (gBeatPg >= nbp) gBeatPg = 0;
 	rect(0, SL_Y, BOTW, SCRH - SL_Y, C_BG);
-	text7(4, SL_Y + 2, "KITS: TAP TO LOAD", C_DIM);
+	text7(4, SL_Y + 2, "KITS", C_DIM);
+	if (nkp > 1) { char pg[8] = {'<', ' ', (char)('1' + gKitPg), '/', (char)('0' + nkp), ' ', '>', 0};
+		rect(38, SL_Y, 62, 10, C_ELEV); frame(38, SL_Y, 62, 10, C_AMBER); text7C(69, SL_Y + 1, pg, C_TEXT); }
 	rect(138, SL_Y, 58, 10, mix(C_PANEL, 0xFF5FA8, 0.35f)); frame(138, SL_Y, 58, 10, 0xFF5FA8); text7(149, SL_Y + 1, "RIFF", C_WHITE);
 	frame(200, SL_Y, 58, 10, gHistN ? C_AMBER : C_LINE); text7(211, SL_Y + 1, "UNDO", gHistN ? C_TEXT : C_DIM);
 	frame(260, SL_Y, 58, 10, gRedoN ? C_AMBER : C_LINE); text7(271, SL_Y + 1, "REDO", gRedoN ? C_TEXT : C_DIM);
-	for (int i = 0; i <= NKIT && i < 21; i++) {
-		int x = (i % 7) * 45 + 3, y = KB_Y + (i / 7) * 19, on = i == gKitSel;
+	for (int k = 0; k < 21; k++) {
+		int i = gKitPg * 21 + k; if (i > NKIT) break;
+		int x = (k % 7) * 45 + 3, y = KB_Y + (k / 7) * 19, on = i == gKitSel;
 		rect(x, y, 43, 17, on ? mix(C_BG, C_AMBER, 0.45f) : C_PANEL); frame(x, y, 43, 17, on ? C_AMBER : C_LINE);
-		text7C(x + 22, y + 5, i ? KIT_NAMES[i - 1] : "MOLAS", on ? C_WHITE : C_TEXT);
+		textFitC(x + 22, y + 5, 39, i ? KIT_NAMES[i - 1] : "BUTTER", on ? C_WHITE : C_TEXT);
 	}
-	text7(4, BB_Y - 11, "BEATS: TAP TO LOAD INTO THIS PATTERN", C_DIM);
-	for (int i = 0; i < NBEAT; i++) {
-		int x = (i % 5) * 64, y = BB_Y + (i / 5) * 22, on = i == gBeatSel;
+	text7(4, BB_Y - 10, "BEATS: TAP TO LOAD", C_DIM);
+	if (nbp > 1) { char pg[8] = {'<', ' ', (char)('1' + gBeatPg), '/', (char)('0' + nbp), ' ', '>', 0};
+		rect(256, BB_Y - 11, 62, 10, C_ELEV); frame(256, BB_Y - 11, 62, 10, C_AMBER); text7C(287, BB_Y - 10, pg, C_TEXT); }
+	for (int k = 0; k < 20; k++) {
+		int i = gBeatPg * 20 + k; if (i >= NBEAT) break;
+		int x = (k % 5) * 64, y = BB_Y + (k / 5) * 22, on = i == gBeatSel;
 		rect(x, y, 63, 20, on ? mix(C_BG, C_AMBER, 0.45f) : C_PANEL); frame(x, y, 63, 20, on ? C_AMBER : C_LINE);
-		text7C(x + 32, y + 6, BEATS[i].name, on ? C_WHITE : C_TEXT);
+		textFitC(x + 32, y + 6, 59, BEATS[i].name, on ? C_WHITE : C_TEXT);
 	}
 }
 
@@ -857,6 +918,7 @@ static void applyTC(void) {   // TC on what's already in the pattern (hold the T
 #define PAD_W 60
 #define PAD_H 36
 #define PB_Y 208
+static int gNoteHold;   // NOTES pad latch: keeps note/chord sounding after lifting stylus
 static int padsHit(int x, int y, int* kind) {
 	if (y >= PB_Y) { *kind = 13; return x / 80; }          // REC, RPT, TC, STR
 	if (x >= 4 * PAD_W) { *kind = 14; int b = (y - SL_Y) / 24; return b > 5 ? 5 : b < 0 ? 0 : b; }   // MODE, TAP, SENS, SHAKE, CLICK, COUNT
@@ -890,6 +952,16 @@ static void drawPads(void) {
 			char ov[6]; int k = 0, oc = gSong.opt[OPT_OCT] - 5; if (oc > 0) ov[k++] = '+'; mm_itoa(oc, ov + k);
 			for (int h = 0; h < 2; h++) { int hx = x + h * (w / 2); rect(hx, y, w / 2 - 1, 22, C_PANEL); frame(hx, y, w / 2 - 1, 22, C_LINE);
 				text7C(hx + w / 4, y + 2, h ? "OCT" : "KEY", C_DIM); text7C(hx + w / 4, y + 12, h ? ov : KN[gSong.opt[OPT_KEY] % 12], C_TEXT); }
+			continue;
+		}
+		if (notes && b == 3) {   // LEG | HOLD, side by side
+			for (int h = 0; h < 2; h++) {
+				int hx = x + h * (w / 2), on = h ? gNoteHold : gSong.opt[OPT_LEGATO];
+				rect(hx, y, w / 2 - 1, 22, on ? mix(C_PANEL, h ? C_CYAN : C_AMBER, 0.35f) : C_PANEL);
+				frame(hx, y, w / 2 - 1, 22, on ? (h ? C_CYAN : C_AMBER) : C_LINE);
+				text7C(hx + w / 4, y + 2, h ? "HOLD" : "LEG", C_DIM);
+				text7C(hx + w / 4, y + 12, on ? "ON" : "OFF", C_TEXT);
+			}
 			continue;
 		}
 		u32 fc = b == 1 && gFlashTap > 0 ? mix(C_PANEL, C_AMBER, gFlashTap) : (b == 3 && (notes ? gSong.opt[OPT_LEGATO] : gMutate)) || (b == 4 && gSong.opt[OPT_CLICK]) || (b == 5 && gSong.opt[OPT_COUNT]) ? mix(C_PANEL, C_AMBER, 0.3f) : C_PANEL;
@@ -1022,7 +1094,8 @@ static void touchHeld(int x, int y, float dt) {
 	}
 	if (gTouchKind == 2 && gEdit < 0 && !gVelDrag && (gRamp || (dx > 13 || dx < -13))) { gRamp = 1; rampTo(x, y); }
 	if (gTouchKind == 2 && !gRamp && !gTouchMoved && gTouchT >= 0.35f && gEdit != gTouchIdx && gTouchIdx < engTrackLen(gTrk)) { openStep(gTouchIdx); gTouchKind = 0; }
-	if (gTouchKind == 1 && !gTouchMoved && gTouchT >= 0.45f) { gSong.mute ^= (u8)(1 << gTouchIdx); gChanged = 1; toast(gSong.name[gTouchIdx], (gSong.mute >> gTouchIdx) & 1 ? " MUTED" : " ON"); gTouchKind = 0; }
+	if (gTouchKind == 1 && !gTouchMoved && gTouchT >= 0.45f) { togglePatMute(gTouchIdx); gTouchKind = 0; }
+	if (gTouchKind == 16 && !(gTouchIdx & 1) && !gTouchMoved && gTouchT >= 0.4f) { toggleGlobMute(gTouchIdx / 2); gTouchKind = 0; }
 }
 static void touchUp(void) {
 	if (gTouchKind == 1) { selectTrack(gTouchIdx); engAudition(gTrk, 0.9f); }
@@ -1041,15 +1114,20 @@ static void touchUp(void) {
 	else if (gTouchKind == 7) histUndo(gTouchIdx);
 	else if (gTouchKind == 10) { gSong.xyTarget[gTouchIdx] = (u8)((gSong.xyTarget[gTouchIdx] + 1) % NXYT); gChanged = 1; }
 	else if (gTouchKind == 11) gXYTouch = 0;   // springs back
-	else if (gTouchKind == 12) { liveRelease(gTrk); if (gLvMode == LV_NOTES) engNoteOff(gTrk); gPadDown = -1; }
+	else if (gTouchKind == 12) { liveRelease(gTrk); if (gLvMode == LV_NOTES && !gNoteHold) engNoteOff(gTrk); gPadDown = -1; }
 	else if (gTouchKind == 15) { liveRelease(gTouchIdx); selectTrack(gTouchIdx); }
 	else if (gTouchKind == 17) riffGen();
+	else if (gTouchKind == 18) {
+		int nkp = (NKIT + 21) / 21, nbp = (NBEAT + 19) / 20;
+		if (gTouchIdx < 2) gKitPg = (gKitPg + (gTouchIdx ? 1 : nkp - 1)) % nkp;
+		else gBeatPg = (gBeatPg + (gTouchIdx == 3 ? 1 : nbp - 1)) % nbp;
+	}
 	else if (gTouchKind == 25) { for (int t = 0; t < NTRK; t++) gStutStep[t] = -1; }
 	else if ((gTouchKind >= 20 && gTouchKind <= 24) || gTouchKind == 26 || gTouchKind == 27) songTouch(gTouchKind, gTouchIdx, 0, gTouchX0);
-	else if (gTouchKind == 16) {   // MIX: MUTE / SOLO
+	else if (gTouchKind == 16) {   // MIX: MUTE (tap=pattern, hold=global) / SOLO
 		int t = gTouchIdx / 2;
 		if (gTouchIdx & 1) { gSolo ^= (u8)(1 << t); toast(gSong.name[t], (gSolo >> t) & 1 ? " SOLO" : " SOLO OFF"); }
-		else { gSong.mute ^= (u8)(1 << t); gChanged = 1; toast(gSong.name[t], (gSong.mute >> t) & 1 ? " MUTED" : " ON"); }
+		else togglePatMute(t);
 	}
 	else if (gTouchKind == 13) {
 		if (gTouchIdx == 0) { gRec ^= 1; toast(gRec ? "REC: HITS GO INTO THE PATTERN" : "REC OFF", 0); }
@@ -1064,7 +1142,14 @@ static void touchUp(void) {
 			if (gTouchIdx == 1) { o[OPT_SCALE] = (u8)((o[OPT_SCALE] + 1) % NSCALE); toast("SCALE: ", SCALE_NAMES[o[OPT_SCALE]]); }
 			if (gTouchIdx == 2 && gTouchX0 < 4 * PAD_W + (BOTW - 4 * PAD_W) / 2) o[OPT_KEY] = (u8)((o[OPT_KEY] + 1) % 12);
 			else if (gTouchIdx == 2) o[OPT_OCT] = (u8)(o[OPT_OCT] >= 7 ? 3 : o[OPT_OCT] + 1);   // -2 .. +2 octaves
-			if (gTouchIdx == 3) { o[OPT_LEGATO] ^= 1; toast(o[OPT_LEGATO] ? "LEGATO: SLIDE ACROSS THE PADS TO GLIDE" : "LEGATO OFF", 0); }
+			if (gTouchIdx == 3 && gTouchX0 < 4 * PAD_W + (BOTW - 4 * PAD_W) / 2) {
+				o[OPT_LEGATO] ^= 1;
+				toast(o[OPT_LEGATO] ? "LEGATO: SLIDE ACROSS THE PADS TO GLIDE" : "LEGATO OFF", 0);
+			} else if (gTouchIdx == 3) {
+				gNoteHold ^= 1;
+				if (!gNoteHold) engNoteOff(gTrk);
+				toast(gNoteHold ? "HOLD: NOTES LATCH UNTIL RELEASED" : "HOLD OFF", 0);
+			}
 			gChanged = 1; gTouchIdx = -1;
 		}
 		if (gTouchIdx == 1) { if (!gTapAvail) toast("TAP: ON THE 3DS / 2DS", 0); else { gTapSrc = (gTapSrc + 1) % 3; toast("TAP: ", gTapSrc == 1 ? "HIT THE CONSOLE" : gTapSrc == 2 ? "TAP THE MIC (HEADPHONES HELP)" : "OFF"); } }
@@ -1092,12 +1177,58 @@ __attribute__((weak)) int platSessWrite(int slot, const void* buf, int len) { (v
 __attribute__((weak)) int platSessTitle(int slot, char* t) { (void)slot; t[0] = 0; return 0; }
 __attribute__((weak)) int platSessDelete(int slot) { (void)slot; return 0; }
 __attribute__((weak)) int platTextInput(const char* hint, char* buf, int max) { (void)hint; (void)buf; (void)max; return 0; }
+__attribute__((weak)) int platWavList(int idx, char* name32) { (void)idx; name32[0] = 0; return 0; }
+__attribute__((weak)) int platWavRead(int idx, void* buf, int max) { (void)idx; (void)buf; (void)max; return 0; }
+__attribute__((weak)) int platExportOpen(const char* name) { (void)name; return 0; }
+__attribute__((weak)) int platExportWrite(const void* buf, int len) { (void)buf; (void)len; return 0; }
+__attribute__((weak)) int platExportClose(void) { return 0; }
 int gCanQuit, gQuit;
-enum { MN_OFF, MN_MAIN, MN_LOAD, MN_SAVE, MN_DEL };
+enum { MN_OFF, MN_MAIN, MN_LOAD, MN_SAVE, MN_DEL, MN_EXP, MN_WAV };
 static int gMenuSel, gMenuConfirm = -1;
+static int gWavSlot, gWavN;
+static char gWavNames[64][32];
+static u8 gWavBuf[262144];   // 256 KB scratch for loading SD .wav wavetables
 static char gSessT[NSESS + 1][16]; static int gSessHas[NSESS + 1];
 static const char* MENU_N[8] = {"CONTINUE", "NEW SESSION", "SAVE", "SAVE AS", "LOAD", "RENAME", "DELETE", "QUIT"};
+static const char* EXP_N[8] = {"EXPORT MIX (2 BARS)", "EXPORT MIX (4 BARS)", "EXPORT TRACK STEM (2B)", "RESAMPLE > USER 1", "SD .WAV > USER 1", "SD .WAV > USER 2", "SD .WAV > USER 3", "SD .WAV > USER 4"};
 #define MN_N (gCanQuit ? 8 : 7)
+static void wavScan(void) {
+	gWavN = 0;
+	while (gWavN < 64 && platWavList(gWavN, gWavNames[gWavN])) { gWavNames[gWavN][31] = 0; gWavN++; }
+}
+static int expWriteCb(const void* buf, int len, void* ctx) { (void)ctx; return platExportWrite(buf, len); }
+static void expMakeName(char* out, int max, const char* suf) {
+	int k = 0;
+	const char* src = gSong.title[0] ? gSong.title : "BUTTER";
+	for (int i = 0; src[i] && k < 10; i++) {
+		char c = src[i];
+		if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-') out[k++] = c;
+		else if (c >= 'a' && c <= 'z') out[k++] = (char)(c - 32);
+		else if (c == ' ') out[k++] = '_';
+	}
+	if (!k) { out[k++] = 'B'; out[k++] = 'T'; out[k++] = 'R'; }
+	out[k] = 0;
+	mm_str(out + k, max - k, suf, ".WAV", 0);
+}
+static void doWavExport(int bars, int soloTrk) {
+	char fn[32], suf[8];
+	if (soloTrk >= 0) { suf[0] = '_'; suf[1] = 'T'; suf[2] = (char)('1' + soloTrk); suf[3] = 0; }
+	else { suf[0] = '_'; suf[1] = (char)('0' + bars); suf[2] = 'B'; suf[3] = 0; }
+	expMakeName(fn, 32, suf);
+	if (!platExportOpen(fn)) { toast("EXPORT: SD CARD NOT AVAILABLE", 0); return; }
+	int ok = engExportWav(bars, soloTrk, expWriteCb, 0);
+	ok &= platExportClose();
+	if (ok) { toast("EXPORTED: ", fn); gMenu = MN_OFF; }
+	else toast("WAV EXPORT FAILED", 0);
+}
+static void doResampleUser(int slot) {
+	if (engResampleUserTable(slot)) {
+		gSong.p[gTrk][P_TABLE] = (float)(NTAB9 + slot) / (float)(NTAB - 1);
+		char n[4] = {(char)('1' + slot), 0};
+		toast("RESAMPLED > USER ", n);
+		gChanged = 1;
+	} else toast("RESAMPLE: PLAY AUDIO FIRST", 0);
+}
 static void sessScan(void) { for (int k = 1; k <= NSESS; k++) { gSessT[k][0] = 0; gSessHas[k] = platSessTitle(k, gSessT[k]); gSessT[k][15] = 0; } }
 static void sessName(int k, char* o) {   // "03 NAME" / "03 UNTITLED" / "03 ---"
 	char n[4] = {(char)('0' + k / 10), (char)('0' + k % 10), ' ', 0};
@@ -1130,8 +1261,16 @@ static void sessRename(void) {
 void uiMenu(void);
 #define LIST_N 8   // slots shown at a time (the list scrolls)
 static int gMenuTop;   // the first slot shown
-static void menuOpen(int m) { gMenu = m; gMenuSel = m == MN_MAIN ? 0 : (gSong.slot ? gSong.slot - 1 : 0); gMenuConfirm = -1; gMenuTop = gMenuSel < LIST_N ? 0 : gMenuSel - LIST_N + 1; if (m != MN_MAIN) sessScan(); }
-static void menuPick(int i) {   // a choice on the main menu, or a slot (0..15) on a list
+static void menuOpen(int m) {
+	gMenu = m;
+	gMenuSel = (m == MN_MAIN || m == MN_EXP || m == MN_WAV) ? 0 : (gSong.slot ? gSong.slot - 1 : 0);
+	gMenuConfirm = -1;
+	gMenuTop = gMenuSel < LIST_N ? 0 : gMenuSel - LIST_N + 1;
+	if (m == MN_LOAD || m == MN_SAVE || m == MN_DEL) sessScan();
+	if (m == MN_WAV) wavScan();
+}
+static void openWavPicker(int slot) { gWavSlot = slot & 3; menuOpen(MN_WAV); }
+static void menuPick(int i) {   // a choice on the main menu, export menu, wav picker, or a session slot
 	if (gMenu == MN_MAIN) {
 		switch (i) {
 		case 0: gMenu = MN_OFF; break;
@@ -1143,6 +1282,27 @@ static void menuPick(int i) {   // a choice on the main menu, or a slot (0..15) 
 		case 6: menuOpen(MN_DEL); return;
 		case 7: if (gCanQuit) { if (gMenuConfirm == 7) gQuit = 1; else { gMenuConfirm = 7; toast("QUIT: TAP AGAIN (THE SONG IS SAVED)", 0); } } return;
 		}
+		return;
+	}
+	if (gMenu == MN_EXP) {
+		switch (i) {
+		case 0: doWavExport(2, -1); return;
+		case 1: doWavExport(4, -1); return;
+		case 2: doWavExport(2, gTrk); return;
+		case 3: doResampleUser(0); gMenu = MN_OFF; return;
+		case 4: case 5: case 6: case 7: openWavPicker(i - 4); return;
+		}
+		return;
+	}
+	if (gMenu == MN_WAV) {
+		if (i < 0 || i >= gWavN) { toast("PUT .WAV IN /3DS/BUTTER/WAVETABLES", 0); return; }
+		int n = platWavRead(i, gWavBuf, (int)sizeof(gWavBuf));
+		if (n > 0 && engUserTableFromWav(gWavSlot, gWavBuf, n)) {
+			gSong.p[gTrk][P_TABLE] = (float)(NTAB9 + gWavSlot) / (float)(NTAB - 1);
+			char tag[12] = {'U', 'S', 'E', 'R', ' ', (char)('1' + gWavSlot), ':', ' ', 0};
+			toast(tag, gWavNames[i]);
+			gChanged = 1; gMenu = MN_OFF;
+		} else toast("COULDN'T LOAD WAV (PCM/FLOAT)", 0);
 		return;
 	}
 	int k = i + 1;
@@ -1166,15 +1326,25 @@ static void menuPick(int i) {   // a choice on the main menu, or a slot (0..15) 
 #define RD_H 76
 static int menuHit(int x, int y) {
 	if (x >= RC_X) { if (y >= RU_Y && y < RU_Y + RU_H) return -3; if (y >= RO_Y && y < RO_Y + RO_H) return -5; if (y >= RD_Y && y < RD_Y + RD_H) return -4; return -1; }
-	if (gMenu == MN_MAIN) { if (x < MB_X || x >= MB_X + MB_W || y < MB_Y) return -1; int i = (y - MB_Y) / (MB_H + 2); return i < MN_N ? i : -1; }
+	if (gMenu == MN_MAIN || gMenu == MN_EXP) {
+		if (x < MB_X || x >= MB_X + MB_W || y < MB_Y) return -1;
+		int i = (y - MB_Y) / (MB_H + 2);
+		int lim = gMenu == MN_MAIN ? MN_N : 8;
+		return i < lim ? i : -1;
+	}
 	if (y >= SCRH - 24 && x < 100) return -2;   // BACK
 	if (y < 24 || y >= 24 + LIST_N * 23 || x >= MB_X + MB_W) return -1;
-	int i = gMenuTop + (y - 24) / 23; return i < NSESS ? i : -1;
+	int i = gMenuTop + (y - 24) / 23;
+	int lim = gMenu == MN_WAV ? gWavN : NSESS;
+	return i < lim ? i : -1;
 }
 static void menuMove(int dir) {   // up / down: the selection, the list following it
-	int n = gMenu == MN_MAIN ? MN_N : NSESS;
+	int n = gMenu == MN_MAIN ? MN_N : gMenu == MN_EXP ? 8 : gMenu == MN_WAV ? (gWavN > 0 ? gWavN : 1) : NSESS;
 	gMenuSel = (gMenuSel + dir + n) % n; gMenuConfirm = -1;
-	if (gMenu != MN_MAIN) { if (gMenuSel < gMenuTop) gMenuTop = gMenuSel; if (gMenuSel >= gMenuTop + LIST_N) gMenuTop = gMenuSel - LIST_N + 1; }
+	if (gMenu != MN_MAIN && gMenu != MN_EXP) {
+		if (gMenuSel < gMenuTop) gMenuTop = gMenuSel;
+		if (gMenuSel >= gMenuTop + LIST_N) gMenuTop = gMenuSel - LIST_N + 1;
+	}
 }
 void uiMenu(void) { menuOpen(MN_MAIN); }   // the platform opens it when Molasses starts
 static int menuInput(const UiIn* in) {   // the menu takes all input while it's open
@@ -1188,7 +1358,7 @@ static int menuInput(const UiIn* in) {   // the menu takes all input while it's 
 		if (held > 0.4f && (int)((held - 0.4f) / 0.09f) != (int)((was - 0.4f) / 0.09f)) menuMove(hit == -3 ? -1 : 1);
 	}
 	if (!in->touch && down) { down = 0;
-		if (hit == -2) menuOpen(MN_MAIN);
+		if (hit == -2) { if (gMenu == MN_WAV) menuOpen(MN_EXP); else menuOpen(MN_MAIN); }
 		else if (hit == -5) menuPick(gMenuSel);
 		else if (hit >= 0 && hit == menuHit(in->tx, in->ty)) menuPick(hit);
 		hit = -1; }
@@ -1196,7 +1366,7 @@ static int menuInput(const UiIn* in) {   // the menu takes all input while it's 
 	if (d & K_DUP) menuMove(-1);
 	if (gMenu != MN_MAIN && (d & (K_DLEFT | K_DRIGHT))) menuMove(d & K_DLEFT ? -LIST_N : LIST_N);
 	if (d & K_A) menuPick(gMenuSel);
-	if (d & K_B) { if (gMenu == MN_MAIN) gMenu = MN_OFF; else menuOpen(MN_MAIN); }
+	if (d & K_B) { if (gMenu == MN_MAIN || gMenu == MN_EXP) gMenu = MN_OFF; else if (gMenu == MN_WAV) menuOpen(MN_EXP); else menuOpen(MN_MAIN); }
 	if (d & K_START) gMenu = MN_OFF;
 	return gChanged;
 }
@@ -1212,7 +1382,7 @@ static void drawMenu(u32* bot) { (void)bot;
 	rect(0, 0, BOTW, SCRH, 0x131822);
 	drawMenuSide();
 	if (gMenu == MN_MAIN) {
-		text7C(MB_X + MB_W / 2, 10, "MOLASSES", C_AMBER);
+		text7C(MB_X + MB_W / 2, 10, "BUTTER", C_AMBER);
 		char t[40]; mm_str(t, 40, gSong.title[0] ? gSong.title : "UNTITLED", 0, 0);
 		if (gSong.slot) { char n[8]; n[0] = ' '; n[1] = '('; n[2] = (char)('0' + gSong.slot / 10); n[3] = (char)('0' + gSong.slot % 10); n[4] = ')'; n[5] = 0; int k = slen(t); mm_str(t + k, 40 - k, n, 0, 0); }
 		text7C(MB_X + MB_W / 2, 21, t, C_DIM);
@@ -1226,6 +1396,44 @@ static void drawMenu(u32* bot) { (void)bot;
 			text7C(MB_X + MB_W / 2, y + 7, l, sel || conf ? C_WHITE : C_TEXT);
 		}
 		text7C(MB_X + MB_W / 2, SCRH - 12, "START: CLOSE   B: BACK", C_DIM);
+		return;
+	}
+	if (gMenu == MN_EXP) {
+		text7C(MB_X + MB_W / 2, 10, "WAV EXPORT & SD TABLES", C_AMBER);
+		text7C(MB_X + MB_W / 2, 21, "/3DS/BUTTER/EXPORTS & WAVETABLES", C_DIM);
+		for (int i = 0; i < 8; i++) {
+			int y = MB_Y + i * (MB_H + 2), sel = i == gMenuSel;
+			rect(MB_X, y, MB_W, MB_H, sel ? mix(C_PANEL, C_AMBER, 0.45f) : C_PANEL);
+			frame(MB_X, y, MB_W, MB_H, sel ? C_AMBER : C_LINE);
+			text7C(MB_X + MB_W / 2, y + 7, EXP_N[i], sel ? C_WHITE : C_TEXT);
+		}
+		text7C(MB_X + MB_W / 2, SCRH - 12, "A: PICK   B: CLOSE", C_DIM);
+		return;
+	}
+	if (gMenu == MN_WAV) {
+		char hd2[32] = {'L', 'O', 'A', 'D', ' ', '.', 'W', 'A', 'V', ' ', '>', ' ', 'U', 'S', 'E', 'R', ' ', (char)('1' + gWavSlot), 0};
+		text7C(MB_X + MB_W / 2, 8, hd2, C_AMBER);
+		if (gWavN == 0) {
+			text7C(MB_X + MB_W / 2, 92, "NO .WAV FILES FOUND", C_TEXT);
+			text7C(MB_X + MB_W / 2, 108, "PUT .WAV FILES IN", C_DIM);
+			text7C(MB_X + MB_W / 2, 122, "/3DS/BUTTER/WAVETABLES/", C_AMBER);
+		} else {
+			for (int r = 0; r < LIST_N; r++) {
+				int i = gMenuTop + r;
+				if (i >= gWavN) break;
+				int x = MB_X, y = 24 + r * 23, w = MB_W - 6, sel = i == gMenuSel;
+				rect(x, y, w, 21, sel ? mix(C_PANEL, C_AMBER, 0.45f) : C_PANEL);
+				frame(x, y, w, 21, sel ? C_AMBER : C_LINE);
+				textN(x + 8, y + 7, gWavNames[i], 30, sel ? C_WHITE : C_TEXT);
+			}
+			if (gWavN > LIST_N) {
+				int ty = 24, th = LIST_N * 23 - 2, bh = th * LIST_N / gWavN;
+				if (bh < 12) bh = 12;
+				int by = ty + (th - bh) * gMenuTop / (gWavN - LIST_N);
+				rect(MB_X + MB_W - 3, ty, 3, th, 0x1E2532); rect(MB_X + MB_W - 3, by, 3, bh, C_AMBER);
+			}
+		}
+		rect(MB_X, SCRH - 24, 96, 20, C_PANEL); frame(MB_X, SCRH - 24, 96, 20, C_LINE); text7C(MB_X + 48, SCRH - 18, "BACK (B)", C_TEXT);
 		return;
 	}
 	const char* hd = gMenu == MN_LOAD ? "LOAD A SESSION" : gMenu == MN_SAVE ? "SAVE TO WHICH SLOT?" : "DELETE WHICH SESSION?";

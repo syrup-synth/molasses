@@ -44,7 +44,23 @@ int main(void) {
 	quiet(); p[P_BODY] = 1; p[P_DECAY] = 1; p[P_DROP] = 0; p[P_TUNE] = (45.f - 24) / 72; p[P_MDEST] = 0; p[P_MAMT] = 0.75f; p[P_MDEC] = 0.5f;
 	hit(20000); float a = pitch(0, 800), b = pitch(14000, 6000); printf("  mod env PITCH: %.0f Hz then %.0f Hz\n", a, b);
 	check(a > b * 2 && fabsf(b - 110) < 8, "mod envelope");
-	// the tick
-	quiet(); p[P_TICK] = 1; hit(3000); float tk = rms(0, 300), tail = rms(2000, 3000); check(tk > 0.05f && tail < tk * 0.01f, "tick");
+	// the tick: every shape (SINE, PULSE, H.SAW, BURST, CLICK) sounds, decays, formats, and differs from the rest
+	quiet(); p[P_TICK] = 1; p[P_TTONE] = 0.3f; p[P_TDEC] = 0.6f;
+	static float tw[NTTYPE][400]; float tb[NTTYPE]; int tok = 1;
+	for (int k = 0; k < NTTYPE; k++) {
+		p[P_TTYPE] = (float)k / (NTTYPE - 1);
+		char nm[16]; engFmtParam(P_TTYPE, p[P_TTYPE], nm, 16);
+		tok &= !strcmp(nm, TTYPE_NAMES[k]);
+		tok &= !hit(3000);
+		float tk = rms(0, 400), tail = rms(2200, 3000);
+		tb[k] = hf(4, 400); memcpy(tw[k], L, sizeof(tw[k]));
+		printf("  tick %-5s rms %.3f tail %.5f bright %.3f\n", nm, tk, tail, tb[k]);
+		tok &= tk > 0.05f && tail < tk * 0.01f;
+	}
+	for (int a = 0; a < NTTYPE; a++) for (int b = a + 1; b < NTTYPE; b++) {
+		double d = 0; for (int i = 0; i < 400; i++) { double x = tw[a][i] - tw[b][i]; d += x * x; }
+		tok &= sqrt(d / 400.0) > 0.05;
+	}
+	check(tok && tb[1] > tb[0] * 2.f && tb[2] > tb[0] * 2.f && tb[4] > tb[0] * 4.f && tb[3] > tb[4], "tick shapes (SINE PULSE H.SAW BURST CLICK)");
 	return fails != 0;
 }

@@ -1,4 +1,4 @@
-# Molasses
+# Butter
 
 A wavetable + synth drum machine for the 3DS / 2DS. Syrup's companion.
 
@@ -81,7 +81,7 @@ These came before the cockpit and are still there from the SELECT browser (B com
 
 **COLOR** page: ENSEM / DEPTH (the Rings ensemble, on everything above the kick), TAPE (Airwindows TapeHack2 saturation on the mix), BITS / RATE (Airwindows DeRez lo-fi), VTONE / VDIFF (the reverb's tone and diffusion), DTONE (how dark the delay's repeats get). Row 2: each track's DRIVE kind: SOFT, OD (DaisySP overdrive), FOLD (DaisySP wavefolder), TAPE (Airwindows saturation).
 
-**KITS** page: tap a kit to load its 8 sounds (808, 909 and 606 built on the original circuits, CHIP, DUST, TRAP, WAVES, LATIN, ELECTRO, METAL, the Syrup kits, ACID, CYBER (two oscillators, scan modes, coloured noise, the filter and mod envelope), SQLCH, BOOM, XMOD and IND (Sound Structures: punch kicks, an 808 that slides, FM and ring metal, chords on track 8), plus the starting kit), or a beat to load it into the pattern you're on with its tempo and swing (HOUSE, BOOM BAP, TRAP, ELECTRO, FUNK, BREAK, DNB, JUNGLE, DEMBOW, HALF TIME, TECHNO, LOFI, 2-STEP, MOTORIK, BOSSA, POLY). Every kit keeps the same track roles (kick, snare, clap, closed hat, open hat, tom, perc, FX), so any beat plays on any kit. UNDO takes back the last load. Kits and beats live in `tools/gen_presets.py`.
+**KITS** page: tap a kit to load its 8 sounds (808, 909 and 606 built on the original circuits, CHIP, DUST, TRAP, WAVES, LATIN, ELECTRO, METAL, the Syrup kits, ACID, CYBER (two oscillators, scan modes, coloured noise, the filter and mod envelope), SQLCH, BOOM, XMOD and IND (Sound Structures: punch kicks, an 808 that slides, FM and ring metal, chords on track 8), plus the starting kit), or a beat to load it into the pattern you're on with its swing (keeping your BPM) (HOUSE, BOOM BAP, TRAP, ELECTRO, FUNK, BREAK, DNB, JUNGLE, DEMBOW, HALF TIME, TECHNO, LOFI, 2-STEP, MOTORIK, BOSSA, POLY). Every kit keeps the same track roles (kick, snare, clap, closed hat, open hat, tom, perc, FX), so any beat plays on any kit. UNDO takes back the last load. Kits and beats live in `tools/gen_presets.py`.
 
 The 808 kit uses the TR-808's own recipe: a bridged-T kick at 56 Hz, a snare from two skins at 238 / 476 Hz, hats from six square oscillators at 205 / 304 / 370 / 523 / 540 / 800 Hz (MODE = MTL), and the cowbell's two squares at 540 / 800 Hz (MODE = BELL). The 909 kit has the swept kick with its noise click and saturation, a two-oscillator snare, and 6-bit hats and ride like its sample ROM. The CHIP kit is Syrup's chip drums: Game Boy-style noise (MODE = GB / GB7), hard square bodies, and CRUSH's bottom notch (CHIP) for the 4-bit stepped volume.
 **Step edit** (hold a step, or hold A on the cursor): a STEP page slides in at the front of the strip (VEL, NUDGE, RATCH, PROB, COND; CLEAR / COPY / PASTE / DONE). Slide on to TONE or SHAPE and any knob you turn is locked to that step, Elektron-style: locked knobs turn white with their name inverted, locked steps get a white mark. Hold a locked knob to unlock it. Up to 64 locks a pattern.
@@ -113,7 +113,7 @@ Tracks run up to 128 steps: the tab at the right of the bottom steps shows a dot
 - **DIR**: each track's play order, one tap each (the same as the SEQ page's DIR).
 - **PERFORMANCE** (hold): STUTTER 1/4, 1/8, 1/16, 1/32 loops that much of where you are, and lets go back in time with the song; HOLD RANDOM plays every track in random order; VARI bends the tempo from -50% to +100% while you hold it, and springs back. **MARK** keeps the sound as it is (every knob and effect); **REVERT** puts it back after you've performed on it (loading a kit marks it too; FUNC > UNDO takes back a revert).
 
-**PROJECT (sessions)**: SELECT > PROJECT opens it (Molasses starts straight into the working song). CONTINUE carries on with the working song (it saves itself as you go, as before). NEW SESSION starts over (tap twice; FUNC > UNDO takes it back). SAVE writes to the session's slot, SAVE AS picks one of 16 slots (tap twice to save over another), LOAD brings a session back (older ones convert), RENAME names it (the 3DS keyboard), DELETE removes one (tap twice), and QUIT on the 3DS. A session is everything: patterns, kits, notes, effects, the song. On the 3DS they're in sdmc:/3ds/molasses/sessions/; in the browser, in its storage. Move with the ▲ / OK / ▼ buttons on the right edge of the bottom screen (hold an arrow to scroll; the slot lists show 8 at a time with a scroll bar), the D-pad (left/right jumps a page) or by tapping a row.
+**PROJECT (sessions)**: SELECT > PROJECT opens it (Butter starts straight into the working song). CONTINUE carries on with the working song (it saves itself as you go, as before). NEW SESSION starts over (tap twice; FUNC > UNDO takes it back). SAVE writes to the session's slot, SAVE AS picks one of 16 slots (tap twice to save over another), LOAD brings a session back (older ones convert), RENAME names it (the 3DS keyboard), DELETE removes one (tap twice), and QUIT on the 3DS. A session is everything: patterns, kits, notes, effects, the song. On the 3DS they're in sdmc:/3ds/butter/sessions/; in the browser, in its storage. Move with the ▲ / OK / ▼ buttons on the right edge of the bottom screen (hold an arrow to scroll; the slot lists show 8 at a time with a scroll bar), the D-pad (left/right jumps a page) or by tapping a row.
 
 **UNDO**: Y (FUNC) > UNDO takes back the last edit (12 deep), REDO puts it back; UNDO / REDO are also on the KITS page.
 
@@ -121,12 +121,12 @@ The buttons are in the table under **The cockpit** above. SELECT + START quits.
 
 ## Syncing with Syrup (LINK page)
 
-Two consoles, no router: Molasses speaks Syrup's own LINK.
+Two consoles, no router: Butter speaks Syrup's own LINK.
 
-- **Molasses follows Syrup**: Syrup's LINK = WIFI HOST, Molasses' LINK = JOIN. Syrup's PLAY, STOP, tempo and step drive Molasses.
-- **Syrup follows Molasses**: Molasses = HOST, Syrup = WIFI JOIN.
+- **Butter follows Syrup**: Syrup's LINK = WIFI HOST, Butter's LINK = JOIN. Syrup's PLAY, STOP, tempo and step drive Butter.
+- **Syrup follows Butter**: Butter = HOST, Syrup = WIFI JOIN.
 - **Infrared**: IR OUT / IR IN, the same with the consoles facing each other.
-- **DELAY**: if the two flam, slide it (− = Molasses plays sooner). It starts at −25 ms.
+- **DELAY**: if the two flam, slide it (− = Butter plays sooner). It starts at −25 ms.
 
 The follower locks onto the host's steps a little at a time, without skipping or doubling a hit.
 
@@ -140,7 +140,7 @@ MIDI works the way it does in Syrup: General MIDI drum notes on channel 10.
 - **CLOCK**: SEND (24 a beat, with START / STOP) or FOLLOW (START, STOP, CONTINUE, song position and tempo from the clock).
 - Program change picks the pattern. CC 7 volume; CC 16-23 LEVEL, 24-31 TUNE, 102-109 DECAY and 110-117 DRUM of tracks 1-8.
 
-The song saves itself to `/3ds/molasses/song.bin`.
+The song saves itself to `/3ds/butter/song.bin`.
 
 ## Building
 

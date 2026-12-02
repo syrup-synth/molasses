@@ -1,6 +1,7 @@
 // renders the screens to PPM for checking the layout: shots <name> <scenario>
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
 #include "../src/ui.h"
 static u32 top[TOPW * SCRH], bot[BOTW * SCRH];
 static void save(const char* fn) {
@@ -30,17 +31,59 @@ int main(int argc, char** argv) { (void)argc;
 	if (!strcmp(sc, "flt")) { TAB(3); drag(DIAL(0), 90, 80); drag(DIAL(1), 90, 100); drag(DIAL(2), 90, 50); }
 	if (!strcmp(sc, "mod")) { TAB(4); drag(DIAL(0), 90, 70); drag(DIAL(1), 90, 60); sub(1, 4); drag(DIAL(0), 90, 80); in.touch = 0; }
 	if (!strcmp(sc, "amp")) { TAB(5); drag(DIAL(0), 90, 85); drag(DIAL(1), 90, 60); drag(DIAL(3), 90, 60); }
-	if (!strcmp(sc, "efx")) { TAB(6); drag(DIAL(0), 90, 70); drag(DIAL(1), 90, 60); sub(4, 7); drag(DIAL(0), 90, 60); sub(1, 7); }
-	if (!strcmp(sc, "mix")) { TAB(7); drag(DIAL(0), 90, 120); step(20); }
+	if (!strcmp(sc, "efx")) {
+		TAB(6); drag(DIAL(0), 90, 70); drag(DIAL(1), 90, 60); sub(4, 7); drag(DIAL(0), 90, 60); sub(1, 7);
+		int d0 = gSnipDiv;
+		in.down = K_X; step(1); in.held = K_X; in.down = K_DRIGHT; step(1);
+		if (!gSnipOn || gSnipDiv != d0 + 1) { fprintf(stderr, "X + D-Right snip loop failed (on=%d div=%d)\n", gSnipOn, gSnipDiv); return 1; }
+		in.held = 0; in.up = K_X; step(1);
+		if (gSnipOn) { fprintf(stderr, "X release did not stop snip loop\n"); return 1; }
+	}
+	if (!strcmp(sc, "mix")) { TAB(7); float l0 = gSong.p[1][P_LEVEL]; drag(DIAL(0), 75, 118); step(20); if (gSong.p[1][P_LEVEL] >= l0 - 0.1f) { fprintf(stderr, "mix fader did not move %.2f -> %.2f\n", l0, gSong.p[1][P_LEVEL]); return 1; } }
 	if (!strcmp(sc, "func")) { TAB(2); in.down = K_Y; step(1); in.held = K_Y; step(5); }
 	if (!strcmp(sc, "plock")) { TAB(2); in.down = K_L; step(1); in.held = K_L; tap(CELL(2), 2); in.held = K_L; drag(DIAL(1), 100, 60); in.held = K_L; step(3); }
 	if (!strcmp(sc, "stephold")) { in.touch = 1; in.tx = 39 + 4 * 35 + 17; in.ty = 137 + 24; step(30); }
-	if (!strcmp(sc, "mute")) { tap(10, 160, 2); tap(CELL(2), 2); tap(CELL(8 + 4), 2); in.down = K_Y; step(1); in.held = K_Y; tap(CELL(8 + 6), 2); in.held = 0; in.up = K_Y; step(1); }
-	if (!strcmp(sc, "pad4d")) { tap(10, 160, 2); tap(10, 160, 2); TAB(4); in.touch = 1; in.tx = 39 + 3 * 35 + 17; in.ty = 225; step(2); in.ty = 180; step(6); }
+	if (!strcmp(sc, "mute")) {
+		tap(10, 160, 2); tap(CELL(2), 2);
+		tap(CELL(8 + 4), 2);   // tap: pattern mute on track 4
+		tap(CELL(8 + 1), 30);  // hold: global mute on track 1
+		in.down = K_Y; step(1); in.held = K_Y; tap(CELL(8 + 6), 2); in.held = 0; in.up = K_Y; step(1);
+		if (!engMutedPat(4) || engMutedGlob(4) || !engMutedGlob(1) || !((gSolo >> 6) & 1)) { fprintf(stderr, "mute UI states wrong\n"); return 1; }
+	}
+	if (!strcmp(sc, "pad4d")) {
+		tap(10, 160, 2); tap(10, 160, 2); TAB(4);
+		in.touch = 1; in.tx = 39 + 3 * 35 + 17; in.ty = 225; step(2);
+		in.held = K_DRIGHT; step(4);   // 4D pad + D-Right: 1/32 roll
+		if (!(gRptMask & (1u << 3)) || fabsf(gRptG16 - 0.5f) > 0.01f) { fprintf(stderr, "4D D-pad roll failed (mask=%u g=%.2f)\n", gRptMask, gRptG16); return 1; }
+		in.held = 0; step(2);
+		if (gRptMask & (1u << 3)) { fprintf(stderr, "4D D-pad roll did not release\n"); return 1; }
+		in.ty = 180; step(6);
+		// test L + tap 4D pad HOLD latch preserves pressure after touch release, B releases it
+		in.touch = 0; step(2);
+		in.down = K_L; step(1); in.held = K_L;
+		in.touch = 1; in.tx = 39 + 2 * 35 + 17; in.ty = 220; step(2);
+		in.ty = 180; step(3);
+		in.touch = 0; in.held = 0; in.up = K_L; step(2);
+		if (gPress[2] < 0.3f) { fprintf(stderr, "4D HOLD latch did not keep pressure (%.2f)\n", gPress[2]); return 1; }
+		press(K_B); step(1);
+		if (gPress[2] > 0.01f) { fprintf(stderr, "B did not release 4D HOLD latch (%.2f)\n", gPress[2]); return 1; }
+		in.touch = 1; in.tx = 39 + 3 * 35 + 17; in.ty = 225; step(2); in.ty = 180; step(4);
+	}
 	if (!strcmp(sc, "browse")) { press(K_SELECT); step(2); }
-	if (!strcmp(sc, "recguard")) { tap(19, 137 + 52 + 20, 2); int a = gRecOn; tap(19, 137 + 52 + 20, 30); printf("rec after a tap %d, after a hold %d\n", a, gRecOn); }
+	if (!strcmp(sc, "recguard")) {
+		tap(19, 137 + 52 + 20, 2); int a = gRecOn; tap(19, 137 + 52 + 20, 30); printf("rec after a tap %d, after a hold %d\n", a, gRecOn);
+		// real-time motion recording: turn a dial while REC + PLAY is running, then B + tap dial to clear its locks
+		TAB(3); float base = gSong.p[0][P_FCUT];
+		in.touch = 1; in.tx = DIAL(1); in.ty = 95; step(1);
+		for (int k = 1; k <= 40; k++) { in.ty = 95 - (k % 20) * 2; step(2); }
+		in.touch = 0; step(2);
+		if (!engParamHasLocks(gSong.curPat, 0, P_FCUT) || fabsf(gSong.p[0][P_FCUT] - base) > 0.01f) { fprintf(stderr, "motion rec failed (has=%d base=%.2f now=%.2f)\n", engParamHasLocks(gSong.curPat, 0, P_FCUT), base, gSong.p[0][P_FCUT]); return 1; }
+		in.held = K_B; tap(DIAL(1), 90, 2); in.held = 0; step(1);
+		if (engParamHasLocks(gSong.curPat, 0, P_FCUT)) { fprintf(stderr, "B + tap dial did not clear locks\n"); return 1; }
+		TAB(2); step(1);
+	}
 	if (!strcmp(sc, "subpage")) { TAB(2); tap(305, 32, 2); tap(305, 32, 2); tap(305, 32, 2); tap(305, 32, 2); tap(305, 32, 2); step(2); }
-	if (!strcmp(sc, "kits")) { browse(0); tap(100, 80, 2); tap(100, 150, 2); }
+	if (!strcmp(sc, "kits")) { float b0 = engBpm(); browse(0); tap(100, 80, 2); tap(100, 150, 2); if (engBpm() != b0) { fprintf(stderr, "beat changed bpm %.0f -> %.0f\n", b0, engBpm()); return 1; } }
 	if (!strcmp(sc, "song")) { browse(1); }
 	if (!strcmp(sc, "xy")) { browse(3); tap(260, 160, 1); in.touch = 1; in.tx = 250; in.ty = 90; step(3); }
 	if (!strcmp(sc, "link")) { gLinkAvail = 1; browse(4); }

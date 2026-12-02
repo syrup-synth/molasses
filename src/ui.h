@@ -1,4 +1,4 @@
-// Molasses UI: drawn in software into two 0xRRGGBB buffers (top 400x240, bottom 320x240), so the 3DS and the
+// Butter UI: drawn in software into two 0xRRGGBB buffers (top 400x240, bottom 320x240), so the 3DS and the
 // web page show exactly the same screens. Key bits match libctru's KEY_* values.
 #ifndef MOLASSES_UI_H
 #define MOLASSES_UI_H
@@ -42,6 +42,12 @@ int platSessWrite(int slot, const void* buf, int len);  // 1 = saved
 int platSessTitle(int slot, char* title16);             // 1 = there's a session there (its title, maybe empty)
 int platSessDelete(int slot);
 int platTextInput(const char* hint, char* buf, int max);   // a keyboard: 1 = entered
+// SD WAVETABLES & WAV EXPORT (weak defaults in ui.c; 3DS uses sdmc:/3ds/butter/wavetables/ and exports/)
+int platWavList(int idx, char* name32);                    // idx 0..63: 1 = exists (writes filename), 0 = end
+int platWavRead(int idx, void* buf, int max);              // read raw .wav file into buf: bytes read (0 = error)
+int platExportOpen(const char* name);                      // open output .wav file in exports/: 1 = ok
+int platExportWrite(const void* buf, int len);             // stream bytes to open export: 1 = ok
+int platExportClose(void);                                 // close export file: 1 = ok
 extern int gCanQuit, gQuit;
 void uiMenu(void);   // open the START menu (the platforms do when Molasses starts)   // the platform can quit (the 3DS): the menu's QUIT sets gQuit
 

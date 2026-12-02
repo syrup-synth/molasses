@@ -4,3 +4,7 @@ build/
 *.elf
 *.smdh
 *.map
+# macOS sidecar files (exFAT drives)
+._*
+.DS_Store
+.agent-queue/

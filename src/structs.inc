@@ -116,8 +116,9 @@ static void stStart(Voice* v, const float* P) {   // a hit: envelopes up, phases
 	float at = envAtk(P[P_AATK]); if (s == S_CHORD) at += rngT(m[4], 0.001f, 2.f);
 	if (s == S_SHAKER) at += m[5] * 0.03f;
 	v->aInc = 1.f / (at * SR); if (v->aInc > 1.f / 24.f) v->aInc = 1.f / 24.f;
-	v->aE = 0; v->aSt = 0; v->aSh = v->aShP = 0; v->aDecC = coefA(envDec(P[P_ADEC]), 1); v->aCurv = P[P_ACURV];
-	v->aDecMul = mm_exp2((P[P_ADEC] - 0.5f) * 4.f);
+	float relM = mm_exp2((clampf(gPerfRel, 0.f, 1.f) - 0.5f) * 4.f);
+	v->aE = 0; v->aSt = 0; v->aSh = v->aShP = 0; v->aDecC = coefA(envDec(P[P_ADEC]) * relM, 1); v->aCurv = P[P_ACURV];
+	v->aDecMul = mm_exp2((P[P_ADEC] - 0.5f) * 4.f) * relM;
 	v->sbAt = 0; v->sbRnd = 0;
 	if (s == S_CLAP || s == S_CLAPR) { v->sbCnt = (s == S_CLAP ? 2 + pstep(m[0], 5) : 1 + pstep(m[0], 8)); v->sbLeft = v->sbCnt; }
 }
@@ -135,7 +136,7 @@ static void stCtrl(Voice* v) {   // control rate: rates and coefficients from th
 		sk[0] = coefA(0.003f, 1); sk[1] = hzK(7000.f);
 		break; }
 	case S_808: {
-		v->relT = 0.02f + m[7] * m[7] * 3.f;
+		v->relT = (0.02f + m[7] * m[7] * 3.f) * mm_exp2((clampf(gPerfRel, 0.f, 1.f) - 0.5f) * 4.f);
 		float fa = f * cpow2(-m[5] * 12.f * ph); v->peC = coefA(0.03f, CTRL);
 		inc[0] = LIM(fa / SR); inc[1] = LIM(fa * 2.f / SR); v->fpos2 = m[4] * (TFR - 1);
 		svfSet(v, 8, 60.f * mm_exp2(m[6] * 7.f), 0.2f);
@@ -148,7 +149,7 @@ static void stCtrl(Voice* v) {   // control rate: rates and coefficients from th
 		svfSet(v, 8, 150.f * mm_exp2(1.f + m[2] * 6.5f * fe + (1.f - m[2]) * 4.f), 0.35f);
 		break; }
 	case S_CHORD: {
-		v->relT = rngT(m[5], 0.02f, 4.f);
+		v->relT = rngT(m[5], 0.02f, 4.f) * mm_exp2((clampf(gPerfRel, 0.f, 1.f) - 0.5f) * 4.f);
 		const signed char* C = CHORDS[pstep(m[0], 6)];
 		for (int k = 0; k < 4; k++) inc[k] = LIM(f * cpow2((float)C[k] + (k & 1 ? 1.f : -1.f) * m[1] * 0.25f * (float)(k + 1) * 0.5f) / SR);
 		svfSet(v, 8, 80.f * mm_exp2(m[2] * 8.f + m[7] * 2.f * (v->hitVel - 0.5f) * 2.f), m[3] * 0.92f);

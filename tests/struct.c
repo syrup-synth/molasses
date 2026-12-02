@@ -5,7 +5,7 @@
 #include "../src/engine.h"
 static float L[80000], R[80000];
 static int bad;
-extern long gHitLog[256]; extern int gHitN;
+extern long gHitLog[256]; extern float gHitVel[256]; extern int gHitN;
 static void check(int ok, const char* what) { printf("%-52s %s\n", what, ok ? "ok" : "FAIL"); bad += !ok; }
 static void clean808(void) { engStructPick(0, 2); float* q = gSong.p[0]; q[P_M1] = 1.f; q[P_M1 + 2] = 0; q[P_M1 + 3] = 0; q[P_M1 + 5] = 0; q[P_M1 + 6] = 1.f; q[P_TABLE] = 0; q[P_POS] = 0; }
 static void fresh(void) { gSong.magic = 0; engInit(32728); gSong.m[M_DLY] = 0; gSong.m[M_VERB] = 0; gSong.m[M_VOL] = 1; }
@@ -85,12 +85,73 @@ int main(void) {
 	  static short wt[2048 * 8]; for (int c = 0; c < 8; c++) for (int i = 0; i < 2048; i++) wt[c * 2048 + i] = (short)(20000.f * sinf(6.2832f * (c + 1) * i / 2048.f));
 	  engUserTableFromPcm(0, wt, 2048 * 8); int z0 = 0, z15 = 0; for (int i = 1; i < TLEN; i++) { z0 += gTables[NTAB9][0][i - 1] < 0 && gTables[NTAB9][0][i] >= 0; z15 += gTables[NTAB9][15][i - 1] < 0 && gTables[NTAB9][15][i] >= 0; }
 	  printf("  wavetable file: frame 1 crosses %d, frame 16 crosses %d\n", z0, z15); check(z0 <= 1 && z15 >= 7, "a .wav wavetable into USER 1"); }
-	// DRIFT: hits move off the grid, but only a little
-	{ fresh(); gSong.p[0][P_DRIFT] = 1.f; engSetBpm(120);
-	  for (int i = 0; i < 16; i++) { gSong.pat[0].s[0][i].on = i % 4 == 0; } for (int t = 1; t < NTRK; t++) for (int i = 0; i < NSTEP; i++) gSong.pat[0].s[t][i].on = 0;
-	  long base = (long)engSampleClock(); gHitN = 0; engTransport(1); engRenderF(L, R, 66000); engRenderF(L, R, 66000); float sps = 32728.f * 60.f / 120.f / 4.f; int hits = 0, off = 0; float worst = 0;
-	  for (int k = 0; k < gHitN; k++) { float st = (float)(gHitLog[k] - base) / sps, ph = st - 4.f * floorf(st / 4.f + 0.5f); hits++; if (fabsf(ph) > 0.02f) off++; if (fabsf(ph) > worst) worst = fabsf(ph); }
-	  printf("  drift: %d hits, %d off the grid, worst %.2f steps\n", hits, off, worst); check(hits >= 6 && off >= 2 && worst < 0.3f, "DRIFT"); engTransport(0); }
+	// DRIFT: hits move off the grid and wander in velocity, bounded (and stay exact at DRIFT = 0)
+	{ fresh(); gSong.p[0][P_DRIFT] = 0.f; engSetBpm(120);
+	  for (int i = 0; i < 16; i++) { gSong.pat[0].s[0][i].on = i % 4 == 0; gSong.pat[0].s[0][i].vel = 96; } for (int t = 1; t < NTRK; t++) for (int i = 0; i < NSTEP; i++) gSong.pat[0].s[t][i].on = 0;
+	  gHitN = 0; engTransport(1); engRenderF(L, R, 66000); float v0min = 2.f, v0max = 0.f;
+	  for (int k = 0; k < gHitN; k++) { if (gHitVel[k] < v0min) v0min = gHitVel[k]; if (gHitVel[k] > v0max) v0max = gHitVel[k]; }
+	  engTransport(0);
+	  gSong.p[0][P_DRIFT] = 1.f;
+	  long base = (long)engSampleClock(); gHitN = 0; engTransport(1); engRenderF(L, R, 66000); engRenderF(L, R, 66000); float sps = 32728.f * 60.f / 120.f / 4.f; int hits = 0, off = 0; float worst = 0, vmin = 2.f, vmax = 0.f;
+	  for (int k = 0; k < gHitN; k++) { float st = (float)(gHitLog[k] - base) / sps, ph = st - 4.f * floorf(st / 4.f + 0.5f); hits++; if (fabsf(ph) > 0.02f) off++; if (fabsf(ph) > worst) worst = fabsf(ph);
+	    if (gHitVel[k] < vmin) vmin = gHitVel[k];
+	    if (gHitVel[k] > vmax) vmax = gHitVel[k]; }
+	  printf("  drift: %d hits, %d off-grid (worst %.2f st), vel %.2f..%.2f (at 0: %.2f..%.2f)\n", hits, off, worst, vmin, vmax, v0min, v0max);
+	  check(hits >= 6 && off >= 2 && worst < 0.3f && (v0max - v0min) < 1e-4f && (vmax - vmin) > 0.15f && vmin >= 0.08f && vmax <= 1.f, "DRIFT (timing + velocity)"); engTransport(0); }
+	// V.THRS (velocity threshold): soft hit below cutoff stays at base pitch, hard hit above shifts up
+	{ fresh(); clean808();
+	  gSong.p[0][P_V1D] = 1.f / (NMT - 1); gSong.p[0][P_V1A] = 1.f; gSong.p[0][P_VTHRS] = 0.7f;
+	  engAudition(0, 0.4f); engRenderF(L, R, 16000); float fSoft = pitchHz(2000, 14000);
+	  fresh(); clean808();
+	  gSong.p[0][P_V1D] = 1.f / (NMT - 1); gSong.p[0][P_V1A] = 1.f; gSong.p[0][P_VTHRS] = 0.7f;
+	  engAudition(0, 1.0f); engRenderF(L, R, 16000); float fHard = pitchHz(2000, 14000);
+	  printf("  V.THRS 70%%: vel 0.4 -> %.0f Hz, vel 1.0 -> %.0f Hz\n", fSoft, fHard);
+	  check(fHard > fSoft * 1.3f, "V.THRS velocity threshold"); }
+	// A.SPD (aftertouch slew): instant vs smoothed pressure ramp
+	{ fresh(); clean808();
+	  gSong.p[0][P_P1D] = 1.f / (NMT - 1); gSong.p[0][P_P1A] = 0.75f; gSong.p[0][P_ASPD] = 0.f;
+	  gPress[0] = 1.f; engAudition(0, 1.f); engRenderF(L, R, 4000); float fInst = pitchHz(500, 3500);
+	  fresh(); clean808();
+	  gSong.p[0][P_P1D] = 1.f / (NMT - 1); gSong.p[0][P_P1A] = 0.75f; gSong.p[0][P_ASPD] = 0.85f;
+	  gPress[0] = 1.f; engAudition(0, 1.f); engRenderF(L, R, 24000); float fEarly = pitchHz(500, 3500), fLate = pitchHz(18000, 23000);
+	  gPress[0] = 0.f;
+	  printf("  A.SPD: inst %.0f Hz, slew early %.0f -> late %.0f Hz\n", fInst, fEarly, fLate);
+	  check(fEarly < fInst * 0.6f && fLate > fEarly * 1.4f, "A.SPD aftertouch slew"); }
+	// Mod Env DELAY + 2nd target (M.DEL, M.DST2, M.AMT2)
+	{ fresh(); clean808();
+	  gSong.p[0][P_MDEST2] = 1.f / NMDEST; gSong.p[0][P_MAMT2] = 0.75f;   // 2nd target = PITCH +50% (+2 oct)
+	  gSong.p[0][P_MDEL] = 0.65f; gSong.p[0][P_MATK] = 0.f; gSong.p[0][P_MDEC] = 0.9f;
+	  engAudition(0, 1.f); engRenderF(L, R, 24000); float fPre = pitchHz(500, 4000), fPost = pitchHz(14000, 22000);
+	  printf("  M.ENV2 + M.DEL: pre-delay %.0f Hz, post-delay %.0f Hz\n", fPre, fPost);
+	  check(fPost > fPre * 1.5f, "Mod Env DELAY + 2nd target"); }
+	// WT scan retrigger ON (RETR) vs OFF (FREE)
+	{ static float a1[2048], a2[2048];
+	  fresh(); gSong.p[0][P_WAVE] = 1.f; gSong.p[0][P_BODY] = 0; gSong.p[0][P_NOISE] = 0; gSong.p[0][P_CLICK] = 0;
+	  gSong.p[0][P_TABLE] = 5.f / (NTAB - 1); gSong.p[0][P_POS] = 0.f; gSong.p[0][P_SCAN] = 1.f; gSong.p[0][P_STIME] = 0.4f; gSong.p[0][P_O1SMODE] = 3.f / (NSMODE - 1);
+	  gSong.p[0][P_WTFREE] = 0.f;
+	  engAudition(0, 1.f); engRenderF(L, R, 2048); memcpy(a1, L, sizeof(a1)); engRenderF(L, R, 20000);
+	  engAudition(0, 1.f); engRenderF(L, R, 2048); memcpy(a2, L, sizeof(a2));
+	  float dRetr = 0; for (int i = 0; i < 2048; i++) dRetr += fabsf(a1[i] - a2[i]); dRetr /= 2048.f;
+	  gSong.p[0][P_WTFREE] = 1.f;
+	  engRenderF(L, R, 20000);
+	  engAudition(0, 1.f); engRenderF(L, R, 2048); memcpy(a1, L, sizeof(a1)); engRenderF(L, R, 12000);
+	  engAudition(0, 1.f); engRenderF(L, R, 2048); memcpy(a2, L, sizeof(a2));
+	  float dFree = 0; for (int i = 0; i < 2048; i++) dFree += fabsf(a1[i] - a2[i]); dFree /= 2048.f;
+	  printf("  WT SCAN.R diff: RETR %.5f, FREE %.4f\n", dRetr, dFree);
+	  check(dRetr < 0.002f && dFree > 0.02f, "WT scan retrigger RETR vs FREE"); }
+	// 32 scales: strictly ascending valid MIDI notes across all 16 pads
+	{ int ok = 1;
+	  for (int sc = 0; sc < NSCALE; sc++) {
+		int prev = 0;
+		for (int p = 0; p < 16; p++) {
+			int nt = engScaleNote(sc, 0, 5, p);
+			if (nt < 1 || nt > 127 || (p > 0 && nt < prev)) ok = 0;
+			prev = nt;
+		}
+	  }
+	  int h0 = engScaleNote(22, 0, 5, 0), h2 = engScaleNote(22, 0, 5, 2), f1 = engScaleNote(31, 0, 5, 1);
+	  printf("  32 scales: HIRAJOSH C=%d Eb=%d, 5TH INT G=%d\n", h0, h2, f1);
+	  check(ok && NSCALE == 32 && h0 == 60 && h2 == 63 && f1 == 67, "32 scales valid and ordered"); }
 	printf(bad ? "STRUCT: %d FAILED\n" : "structures ok\n", bad);
 	return bad != 0;
 }

@@ -31,8 +31,8 @@ include $(DEVKITARM)/3ds_rules
 #     - icon.png
 #     - <libctru folder>/default_icon.png
 #---------------------------------------------------------------------------------
-TARGET		:=	molasses
-APP_TITLE	:=	Molasses
+TARGET		:=	butter
+APP_TITLE	:=	Butter
 APP_DESCRIPTION	:=	Wavetable drum machine
 APP_AUTHOR	:=	Syrup
 BUILD		:=	build

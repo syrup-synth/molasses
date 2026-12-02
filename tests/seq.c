@@ -1,6 +1,7 @@
 // Phase 2 sequencer: 128 steps, 1/1 .. 1/64 note lengths, rolls up to 8, GATE note-offs, RANDOM in blocks,
 // STUT, per-track swing and DICE
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <math.h>
 #include "../src/engine.h"
@@ -42,5 +43,37 @@ int main(void) {
 	// DICE 50%: about half the hits
 	clearAll(); gSong.p[0][P_DICE] = 1.f / 3; gSong.p[0][P_LEN] = 127.f / 127; for (int i = 0; i < 128; i++) on(0, i);
 	hitsFrom((int)(sps * 128) - 10); printf("  dice 50%%: %d of 128\n", gHitN); check(gHitN > 40 && gHitN < 88, "DICE");
+	// LEN x2 (engTrackDouble): doubles length, copies steps, notes, slides and P-locks; clear-by-param leaves other locks
+	clearAll(); gSong.nlocks[0] = 0;
+	Step* s2 = on(0, 2); s2->vel = 111; s2->note = 64; s2->slide = 1;
+	engLockSet(0, 0, 2, P_FCUT, 0.25f); engLockSet(0, 0, 2, P_POS, 0.75f);
+	int nlen = engTrackDouble(0, 0);
+	const Step* d2 = &gSong.pat[0].s[0][18];
+	Lock* lf = engLockFind(0, 0, 18, P_FCUT); Lock* lp = engLockFind(0, 0, 18, P_POS);
+	check(nlen == 32 && engTrackLen(0) == 32 && d2->on && d2->vel == 111 && d2->note == 64 && d2->slide == 1 && lf && lp && abs((int)lf->val - 64) <= 1, "LEN x2 duplicates steps + locks");
+	engLockClear(0, 0, -1, P_FCUT);
+	check(!engParamHasLocks(0, 0, P_FCUT) && engParamHasLocks(0, 0, P_POS) && engLockFind(0, 0, 2, P_POS) && engLockFind(0, 0, 18, P_POS), "clear all locks for one parameter");
+	// Track Transpose (TRANSP +/-24 st) and non-destructive Q-TIZE (0..100%)
+	clearAll(); engTransport(0); gSong.m[M_DLY] = 0; gSong.m[M_VERB] = 0;
+	{ float* p = gSong.p[0]; p[P_WAVE] = 0; p[P_NOISE] = 0; p[P_CLICK] = 0; p[P_BODY] = 1.f; p[P_SHAPE] = 0; p[P_DROP] = 0; p[P_DECAY] = 0.85f; p[P_TUNE] = 0.5f; p[P_LEVEL] = 0.85f; p[P_STRUCT] = 0; }
+	on(0, 0);
+	gSong.p[0][P_TRINIT] = 1.f; gSong.p[0][P_TRANSP] = 0.5f;   // 0 st
+	engRenderF(L, R, 32768); hitsFrom(8192);
+	int z0 = 0;
+	for (int i = 1000; i < 5000; i++) if (L[i - 1] < 0 && L[i] >= 0) z0++;
+	engTransport(0); engRenderF(L, R, 32768);
+	gSong.p[0][P_TRANSP] = 36.f / 48.f;   // +12 st
+	hitsFrom(8192);
+	int zUp = 0;
+	for (int i = 1000; i < 5000; i++) if (L[i - 1] < 0 && L[i] >= 0) zUp++;
+	printf("  TRANSP zc: 0st=%d, +12st=%d\n", z0, zUp);
+	check(z0 > 10 && zUp > z0 * 1.8f && zUp < z0 * 2.2f, "track TRANSP +12 st doubles step pitch");
+	// Non-destructive Q-TIZE: step 4 nudged late (+40); Q-TIZE=0 keeps nudge, Q-TIZE=1 pulls to grid without altering st->nudge
+	clearAll(); gSong.p[0][P_TRANSP] = 0.5f; on(0, 4)->nudge = 40;
+	gSong.p[0][P_QTIZE] = 0.f; long t0a = hitsFrom((int)(sps * 10)); long tRaw = gHitN > 0 ? gHitLog[0] - t0a : -1;
+	gSong.p[0][P_QTIZE] = 1.f; long t0b = hitsFrom((int)(sps * 10)); long tQt = gHitN > 0 ? gHitLog[0] - t0b : -1;
+	long wantGrid = (long)(4.0 * sps + 0.5);
+	printf("  Q-TIZE step 4 (nudge=+40): raw=%ld, qt100=%ld, grid=%ld, nudge=%d\n", tRaw, tQt, wantGrid, gSong.pat[0].s[0][4].nudge);
+	check(tRaw > wantGrid + 800 && labs(tQt - wantGrid) <= 2 && gSong.pat[0].s[0][4].nudge == 40, "non-destructive Q-TIZE pulls nudge to grid");
 	return fails != 0;
 }

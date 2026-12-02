@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>Molasses</title>
+<title>Butter</title>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
   html, body { margin: 0; background: #0b0704; color: #f2dcc0; font: 12px/1.2 ui-monospace, Menlo, monospace; touch-action: none; overscroll-behavior: none; }
@@ -48,18 +48,18 @@
   </div>
   <div id="keys">keys: arrows = D-pad, K = A, J = B, I = X, U = Y, Q / E = L / R, Enter = START, Shift = SELECT, WASD = circle pad</div>
 </div>
-<div id="go"><h1>MOLASSES</h1><p>wavetable + synth drum machine</p><div class="b" id="gob">TAP TO START</div></div>
+<div id="go"><h1>BUTTER</h1><p>wavetable + synth drum machine</p><div class="b" id="gob">TAP TO START</div></div>
 <script>
 const WASM = "%WASM%";
 let M, mem, held = 0, keyHeld = 0, touch = 0, tx = 0, ty = 0, cx = 0, cy = 0, kx = 0, ky = 0, ctx, node, saveT = 0;
 const topCx = document.getElementById('top').getContext('2d'), botCx = document.getElementById('bot').getContext('2d');
 const topImg = topCx.createImageData(400, 240), botImg = botCx.createImageData(320, 240);
-const KEY = 'molasses-song-v1';
+const KEY = 'butter-song-v1';
 
 async function boot() {
   const bin = Uint8Array.from(atob(WASM), c => c.charCodeAt(0));
   // SESSIONS: localStorage, one key a slot (and its title beside it, so the list doesn't decode them all)
-  const SK = n => 'molasses-session-' + n, cstr = (p, max) => { const b = new Uint8Array(mem.buffer, p, max || 64); let s = ''; for (let i = 0; i < b.length && b[i]; i++) s += String.fromCharCode(b[i]); return s; };
+  const SK = n => 'butter-session-' + n, cstr = (p, max) => { const b = new Uint8Array(mem.buffer, p, max || 64); let s = ''; for (let i = 0; i < b.length && b[i]; i++) s += String.fromCharCode(b[i]); return s; };
   const putStr = (p, s, max) => { const b = new Uint8Array(mem.buffer, p, max + 1); let i = 0; for (; i < s.length && i < max; i++) b[i] = s.charCodeAt(i) & 127; b[i] = 0; };
   const env = {
     sessRead: (slot, p, max) => { try { const s = localStorage.getItem(SK(slot)); if (!s) return 0; const b = Uint8Array.from(atob(s), c => c.charCodeAt(0)); const n = Math.min(b.length, max); new Uint8Array(mem.buffer, p, n).set(b.subarray(0, n)); return n; } catch (e) { return 0; } },

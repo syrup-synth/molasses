@@ -1,11 +1,11 @@
-# Molasses: design document
+# Butter: design document
 
 Matt's feature list for a 3DS drum and groove synth: CyDrums' best ideas, plus fixes for what holds CyDrums back. Each item has a status:
 
-- ✅ = in Molasses now
+- ✅ = in Butter now
 - 🔨 = being built
 - ⬜ = not started
-- ↔ = Molasses does it differently, and why
+- ↔ = Butter does it differently, and why
 
 Last checked: 2 Dec 2026 (the cockpit and MOLA engine).
 
@@ -19,9 +19,10 @@ Also in docs/: UI.md (the screen spec), SIGNAL_FLOW.md, PAGES.md, STRUCTURES.md 
 | Start / end position, scan speed | ✅ | POS is where the scan settles, SCAN is how far it travels, SWEEP / SPEED is how fast. |
 | Scan curve (linear / exp / log) | ✅ | 16 scan modes per oscillator, including FWD, EXP and LOG. |
 | Scan direction (fwd, rev, ping-pong, one-shot, loop) | ✅ | FWD / REV are one-shot, SAW / RAMP loop, TRI is ping-pong. Also SINE, RANDOM, SMOOTH, STEP 2–8 and BOUNCE. |
-| User wavetables | ✅ | 4 USER tables, saved with the session. OSC > USER samples 1 s of the input into one. The engine also takes a .wav's cycles (2048 or 256 long); an SD file picker is ⬜. |
+| User wavetables | ✅ | 4 USER tables, saved with the session. `OSC > USER` samples mic/line-in; `OSC > RESMP` resamples 1 s of live output; `OSC > SD WT` (and `SELECT > WAV & SD`) picks `.wav` files (8/16/24-bit PCM or 32-bit float, mono/stereo) from `sdmc:/3ds/butter/wavetables/`. |
 | Tick oscillator, 1–20 ms | ✅ | TICK, T.TONE and T.DEC on the O2 page. |
-| Tick shapes (pulse, saw, burst, HF click) | 🔨 | The TICK RIM structure has all four. The TICK layer is still a sine. |
+| Tick shapes (pulse, saw, burst, HF click) | ✅ | T.TYPE on OSC > TICK (SINE, PULSE, H.SAW, BURST, CLICK), matching TICK RIM. Expanding to CyDrums' full 10 shapes (RECT, F.SAW, CHEB, GAUS, RAPID, p.170) is ⬜. |
+| Wavetable scan Retrigger ON/OFF | ✅ | `MOD > 4D+ > SCAN.R`: `RETR` (retriggers per hit) or `FREE` (free-running scan clock across hits so hats/perc evolve continuously). |
 | Noise colours (white, pink, brown, band-pass / resonant) | ✅ | N.TYPE: WHITE PINK BROWN PURPLE RES. MODE adds LP / BP / HP, GB chip noise, 808 metal and bell. |
 | 16–22 Sound Structures with 6–8 macros | ✅ | STR-01 to STR-22 follow docs/STRUCTURES.md, plus 8 extras. Each has 8 named macros and a signal-flow diagram. |
 | Filter (LPF, HPF, BPF, notch, shelves) | ✅ | LPF HPF BPF LSF HSF PEQ NOTCH. |
@@ -34,9 +35,9 @@ Also in docs/: UI.md (the screen spec), SIGNAL_FLOW.md, PAGES.md, STRUCTURES.md 
 | Feature | Status | Notes |
 | --- | --- | --- |
 | Touch velocity (tap height) and pressure (slide while held) | ✅ | Matrix 4D mode. |
-| Velocity → 2 targets | ✅ | MOD > VEL. |
-| Pressure → 2 targets | ✅ | MOD > PRESS. Sources are MIDI poly aftertouch, channel pressure and 4D pad slides. |
-| Loopable mod envelope / LFO | ✅ | MOD > M.ENV: ONE or LOOP. One target; a second is ⬜. |
+| Velocity → 2 targets | ✅ | `MOD > VEL` + Velocity threshold (`MOD > 4D+ > V.THRS`, p.62 — mod fires only above cutoff). |
+| Pressure → 2 targets | ✅ | `MOD > PRESS` + Aftertouch slew (`MOD > 4D+ > A.SPD`, p.63 — 10 ms–1.2 s smoothing to eliminate resistive touchscreen jitter). |
+| Loopable mod envelope / LFO | ✅ | `MOD > M.ENV` (`ONE` / `LOOP`, `M.DEC`, `M.DST`, `M.AMT`) + `MOD > M.ENV+` (`M.ATK`, `M.DEL` delay up to 2 s, and 2nd target `M.DST2` / `M.AMT2`). |
 | 40+ targets | ✅ | 65 targets. |
 | Gyro / accelerometer → pressure or macro | ⬜ | Shake-to-mutate already uses the accelerometer. TILT as a pressure source is planned. |
 
@@ -48,15 +49,18 @@ Also in docs/: UI.md (the screen spec), SIGNAL_FLOW.md, PAGES.md, STRUCTURES.md 
 | Track 8 mono or 4-voice poly (chords) | ✅ | The POLY CHORD structure plays 4 voices from one note on any track. P-lock CHORD per step for changes. |
 | Choke groups | ✅ | CHOKE A / B / C. |
 | Glide / legato | ✅ | SND > MAC+ and CFG > VOICE. SLIDE steps glide; 808 SUB slides on its own. |
-| Scale quantization for melodic tracks | ✅ | The pads' NOTES mode has 12 scales, a key and an octave. |
-| 2 insert FX buses, 16–20 effects | ✅ | 22 effects. INS 1 into INS 2 in series is ⬜. |
-| Global reverb send | ✅ | SEND to the Rings reverb and the tape delay. |
+| Scale quantization for melodic tracks | ✅ | `NOTES` mode and `CFG > VOICE` now include 32 scales (all 12 originals + Raga 1–3, Arabic, Spanish, Gypsy, Min Gypsy, Egyptian, Hawaiian, Pelog, Hirajoshi, In-Sen, Iwato, Kumoi, Miyako, Ryukyu, Chinese, Whole Tone, Dim WH, 5th Int.). |
+| 2 insert FX buses, 16–20 effects | ✅ | 22 effects + all 5 CyDrums EFX bus routing topologies on `EFX > ROUTE` (`PAR`, `SER` with `INS 1 -> INS 2`, `SER-M`, `PAR-M`, `SPLIT` with `INS 2` dry of reverb) synced to the top-screen diagram. |
+| Global reverb send | ✅ | SEND to the Rings reverb and tape delay, plus Reverb `LO CUT` (`EFX > ROUTE > RV.LO`, 40 Hz–1.28 kHz). `PRE/POST` mute (p.78) is ⬜. |
 | Sidechain compressor | ✅ | SC key tracks duck everything else. Per-target ducking (any track → any track) is ⬜. |
 | Mic / line-in through inserts, reverb and sidechain | ✅ | EFX > EXT: level, bus (DRY / E1 / E2, 12-bit), send. Headset mic works on the jack. |
 | Master filter | ✅ | MF page. |
 | Master compressor / limiter | ✅ | MIX > MASTER > COMP: GLUE up to hard. |
-| VariSpeed | ✅ | SONG page VARI. |
-| Snip Loop (beat repeat) | ↔ | Hold X: loops the sequencer's last 1/4 to 1/32 (L + X sets it). It's not an audio buffer. |
+| VariSpeed | ✅ | SONG page VARI and circle pad X bend tempo (-50%..+100%). `MIX > PERF > VARI.P` switches `TEMPO` (tempo only) vs `TAPE` (pitch-linked ±1 octave tape deck across all engines). |
+| Snip Loop (beat repeat) | ✅ | True 1-bar stereo audio-buffer Snip Loop (`EFX > SNIP` + hold `X` from any tab): captures live post-FX audio (reverb, inserts, 303), repeats `1/1`–`1/128` with click-free wrap crossfade, `DEPTH` slice gate, and `BAL` (`D63..CTR..W63`); hold `X` + D-pad shifts slice length live. (`SONG` page keeps sequencer `STUTTER`.) |
+| Performance macros (Release All, Length All, Mute Bus) | ✅ | `MIX > PERF`: `REL.ALL` (25%–400% live decay/release scale), `LEN.ALL` (1%–100% live track length shrink), `MUTE.B` (`OFF`/`IN 1`/`IN 2`/`SEND`/`ALL` cuts FX input while tails ring out), and `VARI.P` (`TEMPO`/`TAPE`). |
+| Global Mute & audition-while-muted mode | ✅ | Tap = per-pattern mute (`MUTE`), Hold or `L + tap` = Global Mute (`GLOB`, amber — persists across pattern switches), `Y + tap` = `SOLO`. `MIX > TEMPO > M.MODE` switches `PTN` (pads still play while muted) vs `SND` (all sound silent). |
+| Per-pattern volume | ⬜ | Level-match patterns in `SONG` mode (p.20). |
 
 ## 4. Step sequencer and generative tools
 
@@ -64,12 +68,15 @@ Also in docs/: UI.md (the screen spec), SIGNAL_FLOW.md, PAGES.md, STRUCTURES.md 
 | --- | --- | --- |
 | 128 steps (8 pages × 16) | ✅ | Per-track length and note length (polymeters). |
 | Step and real-time recording, tied notes | ✅ | Count-in and click. GATE / step OFF TIM give long notes. |
-| P-lock any parameter, including the wavetable | ✅ | In step edit every sound knob locks, TABLE included, so one track can play a kit. |
+| P-lock any parameter, including the wavetable | ✅ | Direct step edit (`L + tap step`), real-time motion recording (turn dials while `REC` + `PLAY`, restoring base value on release), amber dial lock dot, and `B + tap dial` to clear all locks for one parameter. |
+| Duplicate & extend sequence (`×2`), copy page, swap/move tracks | 🔨 | `CFG > EDIT` has `LEN x2` (doubles length copying steps, notes, slides & P-locks), `LEN /2`, and `CLR LCK`. Copy page & swap/move tracks are ⬜. |
+| Track transpose (`TRANSP` ±24 st) | ✅ | `CFG > GROOVE > TRANSP`: shifts sequenced notes ±24 semitones (and `CH 1-8` MIDI OUT notes) non-destructively; bipolar dial, P-lockable. |
+| Non-destructive per-track `Q-TIZE` (0–100%) | ✅ | `CFG > GROOVE > Q-TIZE`: scales recorded step `nudge` toward the grid live on playback without overwriting stored micro-timing. |
 | Ratchets (2, 3, 4, 6, 8) | ✅ | ROLL 1–8. |
 | Nudge (micro-timing) | ✅ | ±45% of a step. |
 | Probability | ✅ | 0–100% per step, plus Elektron-style trig conditions. |
 | Track swing | ✅ | |
-| Humanize (timing and velocity drift) | 🔨 | CFG > GEN > DRIFT does timing. Velocity drift is ⬜. |
+| Humanize (timing and velocity drift) | ✅ | CFG > GEN > DRIFT humanizes both timing and velocity per hit. |
 | Mutate / randomize | ✅ | FUNC > RANDOM, CFG > MUTATE, or shake. |
 | Pattern reload safety net | ✅ | MARK, then RELOAD or hold Y. |
 
@@ -83,7 +90,8 @@ Also in docs/: UI.md (the screen spec), SIGNAL_FLOW.md, PAGES.md, STRUCTURES.md 
 | 7 parameter pages (CFG OSC SND FLT MOD AMP EFX) | ✅ | The cockpit: those 7 plus MIX, each in sub-pages. |
 | 4 big dials per sub-page | ✅ | |
 | 2×8 pad grid: steps / mute / velocity pads | ✅ | STEP, MUTE (Y = solo), 4D. |
-| Hardware shortcuts (L p-lock, Y FUNC, X snip, circle pad vari / filter, D-pad rolls) | ✅ | The doc's button map; holding a step, the D-pad nudges and rolls it. |
+| Hardware shortcuts (L p-lock, Y FUNC, X snip, circle pad vari / filter, D-pad rolls) | ✅ | Holding a step, the D-pad nudges and rolls it. Holding a 4D pad + D-pad triggers live clock-synced rolls (`1/8`–`1/64` + triplets); `L + tap 4D pad` (and `HOLD` in `PADS > NOTES`) latches notes/chords & pressure until tapped again or `B` pressed. |
+| Cockpit `MIX` thick vertical faders | ✅ | `MIX > FADERS`: all 8 thick vertical track faders with integrated live meters, caps, and mute/solo badges right in the cockpit. |
 
 ## 6. Storage and connectivity
 
@@ -91,10 +99,10 @@ Also in docs/: UI.md (the screen spec), SIGNAL_FLOW.md, PAGES.md, STRUCTURES.md 
 | --- | --- | --- |
 | Save / load projects | ✅ | 16 sessions from the START menu. |
 | Save patterns, kits, patches (with tags), EFX chains | ⬜ | Kits are presets only for now. |
-| WAV export / stems / resample to wavetable | ⬜ | |
+| WAV export / stems / resample to wavetable | ✅ | `SELECT > WAV EXPORT & SD TABLES` exports 2-bar/4-bar stereo 16-bit WAV mixes and solo track stems to `sdmc:/3ds/butter/exports/`; `OSC > RESMP` resamples live output directly into `USER 1–4`. |
 | Wireless MIDI | ✅ | RTP-MIDI and UDP over Wi-Fi, IR adapter, Web MIDI, clock in and out, SYRUP LINK. |
 | Single-channel drum map (ch 10) | ✅ | GM notes, or C1 ROW (C1–G1 = tracks 1–8). |
-| Per-track MIDI channels (ch 1–8) | ⬜ | |
+| Per-track MIDI channels (ch 1–8) & editable note map | 🔨 | `LINK > NOTES > CH 1-8` maps MIDI channels 1–8 chromatically to tracks 1–8 (MIDI IN pitch + per-track pressure/aftertouch, MIDI OUT per-track channels + step notes). Custom per-track MIDI note map (p.151) is ⬜. |
 
 ---
 
@@ -221,3 +229,14 @@ Here is a focused, prioritized feature list tailored for a **Nintendo 3DS Drum &
 - **Sample rate:** the master reverb's lines scale with the running rate (the web runs at 44.1 / 48 kHz), so the room sounds the same as on the 3DS.
 - **Tests:** `-Wall -Wextra -Werror`, every step fails the run, and CI runs the whole suite again under ASan + UBSan (`SAN=1 sh tests/run.sh`).
 - **Not done, on purpose:** splitting engine.c / ui.c into more files (the `.inc` split already keeps structures and the cockpit apart; more files mostly adds headers), and per-instance state for the master FX (each exists once on the master bus; the inserts already keep their own state).
+
+## CyDrums manual audit (Rev.1, 2 Dec 2026)
+
+Reviewed the full 231-page Sonicware CyDrums manual (`TRK-020-UM-01-EN`) against the MOLA engine + cockpit and merged the missing items into sections 1–6 above. Highest-value next picks for Old 2DS hardware:
+
+1. **Real-time P-Lock motion recording** (p.97): write dial moves + 4D pressure onto passing steps while `REC` + `PLAY` is active.
+2. **5 EFX bus routing topologies + Reverb `LO CUT` / `PRE-POST` mute** (p.74–78): series (`INS 1 -> INS 2`), reverb in/out of MFX, and split `INS 2` dry of reverb, synced to the top-screen `EFX` diagram.
+3. **Duplicate & extend sequence (`×2` length)** + **`RELEASE ALL` / `LENGTH ALL` / `MUTE BUS`** performance macros (p.41, 114–116).
+4. **Cockpit D-Pad Roll on 4D pads** (p.30) + **Global Mute / audition-while-muted** (p.29, 153).
+5. **4D mod polish**: `V-THRS` (velocity threshold, p.62), `A-SPD` (aftertouch slew for resistive touch, p.63), and Mod Env `DELAY` (p.64).
+6. **Pitch-linked `VARI SPEED`** (±1 octave tape deck, p.115) & **1-bar audio-buffer Snip Loop** (p.81, ~512 KB stereo float buffer on 2DS).

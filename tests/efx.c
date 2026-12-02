@@ -45,5 +45,50 @@ int main(void) {
 	gSong.fx[FX_MFILT] = 0.15f; play(n); float lp = bright(0, n); gSong.fx[FX_MFILT] = 0.85f; play(n); float hp = bright(0, n); gSong.fx[FX_MFILT] = 0.5f; play(n); float off = bright(0, n);
 	printf("  master filter brightness: LP %.3f, open %.3f, HP %.3f\n", lp, off, hp);
 	check(lp < off * 0.5f && hp > off * 1.3f && !broken(n), "master filter");
+	// 5 EFX bus routing topologies: SER chains INS 1 -> INS 2
+	gSong.fx[FX_MFILT] = 0.5f;
+	gSong.p[0][P_BUS] = 0.5f;   // track 0 -> EFX 1
+	gSong.fx[FX_E1T] = 11.f / (NEFX - 1); gSong.fx[FX_E1A] = 0.8f; gSong.fx[FX_E1B] = 0.9f; gSong.fx[FX_E1C] = 0.8f;   // OVERDRIVE
+	gSong.fx[FX_E2T] = 16.f / (NEFX - 1); gSong.fx[FX_E2A] = 0.15f; gSong.fx[FX_E2B] = 0.1f; gSong.fx[FX_E2C] = 0.f;   // LOW PASS
+	gSong.mute = 0xFE;
+	gSong.opt[OPT_EFXRT] = EFXRT_PAR; play(n); float parB = bright(0, n);
+	gSong.opt[OPT_EFXRT] = EFXRT_SER; play(n); float serB = bright(0, n);
+	printf("  INS 1 -> INS 2 brightness: PAR %.3f, SER %.3f\n", parB, serB);
+	check(serB < parB * 0.5f && !broken(n), "EFX routing SER (INS 1 -> INS 2)");
+	// PAR-M: reverb bypasses MFX filter; SPLIT: EFX 2 tracks skip reverb; Reverb LO CUT trims bass
+	gSong.fx[FX_E1T] = 0; gSong.fx[FX_E2T] = 0; gSong.p[0][P_BUS] = 0; gSong.p[0][P_SEND] = 1.f;
+	gSong.m[M_VERB] = 1.f; gSong.m[M_VSIZE] = 0.8f; gSong.fx[FX_MFILT] = 0.15f;
+	gSong.opt[OPT_EFXRT] = EFXRT_PAR; engTransport(0); engRenderF(L, R, 60000); engAudition(0, 1.f); engRenderF(L, R, 40000); float tailParB = bright(18000, 38000);
+	gSong.opt[OPT_EFXRT] = EFXRT_PAR_M; engRenderF(L, R, 60000); engAudition(0, 1.f); engRenderF(L, R, 40000); float tailParMB = bright(18000, 38000);
+	printf("  reverb tail brightness under MFX LP: PAR %.4f, PAR-M %.4f\n", tailParB, tailParMB);
+	check(tailParMB > tailParB * 2.f, "EFX routing PAR-M (reverb bypasses MFX)");
+	gSong.fx[FX_MFILT] = 0.5f; gSong.p[0][P_BUS] = 1.f; gSong.m[M_VSIZE] = 0.35f;   // track 0 -> EFX 2
+	gSong.opt[OPT_EFXRT] = EFXRT_SPLIT; engRenderF(L, R, 90000); engAudition(0, 1.f); engRenderF(L, R, 40000); float tailSplit = rms(22000, 38000);
+	gSong.opt[OPT_EFXRT] = EFXRT_PAR; engRenderF(L, R, 90000); engAudition(0, 1.f); engRenderF(L, R, 40000); float tailWithRev = rms(22000, 38000);
+	printf("  EFX 2 reverb tail: PAR %.4f, SPLIT %.5f\n", tailWithRev, tailSplit);
+	check(tailWithRev > 0.01f && tailSplit < tailWithRev * 0.1f, "EFX routing SPLIT (INS 2 dry of reverb)");
+	// Reverb LO CUT: removes sub-bass energy from reverb return
+	gSong.p[0][P_BUS] = 0; gSong.opt[OPT_EFXRT] = EFXRT_PAR; gSong.m[M_VSIZE] = 0.8f;
+	gSong.opt[OPT_RVLC] = 0; engRenderF(L, R, 60000); engAudition(0, 1.f); engRenderF(L, R, 40000); float revFull = rms(18000, 38000);
+	gSong.opt[OPT_RVLC] = 100; engRenderF(L, R, 60000); engAudition(0, 1.f); engRenderF(L, R, 40000); float revCut = rms(18000, 38000);
+	printf("  reverb LO CUT tail: OFF %.4f, MAX %.4f\n", revFull, revCut);
+	check(revCut < revFull * 0.5f && !broken(40000), "reverb LO CUT");
+	// True 1-bar stereo audio-buffer Snip Loop (LENGTH 1/1..1/128, LOOP, DEPTH, BAL)
+	gSong.m[M_VERB] = 0; gSong.m[M_DLY] = 0; gSong.p[0][P_SEND] = 0; gSong.p[0][P_DECAY] = 0.85f;
+	engSetBpm(120); engTransport(0); gSnipOn = 0; gSnipDiv = 5; gSnipDepth = 1.f; gSnipBal = 1.f;
+	engRenderF(L, R, 60000);
+	engAudition(0, 1.f); engRenderF(L, R, 4091);   // capture 1/16 slice filled with sustained kick body
+	gSnipOn = 1; engRenderF(L, R, 60000);          // keep looping well past the dry kick's end
+	float snipFull = rms(40000, 58000);
+	gSnipDepth = 0.1f; engRenderF(L, R, 20000);
+	float snipGated = rms(4000, 18000);
+	gSnipDepth = 1.f; gSnipBal = 0.f; engRenderF(L, R, 20000);   // D63: 100% dry
+	float snipDry = rms(4000, 18000);
+	gSnipBal = 1.f; gSnipDiv = 10; engRenderF(L, R, 16000);      // 1/128 micro-loop live switch
+	int snipOk = !broken(16000);
+	gSnipOn = 0; engRenderF(L, R, 60000);
+	float snipOff = rms(40000, 58000);
+	printf("  SNIP LOOP rms: full %.4f, gated %.4f, dry %.5f, off %.5f\n", snipFull, snipGated, snipDry, snipOff);
+	check(snipFull > 0.03f && snipGated < snipFull * 0.6f && snipDry < 0.001f && snipOff < 0.001f && snipOk, "audio-buffer SNIP LOOP (capture, DEPTH, BAL, 1/128)");
 	return fails != 0;
 }

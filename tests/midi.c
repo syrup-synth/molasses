@@ -39,7 +39,33 @@ int main(void) {
 	engCountIn(1); int n = (int)(sps * 16) + 400; engRenderF(L, R, n);
 	int beats = 0; for (int i = 1; i < n; i++) if (fabsf(L[i]) > 0.2f && fabsf(L[i - 1]) <= 0.2f && (i < 50 || fabsf(L[i - 50]) < 0.01f)) beats++;
 	pk = 0; for (int i = 0; i < 2000; i++) if (fabsf(L[i]) > pk) pk = fabsf(L[i]);
-	printf("  count-in: click peak %.2f, playing %d at %.3f steps\n", pk, gPlaying, engPos16());
+	printf("  count-in: %d clicks, click peak %.2f, playing %d at %.3f steps\n", beats, pk, gPlaying, engPos16());
 	check(pk > 0.2f && gPlaying && fabs(engPos16() - 400.0 / sps) < 0.01, "count-in: clicks, then PLAY a bar later to the sample");
+	// CH 1-8 per-track MIDI mode: chromatic pitch & pressure per channel, chromatic MIDI OUT per track
+	engTransport(0); gSong.opt[OPT_CLICK] = 0; gSong.opt[OPT_MAP] = 2; gSong.opt[OPT_MIN] = 9; gSong.opt[OPT_MOUT] = 9;
+	engRenderF(L, R, 20000);
+	{ float* p = gSong.p[7]; p[P_WAVE] = 0; p[P_NOISE] = 0; p[P_CLICK] = 0; p[P_BODY] = 1.f; p[P_SHAPE] = 0; p[P_DROP] = 0; p[P_DECAY] = 0.9f; p[P_TUNE] = 0.5f; p[P_LEVEL] = 0.8f; p[P_STRUCT] = 0; }
+	int w0 = gMidiLogW;
+	engMidiIn(0x97, 60, 110); engRenderF(L, R, 12000);
+	int z1 = 0; for (int i = 2000; i < 10000; i++) if (L[i - 1] < 0 && L[i] >= 0) z1++;
+	engMidiIn(0x97, 72, 110); engRenderF(L, R, 12000);
+	int z2 = 0; for (int i = 2000; i < 10000; i++) if (L[i - 1] < 0 && L[i] >= 0) z2++;
+	engMidiIn(0xD7, 100, 0); engRenderF(L, R, 256);
+	printf("  CH 1-8: zc C4=%d C5=%d press7=%.2f press0=%.2f\n", z1, z2, gPress[7], gPress[0]);
+	check(gMidiLogW == w0 + 2 && gMidiLog[w0 & 63].t == 7 && z2 > z1 * 1.8f && z2 < z1 * 2.2f && gPress[7] > 0.7f && gPress[0] < 0.05f, "CH 1-8 MIDI IN: chromatic pitch + per-track pressure");
+	// CH 1-8 MIDI OUT: track 0 on ch 1 (note 48), track 7 on ch 8 (note 67)
+	while (engMidiOut(&a, &b, &c, &t)) {}
+	for (int p = 0; p < NPAT; p++) mm_set(&gSong.pat[p], 0, sizeof(Pattern));
+	gSong.pat[0].s[0][0].on = 1; gSong.pat[0].s[0][0].vel = 100; gSong.pat[0].s[0][0].ratchet = 1; gSong.pat[0].s[0][0].chance = 100; gSong.pat[0].s[0][0].note = 48;
+	gSong.pat[0].s[7][2].on = 1; gSong.pat[0].s[7][2].vel = 110; gSong.pat[0].s[7][2].ratchet = 1; gSong.pat[0].s[7][2].chance = 100; gSong.pat[0].s[7][2].note = 67;
+	engTransport(1); engRenderF(L, R, (int)(sps * 8));
+	int got0 = 0, got7 = 0, off0 = 0, off7 = 0;
+	while (engMidiOut(&a, &b, &c, &t)) {
+		if (a == 0x90 && b == 48) got0++;
+		if (a == 0x97 && b == 67) got7++;
+		if (a == 0x80 && b == 48) off0++;
+		if (a == 0x87 && b == 67) off7++;
+	}
+	check(got0 == 1 && got7 == 1 && off0 == 1 && off7 == 1, "CH 1-8 MIDI OUT: per-track channels + chromatic notes");
 	return fails != 0;
 }

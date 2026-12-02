@@ -12,7 +12,7 @@ P = dict(TABLE=0, POS=1, SCAN=2, STIME=3, FM=4, WAVE=5, WOCT=6, WDEC=7, TUNE=8, 
          BASS=40, BWAVE=41, BCUT=42, BRES=43, BENV=44, BDEC=45, BACC=46, GLIDE=47,
          DIR=48, RNDSTP=49, TSWING=50, DICE=51, GATE=52,
          O2=64, O2TAB=65, O2POS=66, O2SEMI=67, O2FINE=68, O2SCAN=69, O2STIME=70, O2SMODE=71,
-         O1SMODE=72, O2DEC=73, O2FM=74, NTYPE=75, TICK=76, TTONE=77, TDEC=78,
+         O1SMODE=72, O2DEC=73, O2FM=74, NTYPE=75, TICK=76, TTONE=77, TDEC=78, TTYPE=79,
          FTYPE=80, FCUT=81, FRES=82, FGAIN=83, FENV=84, FATK=85, FDEC=86, FKEY=87, MDEST=88, MAMT=89, MATK=90, MDEC=91, MLOOP=92,
          DRIFT=53, STRUCT=96, LEGATO=97, SGLIDE=98, M1=104, AATK=112, ADEC=113, AREL=114, ACURV=115, ACLIP=116,
          V1D=120, V1A=121, V2D=122, V2A=123, P1D=124, P1A=125, P2D=126, P2A=127)
@@ -68,6 +68,7 @@ def voice(name, table="BASIC", pos=0.0, scan=0.0, sweep=0.03, fm=0.0, wave=0.0, 
         elif k in ("O2SMODE", "O1SMODE"): v = SMODES.index(v) / 15
         elif k == "FTYPE": v = ["OFF", "LPF", "HPF", "BPF", "LSF", "HSF", "PEQ", "NOTCH"].index(v) / 7
         elif k == "NTYPE": v = ["WHITE", "PINK", "BROWN", "PURPLE", "RES"].index(v) / 4
+        elif k == "TTYPE": v = ["SINE", "PULSE", "H.SAW", "BURST", "CLICK"].index(v) / 4
         elif k == "MDEST": v = MDESTS.index(v) / (len(MDESTS) - 1)
         elif k == "O2SEMI": v = (v + 24) / 48
         p[P[k]] = v
@@ -251,6 +252,65 @@ KITS += [
    V("TOM", note=41, st="XMOD TOM", mac=[0.35, 0.45, 0.5, 0.2, 0.6, 0.35, 0.45, 0.3], pan=-0.25, send=0.3, level=0.72),
    V("PERC", note=55, st="XMOD PERC", mac=[0.55, 0.5, 0.2, 0.4, 0.65, 0.4, 0.25, 0.4], pan=0.3, send=0.35, level=0.62),
    V("CHORD", note=48, st="POLY CHORD", mac=[0.45, 0.35, 0.6, 0.15, 0.05, 0.4, 0.25, 0.5], adecp=0.72, send=0.35, level=0.55, bus=2)]),
+ ("DUB", [   # dub techno: deep sub kick with pulse tick, resonant snare, roomy clap, 6-square hats, dub membrane, echo pluck, Min7 chord
+   V("KICK", note=31, st="PUNCH KICK", mac=[0.30, 0.55, 0.20, 0.10, 0.48, 0.40, 0.15, 0.55], curve=0.4, clip=0.2, send=0.04, level=0.82,
+     ex=dict(TICK=0.35, TTYPE="PULSE", TTONE=0.35, TDEC=0.25)),
+   V("SNARE", note=50, st="SNARE RES", mac=[0.42, 0.50, 0.62, 0.45, 0.35, 0.55, 0.25, 0.15], adecp=0.48, send=0.55, level=0.72),
+   V("CLAP", note=48, st="CLAP ROOM", mac=[0.55, 0.45, 0.55, 0.48, 0.35, 0.55, 0.65, 0.05], adec=0.65, send=0.65, level=0.74),
+   V("CHAT", note=62, st="CYMBAL 6", mac=[0.65, 0.55, 0.72, 0.35, 0.12, 0.45, 0.25, 0.15], adec=0.07, choke=1, pan=0.18, send=0.25, level=0.72),
+   V("OHAT", note=62, st="CYMBAL 6", mac=[0.65, 0.55, 0.70, 0.40, 0.45, 0.45, 0.30, 0.20], adec=0.35, choke=1, pan=-0.18, send=0.45, level=0.65),
+   V("TOM", note=40, st="MEMBRANE", mac=[0.38, 0.52, 0.40, 0.35, 0.50, 0.20, 0.45, 0.25], adecp=0.55, pan=-0.28, send=0.55, level=0.72),
+   V("PLUCK", note=57, table="MO VOWEL", st="WT PLUCK", mac=[0.32, 0.35, 0.55, 0.28, 0.55, 0.60, 0.55, 0.35], adecp=0.55, pan=0.30, send=0.65, level=0.62, pmod=[("MACRO 5", 0.7)]),
+   V("CHORD", note=45, table="MO SIN-SAW", st="POLY CHORD", mac=[0.42, 0.45, 0.42, 0.35, 0.04, 0.55, 0.30, 0.65], adecp=0.62, send=0.72, level=0.55, vmod=[("MACRO 3", 0.55)], pmod=[("MACRO 3", 0.8)])]),
+ ("IDM", [   # braindance / micro-perc: FM kick with HF click tick, FM snare, tick rim, granular pluck, Karplus string, FM zap
+   V("KICK", note=32, st="KICK FM", mac=[0.38, 0.28, 0.42, 0.22, 0.22, 0.15, 0.30, 0.22], adecp=0.52, send=0.05, level=0.80,
+     ex=dict(TICK=0.45, TTYPE="CLICK", TTONE=0.75, TDEC=0.18)),
+   V("SNARE", note=57, st="FM SNARE", mac=[0.52, 0.72, 0.08, 0.55, 0.72, 0.22, 0.68, 0.60], adec=0.22, send=0.35, level=0.74, vmod=[("MACRO 2", 0.5)]),
+   V("RIM", note=64, st="TICK RIM", mac=[0.85, 0.18, 0.72, 0.78, 0.65, 0.35, 0.45, 0.22], pan=0.22, send=0.40, level=0.85),
+   V("SHAKR", note=64, st="SHAKER", mac=[0.12, 0.80, 0.72, 0.75, 0.35, 0.55, 0.45, 0.72], choke=1, pan=0.15, send=0.20, level=0.60),
+   V("OHAT", note=66, st="FM HAT", mac=[0.78, 0.82, 0.22, 0.80, 0.30, 0.40, 0.65, 0.70], choke=1, pan=-0.20, send=0.35, level=0.52),
+   V("PLUCK", note=45, table="GL SHUF", st="WT PLUCK", mac=[0.28, 0.40, 0.65, 0.22, 0.68, 0.65, 0.50, 0.30], adecp=0.50, pan=-0.25, send=0.45, level=0.68, vmod=[("MACRO 2", 0.6)]),
+   V("STRNG", note=55, st="STRING", mac=[0.65, 0.35, 0.45, 0.35, 0.72, 0.40, 0.15, 0.10], adecp=0.62, pan=0.32, send=0.45, level=0.68, pmod=[("MACRO 2", -0.5)]),
+   V("ZAP", note=48, table="FX FM3", st="FM ZAP", mac=[0.75, 0.80, 0.15, 0.62, 0.55, 0.30, 0.22, 0.25], send=0.50, level=0.58)]),
+ ("HOUSE", [   # classic / deep house: warm 808 kick with H.SAW attack, crisp clap, 6-square hats, FM tom, cowbell, stereo WT stab
+   V("KICK", note=33, st="KICK 808", mac=[0.24, 0.48, 0.40, 0.35, 0.08, 0.30, 0.40, 0.12], adecp=0.58, curve=0.3, clip=0.18, send=0.03, level=0.84,
+     ex=dict(TICK=0.32, TTYPE="H.SAW", TTONE=0.55, TDEC=0.22)),
+   V("SNARE", note=53, st="WIRE SNARE", mac=[0.48, 0.22, 0.70, 0.28, 0.62, 0.50, 0.25, 0.18], adec=0.26, send=0.32, level=0.76),
+   V("CLAP", note=48, st="CLAP BURST", mac=[0.55, 0.22, 0.62, 0.48, 0.42, 0.48, 0.12, 0.65], adec=0.65, send=0.48, level=0.78),
+   V("CHAT", note=64, st="CYMBAL 6", mac=[0.72, 0.62, 0.78, 0.30, 0.10, 0.40, 0.20, 0.10], adec=0.06, choke=1, pan=0.14, send=0.14, level=0.74),
+   V("OHAT", note=64, st="CYMBAL 6", mac=[0.72, 0.62, 0.75, 0.38, 0.52, 0.40, 0.25, 0.15], adec=0.38, choke=1, pan=-0.14, send=0.30, level=0.55),
+   V("TOM", note=43, st="FM TOM", mac=[0.42, 0.48, 0.22, 0.25, 0.15, 0.45, 0.42, 0.22], pan=-0.25, send=0.32, level=0.72),
+   V("COWBL", note=60, st="FM COWBELL", mac=[0.56, 0.33, 0.78, 0.62, 0.55, 0.28, 0.28, 0.30], pan=0.28, send=0.35, level=0.56),
+   V("STAB", note=48, table="MO SAW-SQR", st="WT STAB", mac=[0.35, 0.32, 0.62, 0.32, 0.25, 0.55, 0.45, 0.38], adecp=0.55, send=0.48, level=0.58, vmod=[("MACRO 3", 0.5)], pmod=[("MACRO 5", 0.7)])]),
+ ("AFRO", [   # organic / polyrhythmic perc: warm sub kick, high & low membranes, handclap, shaker, woodblock rim, kalimba chime
+   V("KICK", note=33, st="KICK SUB", mac=[0.85, 0.28, 0.26, 0.48, 0.20, 0.35, 0.22, 0.12], adecp=0.50, send=0.05, level=0.82),
+   V("DJEMB", note=57, st="MEMBRANE", mac=[0.55, 0.42, 0.48, 0.42, 0.32, 0.22, 0.45, 0.30], adecp=0.58, send=0.32, level=0.76),
+   V("CLAP", note=48, st="CLAP BURST", mac=[0.45, 0.28, 0.52, 0.45, 0.35, 0.38, 0.20, 0.55], adec=0.50, send=0.42, level=0.74),
+   V("SHAKR", note=60, st="SHAKER", mac=[0.16, 0.72, 0.68, 0.62, 0.28, 0.52, 0.58, 0.75], choke=1, pan=0.20, send=0.22, level=0.60),
+   V("MARAC", note=62, st="SHAKER", mac=[0.32, 0.78, 0.75, 0.48, 0.20, 0.45, 0.42, 0.70], choke=1, pan=-0.22, send=0.32, level=0.54),
+   V("CONGA", note=44, st="MEMBRANE", mac=[0.35, 0.50, 0.52, 0.35, 0.45, 0.28, 0.35, 0.25], adecp=0.65, pan=-0.30, send=0.32, level=0.76),
+   V("WOOD", note=62, st="TICK RIM", mac=[0.50, 0.22, 0.68, 0.65, 0.72, 0.55, 0.25, 0.28], pan=0.28, send=0.40, level=0.66,
+     ex=dict(TICK=0.35, TTYPE="BURST", TTONE=0.65, TDEC=0.18)),
+   V("KALIM", note=55, st="FM CHIME", mac=[0.52, 0.35, 0.38, 0.42, 0.15, 0.25, 0.52, 0.55], pan=-0.15, send=0.50, level=0.58, vmod=[("MACRO 4", 0.5)])]),
+ ("RAVE", [   # breakbeat / rave / square 303: hard punch kick, crunchy wire snare, room clap, FM hat + ring ride, XMOD tom, square 303
+   V("KICK", note=33, st="PUNCH KICK", mac=[0.20, 0.72, 0.35, 0.32, 0.50, 0.55, 0.42, 0.38], curve=0.45, clip=0.35, send=0.03, level=0.84,
+     ex=dict(TICK=0.40, TTYPE="PULSE", TTONE=0.60, TDEC=0.20)),
+   V("SNARE", note=52, st="WIRE SNARE", mac=[0.46, 0.28, 0.85, 0.34, 0.58, 0.55, 0.55, 0.28], adec=0.32, clip=0.25, send=0.35, level=0.80),
+   V("CLAP", note=48, st="CLAP ROOM", mac=[0.60, 0.38, 0.50, 0.55, 0.35, 0.45, 0.40, 0.10], adec=0.55, send=0.45, level=0.78),
+   V("CHAT", note=64, st="FM HAT", mac=[0.66, 0.75, 0.14, 0.78, 0.38, 0.12, 0.45, 0.62], choke=1, pan=0.15, send=0.15, level=0.60),
+   V("RIDE", note=62, st="RING RIDE", mac=[0.72, 0.65, 0.72, 0.48, 0.35, 0.48, 0.30, 0.52], choke=1, pan=-0.18, send=0.32, level=0.50),
+   V("TOM", note=42, st="XMOD TOM", mac=[0.38, 0.50, 0.58, 0.22, 0.62, 0.38, 0.42, 0.32], pan=-0.25, send=0.32, level=0.74),
+   V("RIM", note=62, st="RING RIM", mac=[0.68, 0.58, 0.72, 0.72, 0.22, 0.32, 0.62, 0.42], pan=0.28, send=0.35, level=0.64),
+   B303("303", bwave="SQUARE", cut=0.24, bres=0.82, env=0.62, bdec=0.22, acc=0.75, glide=0.40)]),
+ ("CHORD", [   # melodic groovebox: tight drums + sliding 808 sub on track 6 + wavetable pluck on 7 + warm Maj7 poly chord on 8
+   V("KICK", note=33, st="PUNCH KICK", mac=[0.24, 0.58, 0.28, 0.14, 0.50, 0.46, 0.28, 0.38], curve=0.3, clip=0.18, send=0.04, level=0.82),
+   V("SNARE", note=53, st="FM SNARE", mac=[0.46, 0.55, 0.12, 0.65, 0.62, 0.28, 0.52, 0.48], adec=0.26, send=0.32, level=0.76),
+   V("CLAP", note=48, st="CLAP BURST", mac=[0.50, 0.25, 0.58, 0.48, 0.42, 0.42, 0.15, 0.60], adec=0.60, send=0.45, level=0.74),
+   V("SHAKR", note=60, st="SHAKER", mac=[0.14, 0.75, 0.70, 0.60, 0.25, 0.50, 0.55, 0.75], choke=1, pan=0.16, send=0.16, level=0.58),
+   V("OHAT", note=62, st="FM HAT", mac=[0.60, 0.65, 0.25, 0.74, 0.35, 0.42, 0.38, 0.55], choke=1, pan=-0.16, send=0.28, level=0.52),
+   V("SUB8", note=36, st="808 SUB", mac=[0.58, 0.25, 0.28, 0.18, 0.25, 0.38, 0.55, 0.25], curve=0.45, clip=0.22, send=0.05, level=0.76),
+   V("PLUCK", note=60, table="HARMONIC", st="WT PLUCK", mac=[0.34, 0.25, 0.48, 0.28, 0.68, 0.58, 0.45, 0.35], adecp=0.55, pan=0.25, send=0.48, level=0.62),
+   V("CHORD", note=48, table="MO TRI-SIN", st="POLY CHORD", mac=[0.62, 0.40, 0.65, 0.20, 0.06, 0.50, 0.25, 0.55], adecp=0.70, send=0.55, level=0.55, vmod=[("MACRO 3", 0.5)], pmod=[("MACRO 3", 0.75)])]),
 ]
 for _, vs in KITS:   # a DRUM SOUND left open: the track role's drum
     for t, (_, p) in enumerate(vs):
@@ -283,6 +343,19 @@ BEATS = [
       notes={7: "0 0 12 0 . 3 12s 0 0 . 7 5s 3 . 12 10s"}),
  beat("SQUELCH", 120, 0.12, ["x..x..x...x..x..", "....X.......X...", "................", "x.x.x.x.x.x.x.x.", "..............x.", "................", "......g.........", "x.xX.xx.xXx.x.xX"],
       notes={7: "0 . 0 12s . -2 0 . 3 7s 5 . 0 . -5 0s"}),
+ beat("DUB", 118, 0.14, ["x...x...x...x...", "................", "....o.......?...", "..x...x...x...x.", "......o.......o.", ".............?..", "...?......o.....", "x.....o...x...o."],
+      notes={7: "0 . . . . . 0 . . . 3 . . . -2 ."}),
+ beat("UKG", 132, 0.38, ["x......x..x.....", "....X..g....X...", "....o.......o..g", "..x.2.x...x.o.x.", "......o.......x.", "..............o.", ".o....o..g..o...", "x..x..o..x..o.o."],
+      notes={7: "0 . . 0 . . 3 . . 5 . . 3 . -2 ."}),
+ beat("AMAPIANO", 113, 0.16, ["x...x...x...x...", "................", "....o.......o...", "xoxoxoxoxoxoxoxo", "..............o.", "...x..x...x.x.ox", "..o....o..o.....", "x.....x........."],
+      notes={5: ". . . 0 . . 0 . . . 3 . 0 . -2 0", 7: "0 . . . . . 5 . . . . . . . . ."}),
+ beat("FOOTWORK", 160, 0.0, ["x..x..x.x..x..x.", "....X.......X...", "......x.......x.", "x.2.x.x.x.3.x.x.", "..............o.", "..x...o...2...o.", "........g...g...", "x.....x...x....."]),
+ beat("AFROBEAT", 112, 0.10, ["x..x..x...x.....", "....o..x....o...", "....x.......x...", "xoxoxoxoxoxoxoxo", "......o.......o.", "x..o.x..o.x.", "x..x..x...x.x...", "x.....o........."],
+      lens=[16, 16, 16, 16, 16, 12, 16, 16], notes={7: "0 . . . . . 7 . . . . . . . . ."}),
+ beat("GLITCH", 134, 0.0, ["x.....x..x...2..", "....X..g....3...", "......o...x.", "x.2.o.x.4.?ox.x.", ".............?..", "x..o..x.o.", "x.o.?x.", "x.o.x.o..xx.x.o."],
+      lens=[16, 16, 12, 16, 16, 10, 7, 16], notes={7: "0 . 7 . 12 . 3 . . 5 10 . 0 . -2 ."}),
+ beat("ACID 2", 136, 0.04, ["x...x...x...x...", "................", "....x.......x...", "o.x.o.x.o.x.o.x.", "..x...x...x...x.", "................", "...o......o...g.", "xxXxx.XxxxXxx.Xx"],
+      notes={7: "0 0 12s 0 1 . 12s 7 0 0 10s 7 3 . 1s 0"}),
 ]
 STEPCODE = {".": (0, 0, 1, 100), "x": (1, 108, 1, 100), "X": (1, 127, 1, 100), "o": (1, 78, 1, 100), "g": (1, 46, 1, 100),
             "2": (1, 100, 2, 100), "3": (1, 96, 3, 100), "4": (1, 92, 4, 100), "?": (1, 96, 1, 50)}

@@ -134,7 +134,12 @@ To solve CyDrums' routing limits, each of the **8 Tracks** plus the **External M
 3. `INS 2`: Routes track into **Insert Effect 2** (e.g., Stereo Delay/Chorus for melodic stabs).
 
 
-* *Optional Serial Link:* `INS 1` can be toggled to feed `INS 2` in series (`INS 1 -> INS 2 -> Mixer`).
+* *5 CyDrums EFX Routing Topologies (`EFX > ROUTE`, CyDrums Manual p.74–75):*
+  1. **`PAR` (default — Parallel, Rev→MFX):** `(INS 1 | INS 2) -> Reverb -> Master FX`
+  2. **`SER` (Series, Rev→MFX):** `INS 1 -> INS 2 -> Reverb -> Master FX`
+  3. **`SER-M` (Series, Rev bypasses MFX):** `INS 1 -> INS 2 -> Master FX` (Reverb sums post-MFX)
+  4. **`PAR-M` (Parallel, Rev bypasses MFX):** `(INS 1 | INS 2) -> Master FX` (Reverb sums post-MFX)
+  5. **`SPLIT` (Split):** `INS 1 -> Reverb`, `INS 2` bypasses Reverb, Reverb sums post-MFX
 
 
 * **Parallel Sends (Per Track):**
@@ -156,7 +161,7 @@ The summed stereo mix passes through four performance processors in strict order
 1. **Master Sidechain Compressor:** Ducks non-keyed tracks based on the sidechain trigger envelope.
 2. **Master DJ Filter:** Bipolar resonant Low-Pass (Circle Pad Down) / High-Pass (Circle Pad Up).
 3. **Master Compressor / Soft Limiter:** Glues drum transients and prevents clipping when stacking 8 tracks + saturation.
-4. **Snip Loop Circular Buffer (`X` Button):** Continuously records the post-limiter stereo stream into a 1-bar ring buffer. Holding `X` mutes the live input and loops a quantized slice (`1/4` to `1/32`).
+4. **Snip Loop Circular Buffer (`X` Button / `EFX > SNIP`):** Continuously records the post-FX stereo stream into a 1-bar ring buffer (`768 KB` s16 on 3DS). Holding `X` (or latching `LOOP ON`) freezes the captured bar and repeats quantized slices (`1/1` to `1/128`) with click-free wrap crossfade, `DEPTH` slice gating, and `BAL` (`D63..CTR..W63`) wet/dry mix.
 5. **VariSpeed Resampler (`Circle Pad Left/Right`):** Adjusts the final DAC/ring-buffer readout sample rate smoothly, pitching and slowing/speeding the entire output like a tape deck or turntable.
 
 ---

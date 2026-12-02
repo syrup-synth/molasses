@@ -51,6 +51,17 @@ enum {
 	NP
 };
 #define P_DRIFT P_SEQ5   // SEQ: feel drift (timing wanders a little, hit by hit)
+#define P_QTIZE P_SEQ6   // SEQ: non-destructive quantize 0..100% (scales recorded nudge live)
+#define P_TRANSP P_SEQ7  // SEQ: track transpose -24..+24 semitones (0.5 = 0 st)
+#define P_TRINIT P_SEQ10 // sentinel (1.0 once P_TRANSP is initialized; 0 in older saves = 0 st)
+#define P_TTYPE P_OSC7   // OSC: tick shape (SINE, PULSE, H.SAW, BURST, CLICK)
+#define P_MDEL P_FLT5    // MOD: mod envelope delay before attack (0 = off, up to 2 s)
+#define P_MDEST2 P_FLT6  // MOD: mod envelope 2nd target (0 = OFF, 1..NMDEST = live targets)
+#define P_MAMT2 P_FLT7   // MOD: mod envelope 2nd target amount (bipolar, 0.5 = 0)
+#define P_VTHRS P_AM5    // MOD: velocity threshold (0 = off; mod only fires above cutoff)
+#define P_ASPD P_AM6     // MOD: aftertouch slew (0 = instant, up to 1.2 s smoothing)
+#define P_WTFREE P_AM7   // OSC: wavetable scan retrigger (0 = RETR per hit, 1 = FREE running)
+#define NTTYPE 5         // tick shapes: SINE PULSE H.SAW BURST CLICK
 #define NP9 96   // a MOL9 song: twelve rows
 #define NSTRUCT 31  // OFF (the classic layers), STR-01 .. 22 (Matt's spec), 8 extras
 #define NLT 26      // live targets (the mod envelope's, and pressure's while a note sounds)
@@ -67,7 +78,7 @@ enum {
 #define NP5 32   // a MOL5 song had the first four rows only
 #define NP6 40   // a MOL6 song: five rows
 #define NBWAVE 3 // SQUELCH, SAW, SQUARE
-#define NSCALE 12
+#define NSCALE 32   // CHROMA..ACID (0..11 preserved) + 20 world & synth scales (CyDrums p.34-36)
 #define NCHAIN 32   // SONG entries
 #define NSKIT 6  // Syrup's kits: 808 909 LOFI CHIP PERC WAVE
 #define NSSND 10 // drums per kit
@@ -134,7 +145,7 @@ typedef struct {
 	float m[NM];
 	Pattern pat[NPAT];
 	int curPat;
-	u8 mute;           // bit per track
+	u8 mute;           // global mute (bit per track; persists across pattern switches)
 	// MOL4: the COLOR page (added at the end so older saves still load)
 	float x[8];        // X_*
 	float dtype[NTRK]; // each track's drive: SOFT, OD, FOLD, TAPE
@@ -144,7 +155,7 @@ typedef struct {
 	u8 xyTarget[2];    // XYT_*
 	u8 tc, tcStrength; // MPC-style timing correct: TC_* and strength 0..100 (were spare bytes in MOL5)
 	u8 opt[16];        // MOL6: MIDI, the click, the pads' scale (OPT_*); all 0 = the defaults
-	u8 dir7[NTRK];     // (MOL7 kept the play order here; now it's the DIR knob)
+	u8 patMute[NPAT];  // per-pattern mute mask (reuses MOL7 dir7 slot; 0 in older saves)
 	u8 chainPat[NCHAIN], chainRep[NCHAIN];   // SONG: patterns in order, each played chainRep + 1 bars
 	u8 chainN, chainLoop, songOn;
 	u8 fxSet; float fx[16];   // MOL9, later: the effects (FX_*); an earlier save ends before here: fxSet 0 = the defaults
@@ -158,18 +169,22 @@ enum { FX_E1T, FX_E1A, FX_E1B, FX_E1C, FX_E2T, FX_E2A, FX_E2B, FX_E2C, FX_SCD, F
 #define P_BUS P_SEQ8   // each track's output: DIRECT, EFX 1, EFX 2
 #define P_SCK P_SEQ9   // each track's sidechain key: how much it ducks everything else
 enum { DIR_FWD, DIR_REV, DIR_PING, DIR_RND, DIR_STUT, NDIR };
-enum { OPT_SET, OPT_MIN, OPT_MOUT, OPT_MAP, OPT_CLK, OPT_CLICK, OPT_COUNT, OPT_PORT, OPT_SCALE, OPT_KEY, OPT_OCT, OPT_LEGATO, NOPT };
+enum { OPT_SET, OPT_MIN, OPT_MOUT, OPT_MAP, OPT_CLK, OPT_CLICK, OPT_COUNT, OPT_PORT, OPT_SCALE, OPT_KEY, OPT_OCT, OPT_LEGATO, OPT_EFXRT, OPT_RVLC, OPT_MUTE, OPT_VARIP, NOPT };
+enum { EFXRT_PAR, EFXRT_SER, EFXRT_SER_M, EFXRT_PAR_M, EFXRT_SPLIT, NEFXRT };
 // OPT_PORT: the platform's MIDI connection (0 = off). OPT_SCALE / KEY / OCT: the pads' NOTES mode (OCT 0..9 = -5..+4,
 // 5 = C4). OPT_LEGATO: a pad held while the next is pressed slides into it.
 // OPT_MIN: MIDI IN channel 0..15, 16 = OMNI, 17 = OFF. OPT_MOUT: MIDI OUT channel 0..15, 16 = OFF.
-// OPT_MAP: 0 = General MIDI drum notes, 1 = a row from C1 (36 = track 1 .. 43 = track 8).
+// OPT_MAP: 0 = General MIDI drum notes, 1 = a row from C1 (36 = track 1 .. 43 = track 8), 2 = CH 1-8 (chromatic per track).
 // OPT_CLK: 0 = off, 1 = send MIDI clock, 2 = follow MIDI clock. OPT_CLICK: 0 off, 1 while recording, 2 always.
 // OPT_COUNT: count-in bars before recording (0..2).
+// OPT_EFXRT: 5 EFX bus routings (0=PAR, 1=SER, 2=SER-M, 3=PAR-M, 4=SPLIT). OPT_RVLC: reverb lo-cut 0..100 (0=OFF).
+// OPT_MUTE: 0 = PTN (mute sequencer only; pads still play), 1 = SND (mute all sound incl. pads / MIDI).
+// OPT_VARIP: 0 = TEMPO (VariSpeed bends tempo only), 1 = TAPE (VariSpeed links pitch + tempo ±1 octave).
 #define SONG_SIZE_MOL6A ((int)__builtin_offsetof(Song6, opt))   // a MOL6 save from before the options
 #define SONG_SIZE_MOL6 ((int)sizeof(Song6))
 #define SONG_SIZE_MOL8 ((int)__builtin_offsetof(Song8, dir7))   // the least a MOL8 save holds
 #define SONG_SIZE_MOL9 ((int)__builtin_offsetof(Song9, dir7))
-#define SONG_SIZE_MOLA ((int)__builtin_offsetof(Song, dir7))
+#define SONG_SIZE_MOLA ((int)__builtin_offsetof(Song, patMute))
 enum { TC_OFF, TC_32, TC_16T, TC_16, TC_8T, TC_8, NTC };
 extern const char* TC_NAMES[NTC];
 extern const float TC_GRID[NTC];   // in 16ths
@@ -207,7 +222,9 @@ void engFmtDrive(float v, char* out, int n);
 extern const char* TABLE_SHORT[NTAB];
 extern const char* SMODE_NAMES[NSMODE];
 extern const char* FTYPE_NAMES[NFTYPE];
+extern const char* TTYPE_NAMES[NTTYPE];
 extern const char* EFX_NAMES[NEFX];
+extern const char* EFXRT_NAMES[NEFXRT];
 void engFxName(int i, char* o);              // an effect knob's name (it follows the slot's type)
 void engFmtFx(int i, float v, char* o);      // and its value
 extern const char* SKIT_NAMES[NSKIT];
@@ -232,9 +249,17 @@ void engKitPreset(Song* s, int t, int kind);
 void engRender(short* outLR, int frames);           // interleaved stereo 16-bit
 void engRenderF(float* l, float* r, int frames);    // float, non-interleaved (web, tests)
 extern volatile u8 gSolo;   // MIX: soloed tracks (bit per track; not saved)
-int engSilent(int t);       // muted, or another track is soloed
+int engMutedPat(int t);     // muted in the current pattern only
+int engMutedGlob(int t);    // globally muted (persists across pattern switches)
+int engSilent(int t);       // pattern-muted, globally muted, or another track is soloed
 extern volatile int gSongIdx, gSongRep;   // SONG: the entry playing and its bar
 extern volatile float gStutLen;   // PERFORMANCE: STUTTER loop length in steps (0 = off)
+#define NSNIP 11
+extern const char* SNIP_NAMES[NSNIP];
+extern volatile int gSnipOn;      // AUDIO SNIP LOOP: 0 = off (recording 1-bar ring), 1 = looping captured audio
+extern volatile int gSnipDiv;     // AUDIO SNIP LOOP: length index 0..10 (1/1 .. 1/128, default 5 = 1/16)
+extern volatile float gSnipDepth; // AUDIO SNIP LOOP: slice gate depth 0..1 (default 1.0 = full slice)
+extern volatile float gSnipBal;   // AUDIO SNIP LOOP: wet/dry balance 0..1 (0 = D63, 0.5 = CTR, 1 = W63)
 extern volatile float gPress[NTRK];   // pressure (aftertouch) per track, 0..1: MIDI aftertouch, or sliding on a held pad
 extern volatile float gCpuLoad;
 extern volatile float gPerfFilt;       // PERFORMANCE: the circle pad's master filter, -1 (low-pass) .. +1 (high-pass); 0 = the MFX knob
@@ -245,6 +270,9 @@ int engInputOn(void);
 void engSampleTable(int k);            // sample the input (1 s) into USER table k (0..3)
 int engSampleState(void);              // -1 idle, 0..99 percent recorded, 100 just finished (reading it clears it)
 int engUserTableFromPcm(int k, const short* pcm, int n);   // a .wav's samples into USER table k: whole cycles (2048 or 256 long) or any sound
+int engUserTableFromWav(int k, const void* data, int len); // parse a RIFF/WAVE file (8/16/24-bit PCM or 32-bit float, mono/stereo) into USER k
+int engResampleUserTable(int k);                           // internal resample: last 1 s of live master output into USER table k
+int engExportWav(int bars, int soloTrk, int (*writeFn)(const void*, int, void*), void* ctx);   // offline stereo 16-bit WAV bounce (soloTrk < 0 = full mix)
 extern volatile float gInMeter;                  // is the input turned up (so the platform should run it)
 const char* engStructName(int s);      // "KICK SWEEP" ..
 const char* engStructShort(int s);     // "BD SWP" ..
@@ -253,6 +281,9 @@ const char* engMacroName(int t, int k);
 const char* engStructDiagram(int s);   // the structure's signal flow, for the top screen
 int engStructUsesInput(void);   // a structure's macro k on track t ("" with no structure)      // set track t's structure and its macros' defaults
 extern volatile float gVari;      // PERFORMANCE: VARISPEED (1 = as set)
+extern volatile float gPerfRel;   // PERFORMANCE: RELEASE ALL (0..1, 0.5 = 1.0x, 0.25x..4.0x)
+extern volatile float gPerfLen;   // PERFORMANCE: LENGTH ALL (0..1, 1.0 = 100%, 1%..100%)
+extern volatile int gMuteBus;     // PERFORMANCE: MUTE BUS (0=OFF, 1=IN 1, 2=IN 2, 3=SEND, 4=ALL)
 extern volatile int gPerfRand;    // PERFORMANCE: RANDOM, every track plays random steps
 static inline int pstep(float v, int n) { int i = (int)(v * (float)(n - 1) + 0.5f); return i < 0 ? 0 : i >= n ? n - 1 : i; }   // a 0..1 knob as one of n positions
 void fmtGate(int g, char* o);   // a GATE of g / 4 steps
@@ -267,13 +298,16 @@ void engFmtParam(int idx, float v, char* out, int n);
 void engFmtMaster(int idx, float v, char* out, int n);
 float engBpm(void);
 int engTrackLen(int t);
+int engPlayLen(int t);   // live playback length (engTrackLen scaled by gPerfLen)
 unsigned long long engSampleClock(void);
 void engSetBpm(int bpm);                             // 40..240
 int engStepNow(void);                                // the transport's 16th count mod 256, or -1 when stopped
 Lock* engLockFind(int pat, int trk, int step, int par);      // the lock, or 0
 int engLockSet(int pat, int trk, int step, int par, float v);   // 0 = the pool is full
-void engLockClear(int pat, int trk, int step, int par);      // par -1: every lock on the step
+void engLockClear(int pat, int trk, int step, int par);      // step -1: whole track; par -1: every lock on the step
 int engStepHasLocks(int pat, int trk, int step);
+int engParamHasLocks(int pat, int trk, int par);
+int engTrackDouble(int pat, int trk);                        // double track length (up to 128), copying steps + locks
 double engPos16(void);                               // the transport position (16ths) of the audio being rendered now
 // NOTE REPEAT (MPC-style): held tracks retrigger on the TC grid; every repeat is logged for recording
 extern volatile u32 gRptMask; extern volatile float gRptG16; extern volatile double gRptFrom[NTRK];
