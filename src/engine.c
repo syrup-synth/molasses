@@ -5,6 +5,7 @@
 #include "fx3p.h"
 
 #define PI 3.14159265f
+#define DENORM 1e-18f   // a tiny DC added into feedback loops: decaying tails never reach denormals (slow on ARM11 VFP and in WASM)
 #define CTRL 16          // control-rate block (pitch, scan, filter coefficients)
 #define CHUNK 32         // render chunk: events inside it land on their exact sample
 
@@ -511,6 +512,42 @@ static void genTables2(void) {
 	}
 }
 
+// ---------------------------------------------------------------- band-limited copies (mipmaps) of every table
+// Level l keeps harmonics up to 128 >> l. A voice reads the level whose top harmonic stays under Nyquist at its pitch,
+// so high notes don't alias. Same 256 samples a frame at every level: the readers don't change.
+#define NMIP 5
+static float gMip[NMIP][NTAB][TFR][TLEN];
+static float gTw[TLEN / 2][2];   // the FFT's twiddles
+static void fft256(float* re, float* im, int inv) {   // in place, radix 2 (inverse: unscaled)
+	for (int i = 1, j = 0; i < TLEN; i++) { int b = TLEN >> 1; for (; j & b; b >>= 1) j ^= b; j |= b; if (i < j) { float t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+	for (int len = 2; len <= TLEN; len <<= 1) { int h = len >> 1, st = TLEN / len;
+		for (int i = 0; i < TLEN; i += len) for (int k = 0; k < h; k++) {
+			float c = gTw[k * st][0], sn = inv ? -gTw[k * st][1] : gTw[k * st][1];
+			float xr = re[i + k + h] * c + im[i + k + h] * sn, xi = im[i + k + h] * c - re[i + k + h] * sn;
+			re[i + k + h] = re[i + k] - xr; im[i + k + h] = im[i + k] - xi; re[i + k] += xr; im[i + k] += xi; } }
+}
+static void mipBuild(int t) {   // table t's levels 1..NMIP from level 0 (gTables): one FFT, then two levels per inverse
+	if (gTw[1][0] == 0) for (int k = 0; k < TLEN / 2; k++) {   // exact twiddles (Taylor in double: x stays under pi)
+		double x = 6.283185307179586 * k / TLEN, c = 0, sn = 0, tc = 1, ts = x;
+		for (int j = 1; j < 30; j += 2) { sn += ts; c += tc; ts *= -x * x / ((j + 1) * (j + 2)); tc *= -x * x / (j * (j + 1)); }
+		gTw[k][0] = (float)c; gTw[k][1] = (float)sn; }
+	static float Xr[TLEN], Xi[TLEN], Zr[TLEN], Zi[TLEN];
+	for (int f = 0; f < TFR; f++) {
+		for (int i = 0; i < TLEN; i++) { Xr[i] = gTables[t][f][i]; Xi[i] = 0; }
+		fft256(Xr, Xi, 0);
+		for (int l = 1; l <= NMIP; l += 2) {   // levels l and l + 1 at once: Z = A + iB, its inverse = a + ib
+			int ha = 128 >> l, hb = l + 1 <= NMIP ? 128 >> (l + 1) : -1;
+			for (int k = 0; k < TLEN; k++) { int h = k <= TLEN / 2 ? k : TLEN - k; float ar = h <= ha ? Xr[k] : 0, ai = h <= ha ? Xi[k] : 0, br = h <= hb ? Xr[k] : 0, bi = h <= hb ? Xi[k] : 0;
+				Zr[k] = ar - bi; Zi[k] = ai + br; }
+			fft256(Zr, Zi, 1);
+			for (int i = 0; i < TLEN; i++) { gMip[l - 1][t][f][i] = Zr[i] * (1.f / TLEN); if (hb >= 0) gMip[l][t][f][i] = Zi[i] * (1.f / TLEN); }
+		}
+	}
+}
+static inline const float (*mipTab(int t, float inc))[TLEN] {   // table t at the level for a phase step of inc
+	int l = 0; float top = 128.f * inc; while (l < NMIP && top > 0.7f) { top *= 0.5f; l++; }   // 0.7: a little folds back, but only above ~0.3 SR
+	return l ? (const float (*)[TLEN])gMip[l - 1][t] : (const float (*)[TLEN])gTables[t];
+}
 static void genTables(void) {
 	for (int f = 0; f < TFR; f++) {
 		float x = (float)f / (TFR - 1);
@@ -541,6 +578,7 @@ static void genTables(void) {
 		for (int t = 0; t < NTAB8; t++) normFrame(gTables[t][f]);
 	}
 	genTables2();
+	for (int t = 0; t < NTAB9; t++) mipBuild(t);
 }
 
 // ---------------------------------------------------------------- voices
@@ -558,10 +596,10 @@ typedef struct {
 	int on, dying; unsigned t, offAt;   // offAt: the GATE's note-off (0 = none)
 	float vel;
 	float phB, phW, base, drop, ep, pc16, woct;
-	float es, sc16, pos, scan; const float (*tab)[TLEN];
+	float es, sc16, pos, scan; const float (*tab)[TLEN]; int tabI, tab2I;   // tabI / tab2I: which table (tab / tab2 point at its level)
 	float aW, cW, aB, cB, aN, cN, cNb, aC, cC;
 	int burst, burstLeft; unsigned burstGap, burstAt;
-	float fm, lW, lB, lN, lC, shape, drv, drvG, crushL; int dtype; float odPre, odPost;
+	float fm, lW, lB, lN, lC, shape, drv, drvG, crushL; int dtype; float odPre, odPost, adx;
 	int nmode; float nf, nq, nlo, nbd;
 	u32 lfsr; float lph, linc; int stepEnv;
 	float mph[6], minc[6];   // MTL / BELL: the 808's square oscillators (six for the hats and cymbal, two for the cowbell)   // chip noise (Game Boy style register) and the 4-bit stepped volume
@@ -575,7 +613,7 @@ typedef struct {
 	int sm1, sm2; long rIdx[2]; float rCur[2], rPrev[2];
 	int ntype; float pk0, pk1, pk2, brown, prevN, rlo, rbd, ncolor;
 	float lT, aT, cT, phT, incT;
-	int ftype; float fcut, fres, fA, fenvAmt, fkey, fic1, fic2, fa1, fa2, fa3, fk;
+	int ftype; float fcut, fres, fA, fenvAmt, fkey, fic1, fic2, fa1, fa2, fa3, fk, fd[4], skd[8];   // fd / skd: per-sample steps that ramp the filter coefficients across a control block
 	float fe, fAtkInc, fDecC; int fStage;
 	int mdest; float mamt, me, mAtkInc, mDecC; int mStage;
 	float mW, mN, mO2, keyNote;
@@ -621,7 +659,7 @@ static float wdRead(const Voice* v, float pos, float ph) {   // this track's wav
 	pos = clampf(pos, 0, 1); ph = frac1(ph);
 	float fp = pos * (TFR - 1); int f0 = (int)fp; if (f0 > TFR - 2) f0 = TFR - 2; float u = fp - (float)f0;
 	float x = ph * TLEN; int i = (int)x; float fx = x - (float)i; int i1 = (i + 1) & (TLEN - 1); i &= TLEN - 1;
-	const float* A = v->tab[f0]; const float* B = v->tab[f0 + 1];
+	const float* A = gTables[v->tabI][f0]; const float* B = gTables[v->tabI][f0 + 1];
 	float a = A[i] + (A[i1] - A[i]) * fx, b = B[i] + (B[i1] - B[i]) * fx;
 	return a + (b - a) * u;
 }
@@ -814,7 +852,7 @@ static inline float bassRun(Voice* v) {
 		b->sv[0] = ftanh(bp); b->sv[1] = lp; y = lp * 0.85f;
 	} else {   // Syrup's ACID 18: three stages, asymmetric squelch
 		float k = b->res * 3.3f, kmax = 0.9f / (b->hn2 * b->hn); if (k > kmax) k = kmax;
-		float u = ftanh(in - k * b->s[2]) + 0.02f * b->s[2] * b->s[2];
+		float u = ftanh(in + DENORM - k * b->s[2]) + 0.02f * b->s[2] * b->s[2];
 		b->s[0] += b->g * (u - b->s[0]); b->s[1] += b->g * (b->s[0] - b->s[1]); b->s[2] += b->g * (ftanh(b->s[1] * 1.2f) / 1.2f - b->s[2]);
 		y = b->s[2] * (1.f + b->res * 2.2f);
 	}
@@ -907,9 +945,19 @@ static void voiceCtrl(Voice* v) {
 		if (fc < 20.f) fc = 20.f;
 		if (fc > SR * 0.45f) fc = SR * 0.45f;
 		float g = tanTurns(fc / (2.f * SR)), k = 2.f - 1.96f * clampf(v->fres + lo[10], 0, 1);
-		v->fk = k; v->fa1 = 1.f / (1.f + g * (g + k)); v->fa2 = g * v->fa1; v->fa3 = g * v->fa2;
+		float a1 = 1.f / (1.f + g * (g + k)), a2 = g * a1, a3 = g * a2;
+		if (v->t) {   // glide there over the block: no zipper on fast sweeps
+			const float r = 1.f / CTRL; v->fd[0] = (a1 - v->fa1) * r; v->fd[1] = (a2 - v->fa2) * r; v->fd[2] = (a3 - v->fa3) * r; v->fd[3] = (k - v->fk) * r;
+		} else { v->fk = k; v->fa1 = a1; v->fa2 = a2; v->fa3 = a3; v->fd[0] = v->fd[1] = v->fd[2] = v->fd[3] = 0; }
 	}
-	if (v->stt) { for (int k = 0; k < 8; k++) v->mac[k] = lo[18 + k] != 0 ? clampf(v->macB[k] + lo[18 + k], 0, 1) : v->macB[k]; v->stF = f * v->stOct; stCtrl(v); }
+	if (v->stt) {
+		for (int k = 0; k < 8; k++) v->mac[k] = lo[18 + k] != 0 ? clampf(v->macB[k] + lo[18 + k], 0, 1) : v->macB[k];
+		float was[8]; for (int k = 0; k < 8; k++) was[k] = v->sk[8 + k];
+		v->stF = f * v->stOct; stCtrl(v);
+		for (int k = 0; k < 8; k++) if (v->t) { v->skd[k] = (v->sk[8 + k] - was[k]) * (1.f / CTRL); v->sk[8 + k] = was[k]; } else v->skd[k] = 0;   // the structures' filters ramp too
+	}
+	v->tab = mipTab(v->tabI, v->stt ? v->sinc[0] : v->incW);   // the band-limited level for this pitch
+	v->tab2 = mipTab(v->tab2I, v->stt ? v->sinc[1] : v->incW2);
 	v->ep *= v->pc16; v->es *= v->sc16;
 	if (v->sy.on) syCtrl(v);
 	if (v->bs.on) bassCtrl(v);
@@ -951,7 +999,7 @@ static void voiceStart(int t, float vel, const Step* st, int si) {
 		if (st->lock[L_FM]) fm = (float)(st->lock[L_FM] - 1) / 254.f;
 	}
 	v->on = 1; v->fade = 1; v->vel = 1.f - P[P_VEL] + P[P_VEL] * vel;
-	v->tab = (const float (*)[TLEN])gTables[pstep(P[P_TABLE], NTAB)];
+	v->tabI = pstep(P[P_TABLE], NTAB); v->tab = (const float (*)[TLEN])gTables[v->tabI];
 	v->pos = pos; v->scan = (P[P_SCAN] - 0.5f) * 2.f; v->es = 1; v->sc16 = coef60(tScan(P[P_STIME]), CTRL) ;
 	v->base = tuneHz(tuneMidi(tune) + semis); v->drop = P[P_DROP] * 48.f; v->ep = 1; v->pc16 = coef60(tPitch(P[P_PTIME]), CTRL);
 	v->woct = mm_exp2((float)(pstep(P[P_WOCT], 5) - 2));
@@ -984,7 +1032,7 @@ static void voiceStart(int t, float vel, const Step* st, int si) {
 	{   // Phase 1: OSC 2, scan modes, noise colour, tick, filter, mod envelope
 		v->sm1 = pstep(P[P_O1SMODE], NSMODE); v->st1 = tScan(P[P_STIME]) * 4.f; v->rIdx[0] = v->rIdx[1] = -1;
 		v->lO2 = P[P_O2] * P[P_O2];
-		v->tab2 = (const float (*)[TLEN])gTables[pstep(P[P_O2TAB], NTAB)]; v->pos2 = P[P_O2POS]; v->scan2 = (P[P_O2SCAN] - 0.5f) * 2.f;
+		v->tab2I = pstep(P[P_O2TAB], NTAB); v->tab2 = (const float (*)[TLEN])gTables[v->tab2I]; v->pos2 = P[P_O2POS]; v->scan2 = (P[P_O2SCAN] - 0.5f) * 2.f;
 		v->st2 = tScan(P[P_O2STIME]) * 4.f; v->sm2 = pstep(P[P_O2SMODE], NSMODE); v->semi2 = (float)(pstep(P[P_O2SEMI], 49) - 24) + (P[P_O2FINE] - 0.5f);
 		v->aO2 = 1; v->cO2 = coef60(tDecay(P[P_O2DEC]), 1); v->fm2 = P[P_O2FM] * P[P_O2FM] * 1.5f; v->phW2 = 0.25f;
 		v->ntype = pstep(P[P_NTYPE], NNTYPE); v->ncolor = colorHz(P[P_COLOR]);
@@ -1052,7 +1100,7 @@ static void voiceRun(Voice* v, int off, int n) {
 	for (int i = off; i < off + n; i++) {
 		if ((v->t & (CTRL - 1)) == 0 && v->t) voiceCtrl(v);
 		float nz = noise1(), y;
-		if (v->stt) y = stRun(v, nz, gInBuf[i]);   // a Sound Structure instead of the layers
+		if (v->stt) { for (int k = 0; k < 8; k++) v->sk[8 + k] += v->skd[k]; y = stRun(v, nz, gInBuf[i]); }   // a Sound Structure instead of the layers
 		else {
 		// synth body: sine > triangle > square
 		float pb = v->phB, s = sinT(pb), b;
@@ -1117,6 +1165,7 @@ static void voiceRun(Voice* v, int off, int n) {
 			float v3 = y - v->fic2, v1 = v->fa1 * v->fic1 + v->fa2 * v3, v2 = v->fic2 + v->fa2 * v->fic1 + v->fa3 * v3;
 			v->fic1 = 2.f * v1 - v->fic1; v->fic2 = 2.f * v2 - v->fic2;
 			float lp = v2, bp = v1, hp = y - v->fk * v1 - v2;
+			v->fa1 += v->fd[0]; v->fa2 += v->fd[1]; v->fa3 += v->fd[2]; v->fk += v->fd[3];
 			switch (v->ftype) {
 			case 1: y = lp; break; case 2: y = hp; break; case 3: y = bp * v->fk; break;
 			case 4: y = y + (v->fA - 1.f) * lp; break; case 5: y = y + (v->fA - 1.f) * hp; break;
@@ -1127,8 +1176,8 @@ static void voiceRun(Voice* v, int off, int n) {
 		if (v->filt) for (int o = 0; o < 2; o++) { float h2 = y - v->flo - 1.1f * v->fbd; v->fbd += v->ff * h2; v->flo += v->ff * v->fbd; }
 		if (v->filt) y = v->flo;
 		switch (v->dtype) {   // DRIVE: SOFT (tanh), OD (DaisySP overdrive), FOLD (DaisySP wavefolder), TAPE (Airwindows saturation)
-		case 1: y = odRun(y, v->odPre, v->odPost) * 0.7f; break;
-		case 2: y = foldProcess(y, 1.f + v->drv * 5.f) * 0.85f; break;
+		case 1: y = odRunA(y, v->odPre, v->odPost, &v->adx) * 0.7f; break;
+		case 2: y = foldProcessA(y, 1.f + v->drv * 5.f, &v->adx) * 0.85f; break;
 		case 3: y = tapeSat(y * (1.f + v->drv * 3.f)) * (1.f / (1.f + v->drv * 0.8f)); break;
 		default: y = mtanh(y * v->drvG) * (1.f / (1.f + v->drv * 0.6f));
 		}
@@ -1168,7 +1217,7 @@ typedef struct {
 	float dl[2][EFXD]; int w;
 	float ph, ph2, ap[2][4], fb[2], hold[2]; int hc;
 	float lo1[2], lo2[2], hi1[2], lpw[2], hpw[2], env, crk; u32 rng;
-	float big[2][EFXL]; int bw; float bT, sv[2][2], tone[2], cb[8][2], cbl[2], ap2[4];   // the delays, the room's combs
+	float adx[2]; float big[2][EFXL]; int bw; float bT, sv[2][2], tone[2], cb[8][2], cbl[2], ap2[4];   // the delays, the room's combs
 } Efx;
 static Efx gEfx[2];
 static inline float efxRead2(const float* d, float back, int w) { float rp = (float)w - back; while (rp < 0) rp += EFXL; int a = (int)rp; if (a >= EFXL) a -= EFXL; float f = rp - (float)a; int b = a + 1 >= EFXL ? 0 : a + 1; return d[a] + (d[b] - d[a]) * f; }
@@ -1185,7 +1234,7 @@ static void efxRun(Efx* e, int type, float A, float B, float C, float* L, float*
 			float bR = fl ? (1.f + B * 4.f) * 0.5f * (1.f + mR) * ms + 0.3f * ms : (12.f + B * 8.f * mR) * ms;
 			float dL = efxRead(e->dl[0], bL, e->w), dR = efxRead(e->dl[1], bR, e->w);
 			float fbk = fl ? C * 0.92f : 0;
-			e->dl[0][e->w] = L[i] + dL * fbk; e->dl[1][e->w] = R[i] + dR * fbk; if (++e->w >= EFXD) e->w = 0;
+			e->dl[0][e->w] = L[i] + dL * fbk + DENORM; e->dl[1][e->w] = R[i] + dR * fbk + DENORM; if (++e->w >= EFXD) e->w = 0;
 			float mix = fl ? 0.5f : C;
 			L[i] = L[i] * (1.f - mix * 0.5f) + dL * mix; R[i] = R[i] * (1.f - mix * 0.5f) + dR * mix;
 		}
@@ -1262,7 +1311,7 @@ static void efxRun(Efx* e, int type, float A, float B, float C, float* L, float*
 		float pre, post; if (type == 11) odGains(0.25f + A * 0.75f, &pre, &post);
 		for (int c = 0; c < 2; c++) { float* X = c ? R : L;
 			for (int i = 0; i < n; i++) { float x = X[i], y;
-				if (type == 11) y = odRun(x, pre, post) * (0.25f + C * 0.9f);
+				if (type == 11) y = odRunA(x, pre, post, &e->adx[c]) * (0.25f + C * 0.9f);
 				else { float g = 1.f + A * 40.f, u = x * g + (B - 0.5f) * 0.6f; y = u > 0 ? 1.f - sexp(-u) : -(1.f - sexp(u * 1.6f)) * 0.8f; y *= 0.5f; }
 				e->tone[c] += (y - e->tone[c]) * kt; X[i] = e->tone[c]; } }
 		break; }
@@ -1315,7 +1364,7 @@ static void efxRun(Efx* e, int type, float A, float B, float C, float* L, float*
 			float in = (L[i] + R[i]) * 0.3f, oL = 0, oR = 0;
 			for (int k = 0; k < 4; k++) for (int c = 0; c < 2; c++) {
 				int len = (int)(CL[k] * sc) + (c ? 23 : 0); int ix = base[k] + (e->bw % len);
-				float d = e->big[c][ix]; e->cb[k][c] += (d - e->cb[k][c]) * (1.f - damp); e->big[c][ix] = in + e->cb[k][c] * sz;
+				float d = e->big[c][ix]; e->cb[k][c] += (d - e->cb[k][c]) * (1.f - damp); e->big[c][ix] = in + e->cb[k][c] * sz + DENORM;
 				if (c) oR += d; else oL += d;
 			}
 			e->bw = (e->bw + 1) % 1000000;
@@ -1445,7 +1494,7 @@ static void fxRun(float* l, float* r, int n, float sps) {
 		float dL = gDlL[r0] + (gDlL[r1] - gDlL[r0]) * fr, dR = gDlR[r0] + (gDlR[r1] - gDlR[r0]) * fr;
 		for (int c = 0; c < 2; c++) { float x = c ? dL : dR; gDlLp[c] += (x - gDlLp[c]) * lpk; gDlHp[c] += (gDlLp[c] - gDlHp[c]) * hpk; }
 		float fL = mtanh((gDlLp[0] - gDlHp[0]) * fbk * 1.1f) * 0.92f, fR = mtanh((gDlLp[1] - gDlHp[1]) * fbk * 1.1f) * 0.92f;
-		gDlL[gDlW] = in + fL; gDlR[gDlW] = fR;
+		gDlL[gDlW] = in + fL + DENORM; gDlR[gDlW] = fR + DENORM;
 		if (++gDlW >= DLMAX) gDlW = 0;
 		// ---- reverb (Mutable Instruments), after a short pre-delay
 		gPreBuf[gPreW] = in + (dL + dR) * 0.2f * dly;
@@ -1993,6 +2042,7 @@ static void patCopy(Pattern* d, const Pattern* o) { *d = *o; }
 static void userTableLoad(int k) {   // the song's 8-bit table into gTables (never sampled: a sine)
 	int any = 0; for (int f = 0; f < TFR && !any; f++) for (int i = 0; i < TLEN; i++) if (gSong.utab[k][f][i]) { any = 1; break; }
 	for (int f = 0; f < TFR; f++) for (int i = 0; i < TLEN; i++) gTables[NTAB9 + k][f][i] = any ? (float)gSong.utab[k][f][i] / 127.f : mm_sin(2.f * PI * (float)i / TLEN);
+	mipBuild(NTAB9 + k);
 }
 static void userFrame(int k, int f, const float* x) {   // one frame: no DC, peak 1, into the song (8-bit) and the table
 	float m = 0, pk = 0; for (int i = 0; i < TLEN; i++) m += x[i]; m /= TLEN;
@@ -2013,6 +2063,7 @@ static int userFromPcm(int k, const short* pcm, int n, int sound) {
 		}
 		userFrame(k, f, fr);
 	}
+	mipBuild(NTAB9 + k);
 	return 1;
 }
 int engUserTableFromPcm(int k, const short* pcm, int n) { return userFromPcm(k, pcm, n, 0); }

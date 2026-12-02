@@ -211,3 +211,13 @@ Here is a focused, prioritized feature list tailored for a **Nintendo 3DS Drum &
 * **Sync & MIDI:**
 * Wireless UDP/NetMIDI or serial/link sync, supporting both **Per-Track Channels (Ch 1–8)** and a **Single-Channel Drum Map (Ch 10)** mode.
 
+
+## Engine hardening (Dec 2026, from two code reviews)
+
+- **Threads (3DS):** one `LightLock` serializes the audio thread's `engRender` and the UI / MIDI / LINK / tap updates, so a lock deleted mid-scan or a half-loaded song can't be read. Loaded locks pointing outside the song are dropped.
+- **Anti-aliasing:** every wavetable has 5 band-limited levels (FFT-built at boot, rebuilt when a USER table changes); a voice reads the level for its pitch each control block. The 6-square cymbal uses polyBLEP. OD and FOLD drive (voice and insert) use first-order ADAA.
+- **Zipper:** filter coefficients (the main SVF and every structure SVF) ramp per sample across each 16-sample control block.
+- **Denormals:** a 1e-18 DC goes into the SVFs, the 303 ladder, Karplus-Strong, the ROOM / delays and the master reverb.
+- **Sample rate:** the master reverb's lines scale with the running rate (the web runs at 44.1 / 48 kHz), so the room sounds the same as on the 3DS.
+- **Tests:** `-Wall -Wextra -Werror`, every step fails the run, and CI runs the whole suite again under ASan + UBSan (`SAN=1 sh tests/run.sh`).
+- **Not done, on purpose:** splitting engine.c / ui.c into more files (the `.inc` split already keeps structures and the cockpit apart; more files mostly adds headers), and per-instance state for the master FX (each exists once on the master bus; the inserts already keep their own state).

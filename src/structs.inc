@@ -85,7 +85,6 @@ static inline float wtRd(const float (*tab)[TLEN], float fpos, float ph) {
 #define WB(ph) wtRd(v->tab2, v->fpos2, (ph))
 #define WAP(ph, pos) wtRd(v->tab, (pos) * (TFR - 1), (ph))
 static inline float sinP(float ph) { return sinT(frc(ph)); }
-static inline float pulseP(float ph, float w) { return frc(ph) < w ? 1.f : -1.f; }
 static inline float cpow2(float semis) { return mm_exp2(semis * (1.f / 12.f)); }
 static const float LOCK8[8] = {0.5f, 1.f, 1.5f, 2.f, 2.756f, 3.5f, 4.2f, 5.404f};   // FM / bell ratio locks
 static inline float lockR(const float* L, float m) { return L[pstep(m, 8)]; }
@@ -98,7 +97,7 @@ static inline void svfSet(Voice* v, int c, float hz, float q) {   // q 0..1
 }
 static inline float svf(Voice* v, int i, int c, float x, int mode) {   // 0 LP, 1 BP (unity at the peak), 2 HP
 	float g = v->sk[c], k = v->sk[c + 1], a1 = 1.f / (1.f + g * (g + k)), a2 = g * a1, a3 = g * a2;
-	float v3 = x - v->sz[i + 1], v1 = a1 * v->sz[i] + a2 * v3, v2 = v->sz[i + 1] + a2 * v->sz[i] + a3 * v3;
+	float v3 = x + DENORM - v->sz[i + 1], v1 = a1 * v->sz[i] + a2 * v3, v2 = v->sz[i + 1] + a2 * v->sz[i] + a3 * v3;
 	v->sz[i] = 2.f * v1 - v->sz[i]; v->sz[i + 1] = 2.f * v2 - v->sz[i + 1];
 	return mode == 0 ? v2 : mode == 1 ? v1 * k : x - k * v1 - v2;
 }
@@ -368,7 +367,7 @@ static inline float stRun(Voice* v, float nz, float in) {   // one sample of the
 			int L = (int)sk[6]; if (L > 2040) L = 2040;
 			if (L < 4) L = 4;
 			int r = v->ksW - L; if (r < 0) r += 2048;
-			float d = v->ks[r]; v->ks[v->ksW] = y + d * (0.3f + m[6] * 0.55f); v->ksW = (v->ksW + 1) & 2047; y += d * m[6];
+			float d = v->ks[r]; v->ks[v->ksW] = y + d * (0.3f + m[6] * 0.55f) + DENORM; v->ksW = (v->ksW + 1) & 2047; y += d * m[6];
 		}
 		break; }
 	case S_SNARE: {
@@ -436,7 +435,7 @@ static inline float stRun(Voice* v, float nz, float in) {   // one sample of the
 		break; }
 	case S_CYMB6: {
 		float s = 0, w = 0.25f + m[5] * 0.5f, p[6];
-		for (int k = 0; k < 6; k++) { p[k] = pulseP(ph[k], w); s += p[k]; }
+		for (int k = 0; k < 6; k++) { p[k] = pulseB(frc(ph[k]), inc[k], w); s += p[k]; }
 		s = s * 0.22f + (p[0] * p[1] + p[2] * p[3] + p[4] * p[5]) * m[4] * 0.3f;
 		s = s * (1.f - m[6] * 0.5f + m[6] * 0.5f * nz) + nz * m[3];
 		float hp = svf(v, 0, 8, s, 2); y = svf(v, 2, 10, hp, 1) * 0.6f + hp * 0.4f;
@@ -455,7 +454,7 @@ static inline float stRun(Voice* v, float nz, float in) {   // one sample of the
 		v->sz[2] += (ex - v->sz[2]) * sk[4]; ex = v->sz[2] - ex * m[5] * 0.5f;
 		v->ksLp += (d - v->ksLp) * sk[2];
 		float fb = v->ksLp * sk[1]; if (m[6] > 0.01f) fb = mtanh(fb * (1.f + m[6] * 3.f)) * (1.f / (1.f + m[6] * 0.5f));
-		v->ks[v->ksW] = ex + fb; v->ksW = (v->ksW + 1) & 2047;
+		v->ks[v->ksW] = ex + fb + DENORM; v->ksW = (v->ksW + 1) & 2047;
 		y = d * 1.2f + WA(ph[0]) * m[7] * 0.5f;
 		break; }
 	}

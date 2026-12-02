@@ -18,6 +18,8 @@ void tapeProcess(float* l, float* r, float drive);               // drive 0..1 (
 
 void odGains(float drive, float* pre, float* post);              // DaisySP overdrive: drive 0..1 -> its gains
 float odRun(float x, float pre, float post);
+float odRunA(float x, float pre, float post, float* x1);        // the same, anti-aliased (ADAA): x1 is per-instance state
+float foldProcessA(float x, float gain, float* x1);
 float foldProcess(float x, float gain);                          // DaisySP wavefolder
 float tapeSat(float x);                                          // Airwindows' sine-series saturation (one sample)
 

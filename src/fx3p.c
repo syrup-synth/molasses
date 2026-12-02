@@ -16,15 +16,16 @@ static inline float softLimit(float x) { return x * (27.f + x * x) / (27.f + 9.f
 static inline float softClip(float x) { return x < -3.f ? -1.f : x > 3.f ? 1.f : softLimit(x); }
 
 // ================================================================ Mutable Instruments reverb (Rings / Elements)
-#define RV_SIZE 32768
+#define RV_SIZE 65536   // room for the lines at up to ~96 kHz
 static float rvBuf[RV_SIZE];
-static int rvW, rvBase[10], rvN;
+static int rvW, rvBase[10], rvN, rvL[10];   // rvL: RVL scaled to the running sample rate
+static float rvMod1 = 6261.f, rvMod2 = 4460.f, rvDep1 = 50.f, rvDep2 = 40.f;
 static const int RVL[10] = {150, 214, 319, 527, 2182, 2690, 4501, 2525, 2197, 6312};   // ap1..4, dap1a, dap1b, del1, dap2a, dap2b, del2
 enum { AP1, AP2, AP3, AP4, DAP1A, DAP1B, DEL1, DAP2A, DAP2B, DEL2 };
 static float rvAcc, rvPrev, rvLp1, rvLp2, rvLfo[2], rvLfoPh[2], rvLfoF[2];
 static float rvTime = 0.7f, rvDiff = 0.625f, rvLpK = 0.7f;
 #define RVAT(line, off) rvBuf[(rvW + rvBase[line] + (off)) & (RV_SIZE - 1)]
-static inline void rvRead(int line, int off, float scale) { float r = off < 0 ? RVAT(line, RVL[line] - 1) : RVAT(line, off); rvPrev = r; rvAcc += r * scale; }
+static inline void rvRead(int line, int off, float scale) { float r = off < 0 ? RVAT(line, rvL[line] - 1) : RVAT(line, off); rvPrev = r; rvAcc += r * scale; }
 static inline void rvWrite(int line, float scale) { RVAT(line, 0) = rvAcc; rvAcc *= scale; }
 static inline void rvWriteAP(int line, float scale) { rvWrite(line, scale); rvAcc += rvPrev; }
 static inline void rvInterp(int line, float off, float scale) {
@@ -33,7 +34,10 @@ static inline void rvInterp(int line, float off, float scale) {
 }
 void mrvInit(float sr) {
 	SRf = sr; rvBase[0] = 0;
-	for (int i = 1; i < 10; i++) rvBase[i] = rvBase[i - 1] + RVL[i - 1] + 1;
+	float k = sr / 32728.f; if (k > 2.9f) k = 2.9f;   // the lengths are tuned at the 3DS rate: the same room at 44.1 / 48 kHz
+	for (int i = 0; i < 10; i++) rvL[i] = (int)((float)RVL[i] * k + 0.5f);
+	for (int i = 1; i < 10; i++) rvBase[i] = rvBase[i - 1] + rvL[i - 1] + 1;
+	rvMod1 = 6261.f * k; rvMod2 = 4460.f * k; rvDep1 = 50.f * k; rvDep2 = 40.f * k;
 	mm_set(rvBuf, 0, sizeof(rvBuf)); rvW = 0; rvN = 0; rvLp1 = rvLp2 = 0;
 	rvLfoPh[0] = rvLfoPh[1] = 0; rvLfoF[0] = 0.5f / sr * 32.f; rvLfoF[1] = 0.3f / sr * 32.f; rvLfo[0] = rvLfo[1] = 1.f;
 }
@@ -44,7 +48,7 @@ void mrvProcess(float in, float* outL, float* outR) {
 	if ((rvW & 31) == 0) for (int k = 0; k < 2; k++) { rvLfoPh[k] += rvLfoF[k]; if (rvLfoPh[k] >= 1.f) rvLfoPh[k] -= 1.f; rvLfo[k] = mm_sin(rvLfoPh[k] * 6.2831853f + 1.5707963f); }
 	float apout, wet;
 	rvAcc = 0; rvPrev = 0;
-	rvAcc += in * 0.2f;   // Rings' input gain
+	rvAcc += in * 0.2f + 1e-18f;   // Rings' input gain (+ a tiny DC: the tank's tail never reaches denormals)
 	rvRead(AP1, -1, kap); rvWriteAP(AP1, -kap);
 	rvRead(AP2, -1, kap); rvWriteAP(AP2, -kap);
 	rvRead(AP3, -1, kap); rvWriteAP(AP3, -kap);
@@ -52,7 +56,7 @@ void mrvProcess(float in, float* outL, float* outR) {
 	apout = rvAcc;
 	// left half of the tank
 	rvAcc = apout;
-	rvInterp(DEL2, 6261.f + 50.f * rvLfo[1], krt);
+	rvInterp(DEL2, rvMod1 + rvDep1 * rvLfo[1], krt);
 	rvLp1 += klp * (rvAcc - rvLp1); rvAcc = rvLp1;
 	rvRead(DAP1A, -1, -kap); rvWriteAP(DAP1A, kap);
 	rvRead(DAP1B, -1, kap); rvWriteAP(DAP1B, -kap);
@@ -60,7 +64,7 @@ void mrvProcess(float in, float* outL, float* outR) {
 	wet = rvAcc; rvAcc = 0; *outL = wet;
 	// right half
 	rvAcc = apout;
-	rvInterp(DEL1, 4460.f + 40.f * rvLfo[0], krt);
+	rvInterp(DEL1, rvMod2 + rvDep2 * rvLfo[0], krt);
 	rvLp2 += klp * (rvAcc - rvLp2); rvAcc = rvLp2;
 	rvRead(DAP2A, -1, kap); rvWriteAP(DAP2A, -kap);
 	rvRead(DAP2B, -1, -kap); rvWriteAP(DAP2B, kap);
@@ -165,4 +169,36 @@ float foldProcess(float x, float gain) {
 	int ft = flo((x + 1.f) * 0.5f);
 	float sgn = (ft % 2 == 0) ? 1.f : -1.f;
 	return sgn * (x - 2.f * (float)ft);
+}
+
+// ================================================================ the same two, anti-aliased (first-order ADAA)
+// y = (F(x) - F(x1)) / (x - x1), F the shaper's antiderivative: the harmonics the shaper makes above Nyquist mostly
+// stop folding back down, with no oversampling. Costs half a sample of delay. x1 holds the last input.
+static float lnAcc(float x) {   // ln(x), x > 0, to ~1e-7: exponent split, then 2 atanh((m - 1) / (m + 1))
+	union { float f; unsigned i; } u; u.f = x; int e = (int)((u.i >> 23) & 255) - 127; u.i = (u.i & 0x007FFFFFu) | 0x3F800000u;
+	float m = u.f; if (m > 1.41421356f) { m *= 0.5f; e++; }
+	float z = (m - 1.f) / (m + 1.f), z2 = z * z;
+	return 2.f * z * (1.f + z2 * (1.f / 3.f + z2 * (1.f / 5.f + z2 * (1.f / 7.f + z2 * (1.f / 9.f))))) + (float)e * 0.69314718f;
+}
+static float softClipF(float x) {   // the antiderivative of softClip, 0 at 0
+	float a = x < 0 ? -x : x;
+	if (a < 3.f) return x * x * (1.f / 18.f) + (4.f / 3.f) * lnAcc(1.f + x * x * (1.f / 3.f));
+	return a - 3.f + 0.5f + (4.f / 3.f) * 1.38629436f;   // F(3) = 1/2 + 4/3 ln 4
+}
+float odRunA(float x, float pre, float post, float* x1) {
+	float u = pre * x, u1 = *x1, d = u - u1, y; *x1 = u;
+	if (u >= 3.f && u1 >= 3.f) return post;   // both in the flat part (and big: no difference of large Fs)
+	if (u <= -3.f && u1 <= -3.f) return -post;
+	if (d > 1e-3f || d < -1e-3f) y = (softClipF(u) - softClipF(u1)) / d;
+	else y = softClip((u + u1) * 0.5f);
+	return y * post;
+}
+static float foldF(float x) {   // the antiderivative of the triangle fold (period 4, 0 at the odd integers)
+	float t = x + 1.f; t -= 4.f * (float)flo(t * 0.25f); t -= 1.f;   // into [-1, 3)
+	return t < 1.f ? 0.5f * t * t - 0.5f : 2.f * t - 0.5f * t * t - 1.5f;
+}
+float foldProcessA(float x, float gain, float* x1) {
+	float u = x * gain, u1 = *x1, d = u - u1; *x1 = u;
+	if (d > 1e-3f || d < -1e-3f) return (foldF(u) - foldF(u1)) / d;
+	return foldProcess((u + u1) * 0.5f, 1.f);
 }
