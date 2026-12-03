@@ -136,6 +136,15 @@ static inline u32 mix(u32 a, u32 b, float t) {
 	int bl = (int)((a & 255) + ((int)(b & 255) - (int)(a & 255)) * t);
 	return (u32)(r << 16 | g << 8 | bl);
 }
+// step backgrounds by position in the bar: beats 2 and 4 a shade lighter, each beat's first step marked,
+// and the backbeat (steps 5 and 13) warm amber so the quarters read at a glance
+static u32 stepTint(u32 base, int k) {
+	int q = (k >> 2) & 3, first = (k & 3) == 0;
+	if (first && (q & 1)) return mix(base, 0xE0A040, 0.24f);
+	if (first) return mix(base, 0xFFFFFF, 0.09f);
+	if (q & 1) return mix(base, 0x6A88B8, 0.09f);
+	return base;
+}
 static void rect(int x, int y, int w, int h, u32 c) {
 	if (x < 0) { w += x; x = 0; } if (y < 0) { h += y; y = 0; }
 	if (x + w > FW) w = FW - x;
@@ -480,7 +489,7 @@ static void drawBottom(u32* bot) {
 	for (int k = 0; k < 16; k++) {
 		int i = gStepPg * 16 + k, x = k * STEP_W, y = STEP_Y;
 		if (i >= len) { rect(x + 1, y, STEP_W - 2, STEP_H, 0x12161E); continue; }
-		u32 bg = (k & 3) == 0 ? 0x242C3A : C_CELL;
+		u32 bg = stepTint(C_CELL, k);
 		rect(x + 1, y, STEP_W - 2, STEP_H, bg);
 		if (st[i].on) {
 			float vv = (float)st[i].vel / 127.f; int h = 5 + (int)(vv * (STEP_H - 8));
@@ -587,7 +596,7 @@ static void drawTop(u32* top) {
 		for (int i = 0; i < 16; i++) {
 			int si = base + i, x = GRID_X + i * CELL_W, cw = CELL_W - 1, ch = ROW_H - 1;
 			if (si >= len) { rect(x, y, cw, ch, 0x0B0E13); continue; }
-			u32 bg = (i & 3) == 0 ? 0x171D27 : 0x12161E;
+			u32 bg = stepTint(0x12161E, i);
 			int head = gPlaying && gPlayStep[t] == si;
 			if (head) bg = mix(bg, C_WHITE, 0.12f);
 			rect(x, y, cw, ch, bg);

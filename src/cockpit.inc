@@ -1275,7 +1275,7 @@ static void drawViewSteps(int by, int bh) {
 			lk = engStepHasLocks(gSong.curPat, gTrk, si);
 			for (int q = 0; q < NL; q++) lk |= st[si].lock[q] != 0;
 		}
-		u32 bg = ((k & 3) == 0) ? 0x171D28 : C_PANEL;
+		u32 bg = stepTint(C_PANEL, k);
 		rrect(x, y, w, h, bg);
 		if (on) {
 			float vv = (float)st[si].vel / 127.f;
