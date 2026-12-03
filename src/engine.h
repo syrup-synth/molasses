@@ -119,9 +119,10 @@ extern const char* COND_NAMES[NCOND];
 extern volatile int gFill;   // FILL held
 extern volatile float gMeter[NTRK], gMeterL, gMeterR;   // peaks since the UI last read them (it zeroes them)
 
-// what the touch XY page (and the circle pad) moves
-enum { XYT_POS, XYT_TUNE, XYT_DECAY, XYT_FM, XYT_COLOR, XYT_FILTER, XYT_DRIVE, XYT_SEND, NXYT };
+// what the touch XY page (and the circle pad) moves (SMART adapts per track / active Sound Structure)
+enum { XYT_POS, XYT_TUNE, XYT_DECAY, XYT_FM, XYT_COLOR, XYT_FILTER, XYT_DRIVE, XYT_SEND, XYT_SMART, NXYT };
 extern const char* XYT_NAMES[NXYT];
+void engXyAxisName(int trk, int axis, char* o, int max);
 
 #define SONG_BODY(NPX, PATT) \
 	u32 magic; \

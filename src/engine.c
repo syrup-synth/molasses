@@ -24,8 +24,8 @@ RptHit gRptLog[64]; volatile int gRptW;
 volatile float gRptVel[NTRK] = {0.85f, 0.85f, 0.85f, 0.85f, 0.85f, 0.85f, 0.85f, 0.85f};
 volatile int gOvrPar[NTRK] = {-1, -1, -1, -1, -1, -1, -1, -1}; volatile float gOvrVal[NTRK];
 const char* COND_NAMES[NCOND] = {"1:2", "2:2", "1:3", "2:3", "3:3", "1:4", "2:4", "3:4", "4:4", "1ST", "!1ST", "FILL", "!FILL", "PRE", "!PRE"};
-const char* XYT_NAMES[NXYT] = {"POS", "TUNE", "DECAY", "FM", "COLOR", "FILTER", "DRIVE", "SEND"};
-static const int XYT_P[NXYT] = {P_POS, P_TUNE, P_DECAY, P_FM, P_COLOR, P_FILTER, P_DRIVE, P_SEND};
+const char* XYT_NAMES[NXYT] = {"POS", "TUNE", "DECAY", "FM", "COLOR", "FILTER", "DRIVE", "SEND", "SMART"};
+static const int XYT_P[NXYT] = {P_POS, P_TUNE, P_DECAY, P_FM, P_COLOR, P_FILTER, P_DRIVE, P_SEND, -1};
 float gTables[NTAB][TFR][TLEN];
 
 static float SR = 32728.f;
@@ -739,7 +739,7 @@ typedef struct {   // the DRUM layer: one of Syrup's drums (see syGen)
 } Syr;
 typedef struct {   // the 303 layer (see bassRun)
 	int on, wave, held, gate, shN;
-	float ph[3], inc[3], hz, hzT, glk, shv, s[3], sv[2], g, hn, hn2, f, q;
+	float ph[3], inc[3], hz, hzT, glk, shv, s[3], sv[2], dc, g, hn, hn2, f, q;
 	float amp, atk, atkInc, dC, rC, fenv, fC, acc, wow, cut, res, envAmt, accAmt, drv, lvl;
 } Bass;
 typedef struct {
@@ -1012,17 +1012,20 @@ static inline float bassRun(Voice* v) {
 	b->fenv *= b->fC;
 	if (b->amp < 0.0002f && !b->held && b->gate <= 0) { b->on = 0; return 0; }
 	float x;
-	if (b->wave == 0) {   // SQUELCH: narrow pulse x2 + the chattering sync saw
+	if (b->wave == 0) {   // SQUELCH: narrow pulse x2 (DC-compensated: 1 - 2*0.1475 = +0.705) + the chattering sync saw
 		if (--b->shN <= 0) { b->shN = (int)(SR / 7.f); b->shv = noise1(); }
 		float m = clampf(0.3f + b->shv * 0.35f, 0, 1), p = b->ph[2], q = p * (1.f + 7.f * m); q -= (float)mfloor(q);
-		x = (pulseB(b->ph[0], b->inc[0], 0.1475f) + pulseB(b->ph[1], b->inc[1], 0.1475f)) * 0.5f + (2.f * q - 1.f) * (1.f - p * 0.3f) * 0.4f;
+		x = ((pulseB(b->ph[0], b->inc[0], 0.1475f) + 0.705f) + (pulseB(b->ph[1], b->inc[1], 0.1475f) + 0.705f)) * 0.5f + (2.f * q - 1.f) * (1.f - p * 0.3f) * 0.4f;
 	} else if (b->wave == 1) x = 2.f * b->ph[2] - 1.f - blep(b->ph[2], b->inc[2]);   // saw
 	else x = pulseB(b->ph[2], b->inc[2], 0.5f);   // square
 	for (int k = 0; k < 3; k++) { b->ph[k] += b->inc[k]; if (b->ph[k] >= 1.f) b->ph[k] -= 1.f; }
 	float in = x * b->drv, y;
-	if (b->wave == 0) {   // Syrup's DIRTY: 2-pole state variable with the resonance path clipping hard
+	if (b->wave == 0) {   // Syrup's DIRTY: 2-pole state variable with the resonance path clipping hard (+ 20 Hz DC block)
 		float lp = b->sv[1] + b->f * b->sv[0], hp = in + DENORM - lp - (b->q * 0.6f) * ftanh(b->sv[0] * 2.5f), bp = b->f * hp + b->sv[0];
-		b->sv[0] = ftanh(bp); b->sv[1] = lp; y = lp * 0.85f;
+		b->sv[0] = ftanh(bp); b->sv[1] = lp;
+		y = lp * 0.85f;
+		b->dc += (y + DENORM - b->dc) * 0.004f;
+		y -= b->dc;
 	} else {   // Syrup's ACID 18: three stages, asymmetric squelch
 		float k = b->res * 3.3f, kmax = 0.9f / (b->hn2 * b->hn); if (k > kmax) k = kmax;
 		float u = ftanh(in + DENORM - k * b->s[2]) + 0.02f * b->s[2] * b->s[2];
@@ -1091,6 +1094,22 @@ static inline float tanTurns(float ph) { return sinT(ph) / sinT(0.25f - ph); }  
 static inline float hzK(float hz) { return 1.f - sexp(-2.f * PI * hz / SR); }   // a one-pole's coefficient
 static float gInBuf[CHUNK];   // this chunk's input (EXT GATE reads it while the voices run)
 #include "structs.inc"
+void engXyAxisName(int trk, int axis, char* o, int max) {
+	int tg = gSong.xyTarget[axis & 1] % NXYT;
+	if (tg != XYT_SMART) { mm_str(o, max, axis ? "Y:" : "X:", XYT_NAMES[tg], 0); return; }
+	int t = trk >= 0 && trk < NTRK ? trk : 0;
+	int stt = pstep(gSong.p[t][P_STRUCT], NSTRUCT);
+	const char* nm = 0;
+	if (stt > 0) {
+		int mIdx = axis ? STR[stt].xyY : STR[stt].xyX;
+		nm = (mIdx >= 0 && mIdx < 8) ? STR[stt].m[mIdx] : "MACRO";
+	} else if (axis == 0) {
+		nm = pstep(gSong.p[t][P_FTYPE], NFTYPE) > 0 ? "CUTOFF" : "WT POS";
+	} else {
+		nm = gSong.p[t][P_NOISE] > gSong.p[t][P_WAVE] ? "N.COLOR" : "TUNE";
+	}
+	mm_str(o, max, axis ? "Y*" : "X*", nm, 0);
+}
 static void voiceCtrl(Voice* v) {
 	// the live mod offsets: the mod envelope (LOOP: it cycles, an LFO), and pressure while the note sounds
 	float* lo = v->lo; for (int k = 0; k < NLT; k++) lo[k] = 0;
@@ -1107,6 +1126,26 @@ static void voiceCtrl(Voice* v) {
 		v->prSlew += (pr - v->prSlew) * v->prK;
 		if (v->prSlew > 0.001f) {
 			for (int k = 0; k < 2; k++) if (v->pDst[k] >= 0) lo[v->pDst[k]] += v->prSlew * v->pAmt[k];
+		}
+	}
+	{   // TangiMap SMART XY: live context-aware Circle Pad / XY pad modulation on sounding notes
+		float xy = gSong.p[v->trk][P_XY];
+		if (xy > 0.005f) {
+			for (int a = 0; a < 2; a++) {
+				if ((gSong.xyTarget[a] % NXYT) != XYT_SMART) continue;
+				float ax = a ? gXYy : gXYx;
+				if (ax > -0.001f && ax < 0.001f) continue;
+				if (v->stt > 0) {
+					int mIdx = a ? STR[v->stt].xyY : STR[v->stt].xyX;
+					if (mIdx >= 0 && mIdx < 8) lo[18 + mIdx] += ax * 0.5f * xy;
+				} else if (a == 0) {
+					if (v->ftype > 0) lo[5] += ax * 0.35f * xy;
+					else lo[1] += ax * 0.5f * xy;
+				} else {
+					if (v->lN > v->lW) lo[6] += ax * 0.5f * xy;
+					else lo[0] += ax * 0.17f * xy;
+				}
+			}
 		}
 	}
 	if (v->glOff != 0) { v->glOff *= v->glC; if (v->glOff < 0.01f && v->glOff > -0.01f) v->glOff = 0; }
@@ -1195,10 +1234,16 @@ static void voiceStart(int t, float vel, const Step* st, int si) {
 		for (int k = 0; k < nl; k++) if (L[k].trk == t && L[k].step == si && L[k].par < NP) Pl[L[k].par] = (float)L[k].val / 255.f;
 	}
 	if (si < 0 && !st && gOvrPar[t] >= 0 && gOvrPar[t] < NP) Pl[gOvrPar[t]] = gOvrVal[t];   // a held 16-LEVELS pad
-	{   // XY (touch page or circle pad): each axis moves its target, as much as the track's XY knob says
+	{   // XY (touch page or circle pad): explicit targets apply at note-on; SMART modulates live in voiceCtrl()
 		float xy = Pl[P_XY];
-		for (int a = 0; a < 2; a++) { float ax = a ? gXYy : gXYx; int tg = gSong.xyTarget[a] % NXYT; float span = tg == XYT_TUNE ? 0.17f : 0.5f;
-			int p = XYT_P[tg]; Pl[p] = clampf(Pl[p] + ax * span * xy, 0, 1); }
+		for (int a = 0; a < 2; a++) {
+			float ax = a ? gXYy : gXYx;
+			int tg = gSong.xyTarget[a] % NXYT;
+			if (tg == XYT_SMART) continue;
+			float span = tg == XYT_TUNE ? 0.17f : 0.5f;
+			int p = XYT_P[tg];
+			if (p >= 0) Pl[p] = clampf(Pl[p] + ax * span * xy, 0, 1);
+		}
 	}
 	{   // MOD: velocity (two targets, with V.THRS threshold) and pressure at the hit (two targets; live ones move in voiceCtrl)
 		static const int VS[4][2] = {{P_V1D, P_V1A}, {P_V2D, P_V2A}, {P_P1D, P_P1A}, {P_P2D, P_P2A}};
@@ -1365,7 +1410,7 @@ static void voiceRun(Voice* v, int off, int n) {
 		if (needB) {
 			float pb = v->phB, s = sinT(pb);
 			if (v->shape < 0.5f) { float tri = pb < 0.25f ? 4.f * pb : pb < 0.75f ? 2.f - 4.f * pb : 4.f * pb - 4.f; b = s + (tri - s) * v->shape * 2.f; }
-			else { float tri = pb < 0.25f ? 4.f * pb : pb < 0.75f ? 2.f - 4.f * pb : 4.f * pb - 4.f; float q = pb < 0.5f ? 1.f : -1.f; b = tri + (q - tri) * (v->shape - 0.5f) * 2.f; }
+			else { float tri = pb < 0.25f ? 4.f * pb : pb < 0.75f ? 2.f - 4.f * pb : 4.f * pb - 4.f; float q = pulseB(pb, v->incB, 0.5f); b = tri + (q - tri) * (v->shape - 0.5f) * 2.f; }
 			v->phB += v->incB; if (v->phB >= 1.f) v->phB -= 1.f;
 		}
 		// wavetable, phase bent by the body (FM)
@@ -1465,7 +1510,7 @@ static void voiceRun(Voice* v, int off, int n) {
 			float lp = v2, bp = v1, hp = y - v->fk * v1 - v2;
 			v->fa1 += v->fd[0]; v->fa2 += v->fd[1]; v->fa3 += v->fd[2]; v->fk += v->fd[3];
 			switch (v->ftype) {
-			case 1: y = lp; break; case 2: y = hp; break; case 3: y = bp * v->fk; break;
+			case 1: y = lp; break; case 2: y = hp; break; case 3: y = bp * (0.35f + 0.65f * v->fk); break;
 			case 4: y = y + (v->fA - 1.f) * lp; break; case 5: y = y + (v->fA - 1.f) * hp; break;
 			case 7: y = lp + hp; break;   // NOTCH
 			default: y = y + (v->fA - 1.f) * v->fk * bp;
@@ -2330,6 +2375,12 @@ static void midiDrain(void) {
 				if (a == 7) gSong.m[M_VOL] = v;
 				else if (a >= 16 && a < 24) gSong.p[a - 16][P_LEVEL] = v;
 				else if (a >= 24 && a < 32) gSong.p[a - 24][P_TUNE] = v;
+				else if (a >= 70 && a < 78) {
+					if (pstep(gSong.p[ch][P_STRUCT], NSTRUCT) > 0) gSong.p[ch][P_M1 + (a - 70)] = v;
+					else if (a == 74) gSong.p[ch][P_FCUT] = v;
+					else if (a == 71) gSong.p[ch][P_FRES] = v;
+					else break;
+				}
 				else if (a >= 102 && a < 110) gSong.p[a - 102][P_DECAY] = v;
 				else if (a >= 110 && a < 118) gSong.p[a - 110][P_SYR] = v;
 				else break;
@@ -2344,11 +2395,13 @@ static void midiDrain(void) {
 		case 0xA0: { int t = engMidiTrackOf(a); if (t >= 0) gPress[t] = (float)b / 127.f; break; }   // poly aftertouch: that note's track
 		case 0xD0: for (int t = 0; t < NTRK; t++) gPress[t] = (float)a / 127.f; break;   // channel pressure: every track
 		case 0xC0: engPatternQueue(a % NPAT); break;
-		case 0xB0: {   // CC 7 master volume; 16-23 LEVEL, 24-31 TUNE, 102-109 DECAY, 110-117 DRUM of tracks 1-8
+		case 0xB0: {   // CC 7 master volume; 16-23 LEVEL, 24-31 TUNE, 71 M.RES, 74 M.FILT, 102-109 DECAY, 110-117 DRUM
 			float v = (float)b / 127.f;
 			if (a == 7) gSong.m[M_VOL] = v;
 			else if (a >= 16 && a < 24) gSong.p[a - 16][P_LEVEL] = v;
 			else if (a >= 24 && a < 32) gSong.p[a - 24][P_TUNE] = v;
+			else if (a == 71) gSong.fx[FX_MRES] = v;
+			else if (a == 74) gSong.fx[FX_MFILT] = v;
 			else if (a >= 102 && a < 110) gSong.p[a - 102][P_DECAY] = v;
 			else if (a >= 110 && a < 118) gSong.p[a - 110][P_SYR] = v;
 			else break;
@@ -2801,7 +2854,7 @@ void engSongDefault(Song* s) {
 	s->m[M_BPM] = (92.f - 40.f) / 200.f; s->m[M_SWING] = 0.20f; s->m[M_DLY] = 0.30f; s->m[M_DTIME] = 0.4f; s->m[M_DFB] = 0.42f;
 	s->m[M_VERB] = 0.48f; s->m[M_VSIZE] = 0.52f; s->m[M_VOL] = 0.85f;
 	engColorDefault(s); optDefault(s); fxDefault(s); s->opt[OPT_RVLC] = 25;
-	s->x[X_TAPE] = 0.22f; s->xyTarget[0] = XYT_POS; s->xyTarget[1] = XYT_TUNE; s->tc = TC_16; s->tcStrength = 100;
+	s->x[X_TAPE] = 0.22f; s->xyTarget[0] = XYT_SMART; s->xyTarget[1] = XYT_SMART; s->tc = TC_16; s->tcStrength = 100;
 	// pattern 1: Butter starting groove with sliding 808 sub, evolving hats, polymetric pluck & poly chords
 	Pattern* p = &s->pat[0];
 	put(p, 0, 0, 122); put(p, 0, 7, 92); put(p, 0, 10, 114);

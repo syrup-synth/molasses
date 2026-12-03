@@ -11,45 +11,46 @@ typedef struct {
 	float dec;    // A.DEC for a structure without a decay macro
 	float oct;    // octaves above TUNE
 	signed char decM; float decLo, decHi;   // the macro that sets the amp decay (-1 none), its range in seconds
+	signed char xyX, xyY, velM, prsM;       // TangiMap context-aware defaults: XY pad X/Y macros, Velocity/Pressure macros
 } StructDef;
 #define NOD -1, 0, 0
 static const StructDef STR[NSTRUCT] = {
-	{"OFF", "OFF", "", {"", "", "", "", "", "", "", ""}, {0}, 0.5f, 0, NOD},
+	{"OFF", "OFF", "", {"", "", "", "", "", "", "", ""}, {0}, 0.5f, 0, NOD, -1, -1, -1, -1},
 	// A: dual-wavetable subtractive, bass and synth
-	{"PUNCH KICK", "PUNCH", "[WT1+WT2] > [PTCH ENV] > [FOLD] > [LPF] > [AMP]", {"PTCH DEC", "PTCH AMT", "OSC BAL", "FOLD AMT", "SUB TUN", "TOP TUN", "TICK MIX", "TAIL DEC"}, {0.25f, 0.70f, 0.35f, 0.20f, 0.50f, 0.50f, 0.30f, 0.35f}, 0.5f, 0, 7, 0.08f, 2.5f},
-	{"808 SUB", "808SUB", "[WT1+WT2] > [GLIDE/SAT] > [LPF] > [AMP ADR]", {"808 DEC", "SLIDE TIM", "SAT DRIV", "WT2 MIX", "WT2 POS", "SUB BOUN", "LPF CUT", "REL TAIL"}, {0.65f, 0.15f, 0.30f, 0.15f, 0.20f, 0.45f, 0.55f, 0.20f}, 0.5f, 0, 0, 0.04f, 2.5f},
-	{"WT STAB", "STAB", "[WT1<>WT2] > [FLT ENV] > [STEREO] > [AMP]", {"SCAN SPD", "DETUNE", "ENV AMT", "FLT DEC", "WT1 POS", "WT2 POS", "UNISON", "AMP DEC"}, {0.30f, 0.25f, 0.60f, 0.35f, 0.10f, 0.50f, 0.40f, 0.40f}, 0.5f, 1, 7, 0.05f, 3.f},
-	{"POLY CHORD", "CHORD", "[4V WT1+2] > [CHORD/SPRD] > [LPF] > [AMP]", {"CHORD", "SPREAD", "CUTOFF", "RESO", "ATK TIME", "REL TIME", "WT MORPH", "VEL>FLT"}, {0.25f, 0.35f, 0.70f, 0.15f, 0.05f, 0.45f, 0.25f, 0.50f}, 0.75f, 1, NOD},
+	{"PUNCH KICK", "PUNCH", "[WT1+WT2] > [PTCH ENV] > [FOLD] > [LPF] > [AMP]", {"PTCH DEC", "PTCH AMT", "OSC BAL", "FOLD AMT", "SUB TUN", "TOP TUN", "TICK MIX", "TAIL DEC"}, {0.25f, 0.70f, 0.35f, 0.20f, 0.50f, 0.50f, 0.30f, 0.35f}, 0.5f, 0, 7, 0.08f, 2.5f, 3, 1, 3, 6},
+	{"808 SUB", "808SUB", "[WT1+WT2] > [GLIDE/SAT] > [LPF] > [AMP ADR]", {"808 DEC", "SLIDE TIM", "SAT DRIV", "WT2 MIX", "WT2 POS", "SUB BOUN", "LPF CUT", "REL TAIL"}, {0.65f, 0.15f, 0.30f, 0.15f, 0.20f, 0.45f, 0.55f, 0.20f}, 0.5f, 0, 0, 0.04f, 2.5f, 6, 2, 2, 6},
+	{"WT STAB", "STAB", "[WT1<>WT2] > [FLT ENV] > [STEREO] > [AMP]", {"SCAN SPD", "DETUNE", "ENV AMT", "FLT DEC", "WT1 POS", "WT2 POS", "UNISON", "AMP DEC"}, {0.30f, 0.25f, 0.60f, 0.35f, 0.10f, 0.50f, 0.40f, 0.40f}, 0.5f, 1, 7, 0.05f, 3.f, 4, 2, 2, 5},
+	{"POLY CHORD", "CHORD", "[4V WT1+2] > [CHORD/SPRD] > [LPF] > [AMP]", {"CHORD", "SPREAD", "CUTOFF", "RESO", "ATK TIME", "REL TIME", "WT MORPH", "VEL>FLT"}, {0.25f, 0.35f, 0.70f, 0.15f, 0.05f, 0.45f, 0.25f, 0.50f}, 0.75f, 1, NOD, 2, 6, 2, 3},
 	// B: 2-op FM / phase mod percussion
-	{"FM HAT", "FMHAT", "[WT2 FM] > [WT1 CARR] > [HPF] > [AMP]", {"FM RATIO", "FM IDX", "FM DEC", "HPF CUT", "NOISE MX", "CHKE DEC", "WT1 POS", "WT2 POS"}, {0.62f, 0.75f, 0.15f, 0.75f, 0.35f, 0.12f, 0.40f, 0.60f}, 0.5f, 3, 5, 0.015f, 1.5f},
-	{"FM SNARE", "FMSNR", "[WT2 FM > WT1] + [NOISE] > [BAND/HPF] > [AMP]", {"BODY PTCH", "FM SNAP", "SNAP DEC", "NOISE LVL", "WIRE FRQ", "WIRE DEC", "RATIO", "CRISP"}, {0.45f, 0.65f, 0.10f, 0.65f, 0.65f, 0.30f, 0.55f, 0.50f}, 0.45f, 1, NOD},
-	{"FM COWBELL", "COWBL", "[WT2 FM] > [WT1 DUAL] > [BPF] > [AMP]", {"BELL PTCH", "INTERVAL", "FM DEPTH", "BPF FRQ", "BPF Q", "DECAY", "TICK ATK", "DAMP"}, {0.55f, 0.33f, 0.80f, 0.60f, 0.55f, 0.35f, 0.25f, 0.30f}, 0.5f, 2, 5, 0.02f, 1.5f},
-	{"FM ZAP", "ZAP", "[WT1/2 FM] > [FAST SWEEP] > [FOLD] > [AMP]", {"SWEEP SPD", "SWEEP AMT", "DIR", "FM AMT", "WT SCAN", "FOLD", "DECAY", "SUB MIX"}, {0.70f, 0.85f, 0.00f, 0.50f, 0.40f, 0.35f, 0.25f, 0.20f}, 0.5f, 1, 6, 0.02f, 1.5f},
-	{"FM CHIME", "CHIME", "[WT2 FM ENV] > [WT1 CHIME] > [LPF] > [AMP]", {"CHIME PTCH", "HARM RATIO", "MOD DEC", "MOD AMT", "WT1 POS", "WT2 POS", "AMP DEC", "BRIGHT"}, {0.60f, 0.71f, 0.55f, 0.60f, 0.15f, 0.35f, 0.75f, 0.65f}, 0.5f, 2, 6, 0.05f, 4.f},
-	{"FM TOM", "FMTOM", "[WT1 <> WT2] > [TOM ENV] > [LPF] > [AMP]", {"TOM PITCH", "PITCH ENV", "PTCH DEC", "X-MOD AMT", "X-MOD DEC", "HEAD RES", "TONE DEC", "TICK MIX"}, {0.40f, 0.55f, 0.20f, 0.35f, 0.15f, 0.40f, 0.45f, 0.20f}, 0.5f, 0, 6, 0.04f, 2.f},
+	{"FM HAT", "FMHAT", "[WT2 FM] > [WT1 CARR] > [HPF] > [AMP]", {"FM RATIO", "FM IDX", "FM DEC", "HPF CUT", "NOISE MX", "CHKE DEC", "WT1 POS", "WT2 POS"}, {0.62f, 0.75f, 0.15f, 0.75f, 0.35f, 0.12f, 0.40f, 0.60f}, 0.5f, 3, 5, 0.015f, 1.5f, 3, 1, 3, 5},
+	{"FM SNARE", "FMSNR", "[WT2 FM > WT1] + [NOISE] > [BAND/HPF] > [AMP]", {"BODY PTCH", "FM SNAP", "SNAP DEC", "NOISE LVL", "WIRE FRQ", "WIRE DEC", "RATIO", "CRISP"}, {0.45f, 0.65f, 0.10f, 0.65f, 0.65f, 0.30f, 0.55f, 0.50f}, 0.45f, 1, NOD, 4, 1, 1, 7},
+	{"FM COWBELL", "COWBL", "[WT2 FM] > [WT1 DUAL] > [BPF] > [AMP]", {"BELL PTCH", "INTERVAL", "FM DEPTH", "BPF FRQ", "BPF Q", "DECAY", "TICK ATK", "DAMP"}, {0.55f, 0.33f, 0.80f, 0.60f, 0.55f, 0.35f, 0.25f, 0.30f}, 0.5f, 2, 5, 0.02f, 1.5f, 3, 2, 2, 4},
+	{"FM ZAP", "ZAP", "[WT1/2 FM] > [FAST SWEEP] > [FOLD] > [AMP]", {"SWEEP SPD", "SWEEP AMT", "DIR", "FM AMT", "WT SCAN", "FOLD", "DECAY", "SUB MIX"}, {0.70f, 0.85f, 0.00f, 0.50f, 0.40f, 0.35f, 0.25f, 0.20f}, 0.5f, 1, 6, 0.02f, 1.5f, 5, 1, 5, 3},
+	{"FM CHIME", "CHIME", "[WT2 FM ENV] > [WT1 CHIME] > [LPF] > [AMP]", {"CHIME PTCH", "HARM RATIO", "MOD DEC", "MOD AMT", "WT1 POS", "WT2 POS", "AMP DEC", "BRIGHT"}, {0.60f, 0.71f, 0.55f, 0.60f, 0.15f, 0.35f, 0.75f, 0.65f}, 0.5f, 2, 6, 0.05f, 4.f, 7, 3, 3, 7},
+	{"FM TOM", "FMTOM", "[WT1 <> WT2] > [TOM ENV] > [LPF] > [AMP]", {"TOM PITCH", "PITCH ENV", "PTCH DEC", "X-MOD AMT", "X-MOD DEC", "HEAD RES", "TONE DEC", "TICK MIX"}, {0.40f, 0.55f, 0.20f, 0.35f, 0.15f, 0.40f, 0.45f, 0.20f}, 0.5f, 0, 6, 0.04f, 2.f, 3, 1, 3, 5},
 	// C: ring mod and cross mod
-	{"RING RIDE", "RIDE", "[WT1 * WT2] + [NOISE] > [HPF/BPF] > [AMP]", {"RING MIX", "WT2 RATIO", "HPF CUT", "SHIMMER", "BELL MIX", "DECAY", "WT1 SCAN", "WT2 SCAN"}, {0.75f, 0.68f, 0.70f, 0.45f, 0.30f, 0.65f, 0.25f, 0.50f}, 0.5f, 3, 5, 0.05f, 4.f},
-	{"IND HIT", "INDHIT", "[WT1 * WT2] > [DIST/FOLD] > [FLT] > [AMP]", {"GRIT/DRV", "CLASH FRQ", "RING AMT", "FLT FRQ", "FLT TYPE", "PUNCH", "DECAY", "PAN SPRD"}, {0.65f, 0.60f, 0.80f, 0.65f, 0.50f, 0.60f, 0.45f, 0.50f}, 0.5f, 1, 6, 0.03f, 2.f},
-	{"RING RIM", "RIM", "[WT1 * WT2] + [TICK] > [TIGHT BPF] > [AMP]", {"RIM PITCH", "RING CLNG", "TICK SNAP", "BPF Q", "DECAY", "WT1 POS", "WT2 POS", "DRIVE"}, {0.65f, 0.55f, 0.70f, 0.75f, 0.12f, 0.30f, 0.60f, 0.35f}, 0.5f, 1, 4, 0.01f, 0.6f},
-	{"XMOD TOM", "XTOM", "[WT1 X WT2] > [PTCH ENV] > [LPF] > [AMP]", {"PITCH", "X-MOD", "PTCH ENV", "ENV DEC", "LPF CUT", "RESO", "AMP DEC", "WT MORPH"}, {0.35f, 0.45f, 0.50f, 0.20f, 0.60f, 0.35f, 0.45f, 0.30f}, 0.5f, 0, 6, 0.04f, 2.f},
-	{"XMOD PERC", "XPERC", "[WT1 X WT2] + [NOISE/TCK] > [FLT] > [AMP]", {"PERC PTCH", "X-MOD AMT", "MOD DEC", "NOISE/TCK", "FLT CUT", "FLT RES", "DECAY", "WT POS"}, {0.55f, 0.50f, 0.20f, 0.40f, 0.65f, 0.40f, 0.25f, 0.40f}, 0.5f, 1, 6, 0.02f, 1.5f},
+	{"RING RIDE", "RIDE", "[WT1 * WT2] + [NOISE] > [HPF/BPF] > [AMP]", {"RING MIX", "WT2 RATIO", "HPF CUT", "SHIMMER", "BELL MIX", "DECAY", "WT1 SCAN", "WT2 SCAN"}, {0.75f, 0.68f, 0.70f, 0.45f, 0.30f, 0.65f, 0.25f, 0.50f}, 0.5f, 3, 5, 0.05f, 4.f, 2, 3, 4, 3},
+	{"IND HIT", "INDHIT", "[WT1 * WT2] > [DIST/FOLD] > [FLT] > [AMP]", {"GRIT/DRV", "CLASH FRQ", "RING AMT", "FLT FRQ", "FLT TYPE", "PUNCH", "DECAY", "PAN SPRD"}, {0.65f, 0.60f, 0.80f, 0.65f, 0.50f, 0.60f, 0.45f, 0.50f}, 0.5f, 1, 6, 0.03f, 2.f, 3, 0, 0, 3},
+	{"RING RIM", "RIM", "[WT1 * WT2] + [TICK] > [TIGHT BPF] > [AMP]", {"RIM PITCH", "RING CLNG", "TICK SNAP", "BPF Q", "DECAY", "WT1 POS", "WT2 POS", "DRIVE"}, {0.65f, 0.55f, 0.70f, 0.75f, 0.12f, 0.30f, 0.60f, 0.35f}, 0.5f, 1, 4, 0.01f, 0.6f, 1, 7, 7, 3},
+	{"XMOD TOM", "XTOM", "[WT1 X WT2] > [PTCH ENV] > [LPF] > [AMP]", {"PITCH", "X-MOD", "PTCH ENV", "ENV DEC", "LPF CUT", "RESO", "AMP DEC", "WT MORPH"}, {0.35f, 0.45f, 0.50f, 0.20f, 0.60f, 0.35f, 0.45f, 0.30f}, 0.5f, 0, 6, 0.04f, 2.f, 4, 1, 4, 1},
+	{"XMOD PERC", "XPERC", "[WT1 X WT2] + [NOISE/TCK] > [FLT] > [AMP]", {"PERC PTCH", "X-MOD AMT", "MOD DEC", "NOISE/TCK", "FLT CUT", "FLT RES", "DECAY", "WT POS"}, {0.55f, 0.50f, 0.20f, 0.40f, 0.65f, 0.40f, 0.25f, 0.40f}, 0.5f, 1, 6, 0.02f, 1.5f, 4, 1, 4, 5},
 	// D: burst, noise, wavetable and external
-	{"CLAP BURST", "CLAP", "[NOISE > BPF] > [BURST ENV] + [TAIL] > [AMP]", {"BURST CNT", "BURST GAP", "BPF FRQ", "BPF WIDTH", "TAIL DEC", "TAIL MIX", "WT BODY", "SPREAD"}, {0.50f, 0.25f, 0.60f, 0.50f, 0.45f, 0.40f, 0.15f, 0.60f}, 0.8f, 0, NOD},
-	{"WIRE SNARE", "SNARE", "[WT1 BODY] + [NOISE SNAP] + [TICK] > [AMP]", {"BODY PTCH", "BODY DEC", "SNAP AMT", "SNAP DEC", "HPF CUT", "TICK CLK", "COMP/CRSH", "WT2 LAYER"}, {0.45f, 0.25f, 0.75f, 0.30f, 0.55f, 0.45f, 0.35f, 0.20f}, 0.75f, 0, NOD},
-	{"SHAKER", "SHAKR", "[NOISE] * [SHAKER ENV] + [TICK] > [AMP]", {"SHK DEC", "HPF CUT", "BPF FRQ", "GRAIN DNS", "WT TICK", "SWING FL", "PAN", "LEVEL"}, {0.15f, 0.75f, 0.70f, 0.60f, 0.25f, 0.50f, 0.50f, 0.75f}, 0.5f, 2, 0, 0.02f, 1.f},
-	{"TICK RIM", "TICK", "[TICK GEN] + [WT1 CLICK] > [BPF/HPF] > [AMP]", {"TICK TYPE", "TICK MS", "PITCH", "FILT FRQ", "FILT Q", "WT1 MIX", "WT1 POS", "DECAY"}, {0.25f, 0.20f, 0.65f, 0.70f, 0.50f, 0.40f, 0.30f, 0.10f}, 0.5f, 1, 7, 0.01f, 0.8f},
-	{"NOISE RISER", "RISER", "[WT1/2 + NOISE] > [SWEPT FILTER] > [AMP]", {"START FRQ", "END FRQ", "SWEEP TIM", "NOISE MIX", "RESONANCE", "WT SCAN", "SHAPE", "TRIG MODE"}, {0.15f, 0.90f, 0.60f, 0.65f, 0.55f, 0.45f, 0.50f, 0.00f}, 0.45f, 0, NOD},
-	{"WT PLUCK", "WPLCK", "[WT1/2 MICRO-SCAN] > [PLUCK ENV] > [FLT] > [AMP]", {"PLUCK DEC", "SCAN POS", "SCAN AMT", "GRAIN SZ", "FLT CUT", "FLT ENV", "STEREO", "DAMP"}, {0.30f, 0.25f, 0.45f, 0.30f, 0.70f, 0.55f, 0.40f, 0.40f}, 0.5f, 1, 0, 0.02f, 2.f},
-	{"EXT GATE", "EXTIN", "[EXT IN] > [ENV/GATE] * [WT1+2] > [AMP]", {"EXT GAIN", "GATE THR", "CARR MIX", "WT1 PTCH", "WT2 PTCH", "ENV ATK", "ENV DEC", "FLT CUT"}, {0.60f, 0.25f, 0.50f, 0.50f, 0.62f, 0.05f, 0.25f, 0.80f}, 0.97f, 0, NOD},
+	{"CLAP BURST", "CLAP", "[NOISE > BPF] > [BURST ENV] + [TAIL] > [AMP]", {"BURST CNT", "BURST GAP", "BPF FRQ", "BPF WIDTH", "TAIL DEC", "TAIL MIX", "WT BODY", "SPREAD"}, {0.50f, 0.25f, 0.60f, 0.50f, 0.45f, 0.40f, 0.15f, 0.60f}, 0.8f, 0, NOD, 2, 7, 7, 5},
+	{"WIRE SNARE", "SNARE", "[WT1 BODY] + [NOISE SNAP] + [TICK] > [AMP]", {"BODY PTCH", "BODY DEC", "SNAP AMT", "SNAP DEC", "HPF CUT", "TICK CLK", "COMP/CRSH", "WT2 LAYER"}, {0.45f, 0.25f, 0.75f, 0.30f, 0.55f, 0.45f, 0.35f, 0.20f}, 0.75f, 0, NOD, 4, 6, 2, 6},
+	{"SHAKER", "SHAKR", "[NOISE] * [SHAKER ENV] + [TICK] > [AMP]", {"SHK DEC", "HPF CUT", "BPF FRQ", "GRAIN DNS", "WT TICK", "SWING FL", "PAN", "LEVEL"}, {0.15f, 0.75f, 0.70f, 0.60f, 0.25f, 0.50f, 0.50f, 0.75f}, 0.5f, 2, 0, 0.02f, 1.f, 2, 3, 3, 2},
+	{"TICK RIM", "TICK", "[TICK GEN] + [WT1 CLICK] > [BPF/HPF] > [AMP]", {"TICK TYPE", "TICK MS", "PITCH", "FILT FRQ", "FILT Q", "WT1 MIX", "WT1 POS", "DECAY"}, {0.25f, 0.20f, 0.65f, 0.70f, 0.50f, 0.40f, 0.30f, 0.10f}, 0.5f, 1, 7, 0.01f, 0.8f, 3, 6, 3, 4},
+	{"NOISE RISER", "RISER", "[WT1/2 + NOISE] > [SWEPT FILTER] > [AMP]", {"START FRQ", "END FRQ", "SWEEP TIM", "NOISE MIX", "RESONANCE", "WT SCAN", "SHAPE", "TRIG MODE"}, {0.15f, 0.90f, 0.60f, 0.65f, 0.55f, 0.45f, 0.50f, 0.00f}, 0.45f, 0, NOD, 4, 3, 4, 5},
+	{"WT PLUCK", "WPLCK", "[WT1/2 MICRO-SCAN] > [PLUCK ENV] > [FLT] > [AMP]", {"PLUCK DEC", "SCAN POS", "SCAN AMT", "GRAIN SZ", "FLT CUT", "FLT ENV", "STEREO", "DAMP"}, {0.30f, 0.25f, 0.45f, 0.30f, 0.70f, 0.55f, 0.40f, 0.40f}, 0.5f, 1, 0, 0.02f, 2.f, 4, 1, 4, 1},
+	{"EXT GATE", "EXTIN", "[EXT IN] > [ENV/GATE] * [WT1+2] > [AMP]", {"EXT GAIN", "GATE THR", "CARR MIX", "WT1 PTCH", "WT2 PTCH", "ENV ATK", "ENV DEC", "FLT CUT"}, {0.60f, 0.25f, 0.50f, 0.50f, 0.62f, 0.05f, 0.25f, 0.80f}, 0.97f, 0, NOD, 7, 2, 7, 2},
 	// extras
-	{"KICK 808", "BD808", "[SINE+WT1] > [PTCH ENV] + [PUNCH] > [SAT] > [AMP]", {"SWEEP", "S.TIME", "PUNCH", "SAT", "WAVE", "SUB", "TONE", "NOISE"}, {0.2f, 0.4f, 0.4f, 0.15f, 0.0f, 0.0f, 0.5f, 0.05f}, 0.72f, 0, NOD},
-	{"KICK FM", "BD FM", "[WT2 FM ENV] > [WT1] > [PTCH ENV] > [SAT] > [AMP]", {"SWEEP", "S.TIME", "FM AMT", "FM DEC", "RATIO", "FDBK", "CLICK", "SAT"}, {0.45f, 0.35f, 0.35f, 0.3f, 0.15f, 0.0f, 0.25f, 0.2f}, 0.58f, 0, NOD},
-	{"KICK SUB", "BDSUB", "[SUB SINE] + [WT2 CLICK > PTCH ENV] > [SAT] > [AMP]", {"SUB", "SWEEP", "S.TIME", "C.PITCH", "C.DEC", "C.LVL", "C.NOISE", "SAT"}, {0.9f, 0.3f, 0.3f, 0.6f, 0.25f, 0.5f, 0.3f, 0.15f}, 0.62f, 0, NOD},
-	{"SNARE RES", "SDRES", "[NOISE EXCITE] > [2 RESONATORS] + [WIRES] > [AMP]", {"TONE 2", "RING", "BODY", "NOISE", "N.DEC", "N.TONE", "EXCITE", "WAVE"}, {0.4f, 0.6f, 0.7f, 0.5f, 0.4f, 0.65f, 0.3f, 0.2f}, 0.5f, 0, NOD},
-	{"CLAP ROOM", "CLAPR", "[NOISE > BPF] > [HUMAN BURSTS] > [ROOM COMB] > [AMP]", {"COUNT", "SPREAD", "RANDOM", "TONE", "Q", "TAIL", "ROOM", "BODY"}, {0.57f, 0.4f, 0.5f, 0.5f, 0.3f, 0.45f, 0.4f, 0.0f}, 0.55f, 0, NOD},
-	{"CYMBAL 6", "CYMB6", "[6 SQUARES] + [RING] > [HPF] > [BPF] > [AMP]", {"SPREAD", "HP", "TONE", "NOISE", "RING", "PW", "SIZZLE", "DARK"}, {0.5f, 0.5f, 0.55f, 0.25f, 0.3f, 0.5f, 0.3f, 0.2f}, 0.75f, 2, NOD},
-	{"MEMBRANE", "MEMBR", "[STRIKE] > [4 MODES] > [AMP]", {"STRIKE", "DAMP", "MODES", "BEND", "MATERL", "WAVE", "NOISE", "POS"}, {0.3f, 0.4f, 0.5f, 0.2f, 0.0f, 0.0f, 0.15f, 0.3f}, 0.6f, 0, NOD},
-	{"STRING", "STRNG", "[NOISE/WT1 BURST] > [KARPLUS LOOP] > [AMP]", {"DECAY", "DAMP", "EXCITE", "BURST", "BRIGHT", "PICK", "DRIVE", "BODY"}, {0.7f, 0.4f, 0.3f, 0.3f, 0.6f, 0.3f, 0.1f, 0.0f}, 0.8f, 1, NOD},
+	{"KICK 808", "BD808", "[SINE+WT1] > [PTCH ENV] + [PUNCH] > [SAT] > [AMP]", {"SWEEP", "S.TIME", "PUNCH", "SAT", "WAVE", "SUB", "TONE", "NOISE"}, {0.2f, 0.4f, 0.4f, 0.15f, 0.0f, 0.0f, 0.5f, 0.05f}, 0.72f, 0, NOD, 6, 3, 3, 6},
+	{"KICK FM", "BD FM", "[WT2 FM ENV] > [WT1] > [PTCH ENV] > [SAT] > [AMP]", {"SWEEP", "S.TIME", "FM AMT", "FM DEC", "RATIO", "FDBK", "CLICK", "SAT"}, {0.45f, 0.35f, 0.35f, 0.3f, 0.15f, 0.0f, 0.25f, 0.2f}, 0.58f, 0, NOD, 2, 7, 2, 5},
+	{"KICK SUB", "BDSUB", "[SUB SINE] + [WT2 CLICK > PTCH ENV] > [SAT] > [AMP]", {"SUB", "SWEEP", "S.TIME", "C.PITCH", "C.DEC", "C.LVL", "C.NOISE", "SAT"}, {0.9f, 0.3f, 0.3f, 0.6f, 0.25f, 0.5f, 0.3f, 0.15f}, 0.62f, 0, NOD, 3, 7, 7, 5},
+	{"SNARE RES", "SDRES", "[NOISE EXCITE] > [2 RESONATORS] + [WIRES] > [AMP]", {"TONE 2", "RING", "BODY", "NOISE", "N.DEC", "N.TONE", "EXCITE", "WAVE"}, {0.4f, 0.6f, 0.7f, 0.5f, 0.4f, 0.65f, 0.3f, 0.2f}, 0.5f, 0, NOD, 5, 1, 3, 1},
+	{"CLAP ROOM", "CLAPR", "[NOISE > BPF] > [HUMAN BURSTS] > [ROOM COMB] > [AMP]", {"COUNT", "SPREAD", "RANDOM", "TONE", "Q", "TAIL", "ROOM", "BODY"}, {0.57f, 0.4f, 0.5f, 0.5f, 0.3f, 0.45f, 0.4f, 0.0f}, 0.55f, 0, NOD, 3, 6, 6, 4},
+	{"CYMBAL 6", "CYMB6", "[6 SQUARES] + [RING] > [HPF] > [BPF] > [AMP]", {"SPREAD", "HP", "TONE", "NOISE", "RING", "PW", "SIZZLE", "DARK"}, {0.5f, 0.5f, 0.55f, 0.25f, 0.3f, 0.5f, 0.3f, 0.2f}, 0.75f, 2, NOD, 2, 6, 6, 5},
+	{"MEMBRANE", "MEMBR", "[STRIKE] > [4 MODES] > [AMP]", {"STRIKE", "DAMP", "MODES", "BEND", "MATERL", "WAVE", "NOISE", "POS"}, {0.3f, 0.4f, 0.5f, 0.2f, 0.0f, 0.0f, 0.15f, 0.3f}, 0.6f, 0, NOD, 4, 2, 0, 3},
+	{"STRING", "STRNG", "[NOISE/WT1 BURST] > [KARPLUS LOOP] > [AMP]", {"DECAY", "DAMP", "EXCITE", "BURST", "BRIGHT", "PICK", "DRIVE", "BODY"}, {0.7f, 0.4f, 0.3f, 0.3f, 0.6f, 0.3f, 0.1f, 0.0f}, 0.8f, 1, NOD, 4, 6, 4, 6},
 };
 enum { S_PUNCH = 1, S_808, S_STAB, S_CHORD, S_FMHAT, S_FMSNR, S_COWBL, S_ZAP, S_CHIME, S_FMTOM, S_RIDE, S_IND, S_RIM, S_XTOM, S_XPERC,
 	S_CLAP, S_SNARE, S_SHAKER, S_TICK, S_RISER, S_WPLUCK, S_EXT, S_K808, S_KFM, S_KSUB, S_SDRES, S_CLAPR, S_CYMB6, S_MEMB, S_STRING };
@@ -61,8 +62,23 @@ void engStructPick(int t, int s) {
 	if (t < 0 || t >= NTRK) return;
 	if (s < 0) s = 0;
 	if (s >= NSTRUCT) s = NSTRUCT - 1;
-	gSong.p[t][P_STRUCT] = (float)s / (float)(NSTRUCT - 1);
-	if (s) { for (int k = 0; k < 8; k++) gSong.p[t][P_M1 + k] = STR[s].d[k]; gSong.p[t][P_ADEC] = STR[s].decM >= 0 ? 0.5f : STR[s].dec; }
+	float* q = gSong.p[t];
+	q[P_STRUCT] = (float)s / (float)(NSTRUCT - 1);
+	if (s) {
+		for (int k = 0; k < 8; k++) q[P_M1 + k] = STR[s].d[k];
+		q[P_ADEC] = STR[s].decM >= 0 ? 0.5f : STR[s].dec;
+		// TangiMap context-aware 4D auto-mapping: keep Vel/Press macro targets coherent with the newly picked structure
+		int vd = pstep(q[P_V1D], NMT);
+		if (STR[s].velM >= 0 && (vd == 0 || (vd >= 19 && vd <= 26))) {
+			q[P_V1D] = (float)(19 + STR[s].velM) / (float)(NMT - 1);
+			if (vd == 0) q[P_V1A] = 0.68f;
+		}
+		int pd = pstep(q[P_P1D], NMT);
+		if (STR[s].prsM >= 0 && (pd == 0 || (pd >= 19 && pd <= 26))) {
+			q[P_P1D] = (float)(19 + STR[s].prsM) / (float)(NMT - 1);
+			if (pd == 0) q[P_P1A] = 0.72f;
+		}
+	}
 }
 int engStructUsesInput(void) { for (int t = 0; t < NTRK; t++) if (pstep(gSong.p[t][P_STRUCT], NSTRUCT) == S_EXT) return 1; return 0; }
 
@@ -218,6 +234,8 @@ static void stCtrl(Voice* v) {   // control rate: rates and coefficients from th
 	case S_SNARE: {
 		v->peC = coefA(0.015f, CTRL); float fa = f * pmac(m[0]) * cpow2(8.f * ph); inc[0] = LIM(fa / SR); inc[1] = LIM(fa * 1.6f / SR);
 		sk[0] = coefA(rngT(m[1], 0.02f, 0.6f), 1); sk[1] = coefA(rngT(m[3], 0.03f, 1.2f), 1); sk[2] = coefA(0.002f, 1);
+		sk[3] = m[6] > 0.5f ? mm_exp2(12.f - (m[6] - 0.5f) * 16.f) : 0.f;
+		sk[4] = sk[3] > 0.f ? 1.f / sk[3] : 0.f;
 		svfSet(v, 8, 400.f * mm_exp2(m[4] * 5.f), 0.1f);
 		break; }
 	case S_SHAKER: {
@@ -275,6 +293,7 @@ static void stCtrl(Voice* v) {   // control rate: rates and coefficients from th
 	case S_STRING: {
 		float L = SR / (f > 20.f ? f : 20.f); if (L > 2040.f) L = 2040.f; if (L < 2.f) L = 2.f; sk[0] = L;
 		sk[1] = 0.9f + m[0] * 0.0995f; sk[2] = 1.f - m[1] * 0.9f; sk[3] = coefA(0.001f + m[3] * 0.02f, 1); sk[4] = hzK(300.f * mm_exp2(m[4] * 6.f));
+		sk[5] = hzK(25.f);   // Karplus loop DC blocker (eliminates trapped noise-burst DC)
 		inc[0] = LIM(f / SR);
 		break; }
 	}
@@ -287,7 +306,7 @@ static inline float stRun(Voice* v, float nz, float in) {   // one sample of the
 	case S_PUNCH: {
 		float a = WA(ph[0]), b = WB(ph[1]), s = a + (b - a) * m[2];
 		s += (nz * 0.7f + (v->t < 8 ? 1.f : 0)) * se[0] * m[6] * 1.5f; se[0] *= sk[0];
-		y = lp1(&v->sz[0], fold(s * (1.f + m[3] * 5.f)) * (1.f - m[3] * 0.3f), sk[1]);
+		y = lp1(&v->sz[0], foldProcessA(s, 1.f + m[3] * 5.f, &v->sprev[1]) * (1.f - m[3] * 0.3f), sk[1]);
 		break; }
 	case S_808: {
 		float a = WA(ph[0]), b = WB(ph[1]);
@@ -320,7 +339,7 @@ static inline float stRun(Voice* v, float nz, float in) {   // one sample of the
 		break; }
 	case S_ZAP: {
 		float b = WB(ph[1]), a = WA(ph[0] + b * m[3] * 3.f);
-		y = fold(a * (1.f + m[5] * 4.f)) * (1.f - m[5] * 0.3f) + sinP(ph[2]) * m[7]; np = 3;
+		y = foldProcessA(a, 1.f + m[5] * 4.f, &v->sprev[1]) * (1.f - m[5] * 0.3f) + sinP(ph[2]) * m[7]; np = 3;
 		break; }
 	case S_CHIME: {
 		float b = WB(ph[1]), a = WA(ph[0] + b * m[3] * 4.f * se[0]); se[0] *= sk[0];
@@ -340,7 +359,7 @@ static inline float stRun(Voice* v, float nz, float in) {   // one sample of the
 		break; }
 	case S_IND: {
 		float a = WA(ph[0]), b = WB(ph[1]), r = a + (a * b * 1.8f - a) * m[2];
-		float d = fold(r * (1.f + m[0] * 6.f)) * (1.f - m[0] * 0.3f);
+		float d = foldProcessA(r, 1.f + m[0] * 6.f, &v->sprev[1]) * (1.f - m[0] * 0.3f);
 		float lp = svf(v, 0, 8, d, 0), bp = svf(v, 2, 8, d, 1), hp = svf(v, 4, 8, d, 2), t = m[4] * 2.f;   // FLT TYPE: LPF > BPF > HPF
 		y = t < 1.f ? lp + (bp - lp) * t : bp + (hp - bp) * (t - 1.f);
 		y *= 1.f + m[5] * 2.f * se[0]; se[0] *= sk[0];
@@ -380,7 +399,7 @@ static inline float stRun(Voice* v, float nz, float in) {   // one sample of the
 		float sn = svf(v, 0, 8, nz, 2) * se[1] * m[2] * 1.6f; se[1] *= sk[1];
 		float tk = ((v->t < 5 ? 1.f : 0) + nz * se[2]) * m[5]; se[2] *= sk[2];
 		y = body * 0.8f + sn + tk;
-		if (m[6] > 0.5f) { float lv = mm_exp2(12.f - (m[6] - 0.5f) * 16.f); y = (float)mfloor(y * lv + 0.5f) / lv; } else y = sat(y, m[6] * 1.5f);   // COMP below centre, CRUSH above
+		if (sk[3] > 0.f) y = (float)mfloor(y * sk[3] + 0.5f) * sk[4]; else y = sat(y, m[6] * 1.5f);   // COMP below centre, CRUSH above (hoisted)
 		break; }
 	case S_SHAKER: {
 		v->gz[0] -= 1.f; if (v->gz[0] <= 0) { v->gz[0] = (1.f - m[3] * 0.95f) * 0.004f * SR * (0.5f + 0.5f * (nz * 0.5f + 0.5f)); v->gz[1] = 1.f; }   // grains
@@ -458,9 +477,10 @@ static inline float stRun(Voice* v, float nz, float in) {   // one sample of the
 		float ex = (nz * (1.f - m[2]) + WA(ph[0]) * m[2]) * se[0]; se[0] *= sk[3];
 		v->sz[2] += (ex - v->sz[2]) * sk[4]; ex = v->sz[2] - ex * m[5] * 0.5f;
 		v->ksLp += (d - v->ksLp) * sk[2];
-		float fb = v->ksLp * sk[1]; if (m[6] > 0.01f) fb = mtanh(fb * (1.f + m[6] * 3.f)) * (1.f / (1.f + m[6] * 0.5f));
+		float fb = hp1(&v->sz[0], v->ksLp, sk[5]) * sk[1];   // DC-blocked Karplus feedback loop
+		if (m[6] > 0.01f) fb = mtanh(fb * (1.f + m[6] * 3.f)) * (1.f / (1.f + m[6] * 0.5f));
 		v->ks[v->ksW] = ex + fb + DENORM; v->ksW = (v->ksW + 1) & 2047;
-		y = d * 1.2f + WA(ph[0]) * m[7] * 0.5f;
+		y = hp1(&v->sz[1], d, sk[5]) * 1.2f + WA(ph[0]) * m[7] * 0.5f;
 		break; }
 	}
 	for (int k = 0; k < np; k++) { ph[k] += inc[k]; if (ph[k] >= 1.f) ph[k] -= 1.f; }

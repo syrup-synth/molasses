@@ -1615,11 +1615,13 @@ static void drawViewXY(int by, int bh) {
 	rframe(cx - 6, cy - 6, 13, 13, C_WHITE);
 	int bY = py + ph + 4, bH = 24;
 	char lx[16], ly[16], sn[16];
-	mm_str(lx, 16, "X:", XYT_NAMES[gSong.xyTarget[0] % NXYT], 0);
-	mm_str(ly, 16, "Y:", XYT_NAMES[gSong.xyTarget[1] % NXYT], 0);
+	int sx = (gSong.xyTarget[0] % NXYT) == XYT_SMART;
+	int sy = (gSong.xyTarget[1] % NXYT) == XYT_SMART;
+	engXyAxisName(gTrk, 0, lx, 16);
+	engXyAxisName(gTrk, 1, ly, 16);
 	mm_str(sn, 16, "SNIP ", SNIP_NAMES[gSnipDiv % NSNIP], 0);
-	rrect(px, bY, 92, bH, C_PANEL); rframe(px, bY, 92, bH, C_LINE); textFitC(px + 46, bY + 8, 86, lx, C_TEXT);
-	rrect(px + 96, bY, 92, bH, C_PANEL); rframe(px + 96, bY, 92, bH, C_LINE); textFitC(px + 142, bY + 8, 86, ly, C_TEXT);
+	rrect(px, bY, 92, bH, sx ? 0x241E12 : C_PANEL); rframe(px, bY, 92, bH, sx ? C_AMBER : C_LINE); textFitC(px + 46, bY + 8, 86, lx, sx ? C_AMBER : C_TEXT);
+	rrect(px + 96, bY, 92, bH, sy ? 0x241E12 : C_PANEL); rframe(px + 96, bY, 92, bH, sy ? C_AMBER : C_LINE); textFitC(px + 142, bY + 8, 86, ly, sy ? C_AMBER : C_TEXT);
 	rrect(px + 192, bY, pw - 192, bH, gSnipOn ? C_CYAN : C_ELEV);
 	rframe(px + 192, bY, pw - 192, bH, gSnipOn ? C_WHITE : C_CYAN);
 	textFitC(px + 192 + (pw - 192) / 2, bY + 8, pw - 198, sn, gSnipOn ? C_DARK : C_CYAN);
