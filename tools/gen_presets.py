@@ -72,7 +72,7 @@ def voice(name, table="BASIC", pos=0.0, scan=0.0, sweep=0.03, fm=0.0, wave=0.0, 
         elif k in ("O2SMODE", "O1SMODE"): v = SMODES.index(v) / 15
         elif k == "FTYPE": v = ["OFF", "LPF", "HPF", "BPF", "LSF", "HSF", "PEQ", "NOTCH"].index(v) / 7
         elif k == "NTYPE": v = ["WHITE", "PINK", "BROWN", "PURPLE", "RES"].index(v) / 4
-        elif k == "TTYPE": v = ["SINE", "PULSE", "H.SAW", "BURST", "CLICK"].index(v) / 4
+        elif k == "TTYPE": v = ["SINE", "PULSE", "H.SAW", "BURST", "CLICK", "SNAP", "METAL", "WOOD", "ZAP", "CRACK"].index(v) / 9
         elif k == "MDEST": v = MDESTS.index(v) / (len(MDESTS) - 1)
         elif k == "MDEST2": v = 0.0 if v == "OFF" else (1 + MDESTS.index(v)) / len(MDESTS)
         elif k == "O2SEMI": v = (v + 24) / 48

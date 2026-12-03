@@ -73,6 +73,17 @@ int main(void) {
 	gSong.opt[OPT_RVLC] = 100; engRenderF(L, R, 60000); engAudition(0, 1.f); engRenderF(L, R, 40000); float revCut = rms(18000, 38000);
 	printf("  reverb LO CUT tail: OFF %.4f, MAX %.4f\n", revFull, revCut);
 	check(revCut < revFull * 0.5f && !broken(40000), "reverb LO CUT");
+	// Reverb PRE / POST mute (OPT_MUTE bit 1): PRE lets existing tail ring when SEND muted, POST kills wet return immediately
+	gSong.opt[OPT_RVLC] = 0; gSong.m[M_VERB] = 1.f; gSong.m[M_VSIZE] = 0.85f; gSong.p[0][P_SEND] = 1.f;
+	gSong.opt[OPT_MUTE] &= (u8)~2u; gMuteBus = 0;
+	engRenderF(L, R, 60000); engAudition(0, 1.f); engRenderF(L, R, 6000);
+	gMuteBus = 3; engRenderF(L, R, 34000); float revPre = rms(16000, 32000);
+	gMuteBus = 0; gSong.opt[OPT_MUTE] |= 2u;
+	engRenderF(L, R, 60000); engAudition(0, 1.f); engRenderF(L, R, 6000);
+	gMuteBus = 3; engRenderF(L, R, 34000); float revPost = rms(16000, 32000);
+	gMuteBus = 0; gSong.opt[OPT_MUTE] &= (u8)~2u;
+	printf("  reverb MUTE tail: PRE %.4f, POST %.5f\n", revPre, revPost);
+	check(revPre > 0.01f && revPost < revPre * 0.05f && !broken(34000), "reverb PRE/POST mute");
 	// True 1-bar stereo audio-buffer Snip Loop (LENGTH 1/1..1/128, LOOP, DEPTH, BAL)
 	gSong.m[M_VERB] = 0; gSong.m[M_DLY] = 0; gSong.p[0][P_SEND] = 0; gSong.p[0][P_DECAY] = 0.85f;
 	engSetBpm(120); engTransport(0); gSnipOn = 0; gSnipDiv = 5; gSnipDepth = 1.f; gSnipBal = 1.f;

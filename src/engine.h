@@ -61,7 +61,7 @@ enum {
 #define P_VTHRS P_AM5    // MOD: velocity threshold (0 = off; mod only fires above cutoff)
 #define P_ASPD P_AM6     // MOD: aftertouch slew (0 = instant, up to 1.2 s smoothing)
 #define P_WTFREE P_AM7   // OSC: wavetable scan retrigger (0 = RETR per hit, 1 = FREE running)
-#define NTTYPE 5         // tick shapes: SINE PULSE H.SAW BURST CLICK
+#define NTTYPE 10        // tick shapes: SINE PULSE H.SAW BURST CLICK SNAP METAL WOOD ZAP CRACK
 #define NP9 96   // a MOL9 song: twelve rows
 #define NSTRUCT 31  // OFF (the classic layers), STR-01 .. 22 (Matt's spec), 8 extras
 #define NLT 26      // live targets (the mod envelope's, and pressure's while a note sounds)
@@ -178,7 +178,7 @@ enum { EFXRT_PAR, EFXRT_SER, EFXRT_SER_M, EFXRT_PAR_M, EFXRT_SPLIT, NEFXRT };
 // OPT_CLK: 0 = off, 1 = send MIDI clock, 2 = follow MIDI clock. OPT_CLICK: 0 off, 1 while recording, 2 always.
 // OPT_COUNT: count-in bars before recording (0..2).
 // OPT_EFXRT: 5 EFX bus routings (0=PAR, 1=SER, 2=SER-M, 3=PAR-M, 4=SPLIT). OPT_RVLC: reverb lo-cut 0..100 (0=OFF).
-// OPT_MUTE: 0 = PTN (mute sequencer only; pads still play), 1 = SND (mute all sound incl. pads / MIDI).
+// OPT_MUTE: bit 0 = PTN (0) vs SND (1) mute; bit 1 (& 2) = Reverb Mute PRE (0, tails ring) vs POST (1, cuts wet return).
 // OPT_VARIP: 0 = TEMPO (VariSpeed bends tempo only), 1 = TAPE (VariSpeed links pitch + tempo ±1 octave).
 #define SONG_SIZE_MOL6A ((int)__builtin_offsetof(Song6, opt))   // a MOL6 save from before the options
 #define SONG_SIZE_MOL6 ((int)sizeof(Song6))
@@ -309,6 +309,8 @@ void engLockClear(int pat, int trk, int step, int par);      // step -1: whole t
 int engStepHasLocks(int pat, int trk, int step);
 int engParamHasLocks(int pat, int trk, int par);
 int engTrackDouble(int pat, int trk);                        // double track length (up to 128), copying steps + locks
+int engPageCopy(int pat, int trk, int srcPage, int dstPage); // copy 16-step page (0..7) + its locks to dstPage, extending length if needed
+int engTrackSwap(int tA, int tB);                            // swap two tracks (sounds, names, mutes, steps & locks across all patterns)
 double engPos16(void);                               // the transport position (16ths) of the audio being rendered now
 // NOTE REPEAT (MPC-style): held tracks retrigger on the TC grid; every repeat is logged for recording
 extern volatile u32 gRptMask; extern volatile float gRptG16; extern volatile double gRptFrom[NTRK];

@@ -42,6 +42,7 @@ enum {
 	A_RIFF, A_DBL, A_HALF, A_CLRLK,
 	A_RSM1, A_RSM2, A_RSM3, A_RSM4,
 	A_SD1, A_SD2, A_SD3, A_SD4,
+	A_CPYPG, A_SWPTK,
 	NACT
 };
 static const char* ACT_N[NACT] = {
@@ -49,15 +50,18 @@ static const char* ACT_N[NACT] = {
 	"SMP 1", "SMP 2", "SMP 3", "SMP 4",
 	"RIFF", "LEN x2", "LEN /2", "CLR LCK",
 	"RSM 1", "RSM 2", "RSM 3", "RSM 4",
-	"SD 1", "SD 2", "SD 3", "SD 4"
+	"SD 1", "SD 2", "SD 3", "SD 4",
+	"CPY PG", "SWP TK"
 };
 static const char* ACT_H[NACT] = {
 	"MUTATE: SHAKE UP THE TRACK'S STEPS AND SOUND", "MARK: REMEMBER EVERY PARAMETER AS IT IS", "RELOAD: BACK TO THE MARK",
 	"SAMPLE MIC / INPUT (1 S) INTO USER 1", "SAMPLE MIC / INPUT (1 S) INTO USER 2", "SAMPLE MIC / INPUT (1 S) INTO USER 3", "SAMPLE MIC / INPUT (1 S) INTO USER 4",
 	"RIFF: GENERATE A 303 BASSLINE ON THIS TRACK", "DOUBLE LENGTH: COPIES STEPS + LOCKS UP TO 128", "HALVE TRACK LENGTH (STEPS STAY)", "CLEAR ALL P-LOCKS ON THIS TRACK",
 	"RESAMPLE LIVE OUTPUT (1 S) INTO USER 1", "RESAMPLE LIVE OUTPUT (1 S) INTO USER 2", "RESAMPLE LIVE OUTPUT (1 S) INTO USER 3", "RESAMPLE LIVE OUTPUT (1 S) INTO USER 4",
-	"LOAD SD .WAV INTO USER 1", "LOAD SD .WAV INTO USER 2", "LOAD SD .WAV INTO USER 3", "LOAD SD .WAV INTO USER 4"
+	"LOAD SD .WAV INTO USER 1", "LOAD SD .WAV INTO USER 2", "LOAD SD .WAV INTO USER 3", "LOAD SD .WAV INTO USER 4",
+	"COPY CURRENT 16-STEP PAGE + LOCKS TO NEXT PAGE", "SWAP ACTIVE TRACK WITH NEXT TRACK (SEL+L: UNDO)"
 };
+#define OPT_RVMUTE 200   // virtual option id -> bit 1 of gSong.opt[OPT_MUTE] (PRE vs POST reverb mute)
 
 typedef struct {
 	const char* lbl;   // override label (0 = use engine/slot name)
@@ -206,11 +210,11 @@ static const UiSub SUB_INSFX[] = {
 		{0, DOM_FX, FX_E2T, UI_BTN}, {0, DOM_FX, FX_E2A, UI_FADER},
 		{0, DOM_FX, FX_E2B, UI_FADER}, {0, DOM_FX, FX_E2C, UI_FADER}
 	}},
-	{"RT/IN", "BUS ROUTING, REV LO-CUT, EXT IN, SIDECHAIN", VW_SLOTS, 8, {
+	{"RT/IN", "BUS ROUTING, REV LO-CUT & MUTE, EXT IN, SC", VW_SLOTS, 8, {
 		{"ROUTE", DOM_OPT, OPT_EFXRT, UI_BTN}, {"RV.LO", DOM_OPT, OPT_RVLC, UI_FADER},
-		{0, DOM_FX, FX_INLV, UI_FADER}, {0, DOM_FX, FX_INBUS, UI_BTN},
-		{0, DOM_FX, FX_INSEND, UI_FADER}, {0, DOM_FX, FX_SCD, UI_FADER},
-		{0, DOM_FX, FX_SCR, UI_FADER}, {"SC KEY", DOM_TRK, P_SCK, UI_FADER}
+		{"RV.MT", DOM_OPT, OPT_RVMUTE, UI_BTN}, {0, DOM_FX, FX_INLV, UI_FADER},
+		{0, DOM_FX, FX_INBUS, UI_BTN}, {0, DOM_FX, FX_INSEND, UI_FADER},
+		{0, DOM_FX, FX_SCD, UI_FADER}, {0, DOM_FX, FX_SCR, UI_FADER}
 	}}
 };
 static const UiSub SUB_MSTR[] = {
@@ -256,11 +260,11 @@ static const UiSub SUB_GROOV[] = {
 		{0, DOM_TRK, P_DRIFT, UI_FADER}, {0, DOM_TRK, P_TRANSP, UI_HBAR},
 		{0, DOM_TRK, P_QTIZE, UI_FADER}, {0, DOM_TRK, P_GATE, UI_FADER}
 	}},
-	{"EDIT", "SEQUENCE TOOLS: LEN x2 /2, LOCKS, RIFF, MUTATE", VW_SLOTS, 8, {
+	{"EDIT", "LEN x2 /2, COPY PAGE, SWAP TRACK, LOCKS, RIFF", VW_SLOTS, 8, {
 		{0, DOM_ACT, A_DBL, UI_BTN}, {0, DOM_ACT, A_HALF, UI_BTN},
+		{0, DOM_ACT, A_CPYPG, UI_BTN}, {0, DOM_ACT, A_SWPTK, UI_BTN},
 		{0, DOM_ACT, A_CLRLK, UI_BTN}, {0, DOM_ACT, A_RIFF, UI_BTN},
-		{0, DOM_ACT, A_MUTATE, UI_BTN}, {0, DOM_ACT, A_MARK, UI_BTN},
-		{0, DOM_ACT, A_RELOAD, UI_BTN}, {0, DOM_TRK, P_LEN, UI_FADER}
+		{0, DOM_ACT, A_MUTATE, UI_BTN}, {0, DOM_ACT, A_RELOAD, UI_BTN}
 	}}
 };
 static const UiSub SUB_TRKS[] = {
@@ -558,6 +562,9 @@ static Slot wMakeSlot(const UiSlot* us, int slotIdx) {
 		} else if (i == OPT_MUTE) {
 			gWin.optBuf[bi] = (float)(gSong.opt[i] & 1);
 			s.name = "M.MODE"; s.help = "MUTE MODE: PTN (PADS PLAY) OR SND (ALL SILENT)"; s.steps = 2;
+		} else if (i == OPT_RVMUTE) {
+			gWin.optBuf[bi] = (float)((gSong.opt[OPT_MUTE] >> 1) & 1);
+			s.name = "RV.MT"; s.help = "REVERB MUTE: PRE (TAILS RING) OR POST (KILL WET)"; s.steps = 2;
 		} else if (i == OPT_VARIP) {
 			gWin.optBuf[bi] = (float)(gSong.opt[i] & 1);
 			s.name = "VARI.P"; s.help = "VARISPEED: TEMPO ONLY OR TAPE (PITCH + TEMPO)"; s.steps = 2;
@@ -645,6 +652,16 @@ static void cSlotSet(const Slot* s, float v) {
 	if (s->kind == 31) {
 		v = v < 0 ? 0 : v > 1 ? 1 : v;
 		if (s->idx == OPT_RVLC) { gSong.opt[s->idx] = (u8)(int)(v * 100.f + 0.5f); gChanged = 1; return; }
+		if (s->idx == OPT_MUTE) {
+			gSong.opt[OPT_MUTE] = (u8)((gSong.opt[OPT_MUTE] & ~1u) | (v >= 0.5f ? 1u : 0u));
+			gChanged = 1;
+			return;
+		}
+		if (s->idx == OPT_RVMUTE) {
+			gSong.opt[OPT_MUTE] = (u8)((gSong.opt[OPT_MUTE] & ~2u) | (v >= 0.5f ? 2u : 0u));
+			gChanged = 1;
+			return;
+		}
 		int n = s->steps > 1 ? s->steps : 2;
 		gSong.opt[s->idx] = (u8)(int)(v * (float)(n - 1) + 0.5f);
 		gChanged = 1;
@@ -686,6 +703,7 @@ static void cFmt(const Slot* s, char* o) {
 			return;
 		}
 		if (s->idx == OPT_MUTE) { mm_str(o, 12, (gSong.opt[OPT_MUTE] & 1) ? "SND" : "PTN", 0, 0); return; }
+		if (s->idx == OPT_RVMUTE) { mm_str(o, 12, (gSong.opt[OPT_MUTE] & 2) ? "POST" : "PRE", 0, 0); return; }
 		if (s->idx == OPT_VARIP) { mm_str(o, 12, (gSong.opt[OPT_VARIP] & 1) ? "TAPE" : "TEMPO", 0, 0); return; }
 		if (s->idx == OPT_SCALE) { mm_str(o, 12, SCALE_NAMES[gSong.opt[OPT_SCALE] % NSCALE], 0, 0); return; }
 		if (s->idx == OPT_KEY) { mm_str(o, 12, KN[gSong.opt[OPT_KEY] % 12], 0, 0); return; }
@@ -731,6 +749,7 @@ static void cFmt(const Slot* s, char* o) {
 	slotFmt(s, o);
 }
 
+static int stepPgShown(void);
 static void mutateTrack(float amt) { int m = gMutate; gMutate = 1; uiShake(amt); gMutate = m; }
 static void cAction(int a) {
 	switch (a) {
@@ -765,6 +784,28 @@ static void cAction(int a) {
 	case A_SD1: case A_SD2: case A_SD3: case A_SD4:
 		openWavPicker(a - A_SD1);
 		break;
+	case A_CPYPG: {
+		int src = stepPgShown();
+		int dst = (src + 1) % 8;
+		if (engPageCopy(gSong.curPat, gTrk, src, dst)) {
+			gWin.stepPage = dst;
+			gStepPg = dst;
+			gChanged = 1;
+			char pb[4] = {'P', (char)('1' + dst), 0};
+			toast("PAGE COPIED > ", pb);
+		}
+		break;
+	}
+	case A_SWPTK: {
+		int other = (gTrk + 1) % NTRK;
+		if (engTrackSwap(gTrk, other)) {
+			gTrk = other;
+			closeStep();
+			gChanged = 1;
+			toast("SWAPPED > ", gSong.name[gTrk]);
+		}
+		break;
+	}
 	default: {
 		int k = a - A_SMP1;
 		if (k < 0 || k > 3) break;
@@ -2088,6 +2129,16 @@ static void cTouchDown(int x, int y) {
 			} else {
 				gSolo ^= (u8)(1 << t);
 				toast(gSong.name[t], (gSolo >> t) & 1 ? " SOLO" : " SOLO OFF");
+			}
+			return;
+		}
+		if (gWin.lHeld && t != gTrk) {
+			gWin.lUsed = 1;
+			if (engTrackSwap(gTrk, t)) {
+				gTrk = t;
+				closeStep();
+				gChanged = 1;
+				toast("SWAPPED TRACKS", 0);
 			}
 			return;
 		}

@@ -171,7 +171,7 @@ const ParamInfo PINFO[NP] = {
 	{"TICK", "TICK: a short pitched tick on the attack", 0},
 	{"T.TONE", "TICK TONE", 0},
 	{"T.DEC", "TICK DECAY", 0},
-	{"T.TYPE", "TICK: SINE PULSE H.SAW BURST CLICK", NTTYPE},
+	{"T.TYPE", "TICK: SINE PULSE H.SAW BURST CLICK SNAP METAL WOOD ZAP CRACK", NTTYPE},
 	{"TYPE", "FILTER TYPE: OFF LPF HPF BPF LSF HSF PEQ NOTCH", NFTYPE},
 	{"CUT", "FILTER CUTOFF", 0},
 	{"RES", "FILTER RESONANCE", 0},
@@ -256,7 +256,7 @@ const char* TABLE_SHORT[NTAB] = {"BASIC", "METAL", "FORMT", "HARMO", "FOLD", "PU
 	"GLSTP", "GLHLD", "GLMSK", "GLXOR", "GLSHF", "GLDRP", "GLNSE", "GLCHR", "USER1", "USER2", "USER3", "USER4"};
 const char* SMODE_NAMES[NSMODE] = {"SWEEP", "FWD", "REV", "SAW", "RAMP", "TRI", "SINE", "RANDOM", "SMOOTH", "STEP 2", "STEP 3", "STEP 4", "STEP 8", "BOUNCE", "EXP", "LOG"};
 const char* FTYPE_NAMES[NFTYPE] = {"OFF", "LPF", "HPF", "BPF", "LSF", "HSF", "PEQ", "NOTCH"};
-const char* TTYPE_NAMES[NTTYPE] = {"SINE", "PULSE", "H.SAW", "BURST", "CLICK"};
+const char* TTYPE_NAMES[NTTYPE] = {"SINE", "PULSE", "H.SAW", "BURST", "CLICK", "SNAP", "METAL", "WOOD", "ZAP", "CRACK"};
 const char* EFXRT_NAMES[NEFXRT] = {"PAR", "SER", "SER-M", "PAR-M", "SPLIT"};
 const char* SNIP_NAMES[NSNIP] = {"1/1", "1/2", "1/4", "1/8", "1/12", "1/16", "1/24", "1/32", "1/48", "1/64", "1/128"};
 static const char* NTYPE_N[NNTYPE] = {"WHITE", "PINK", "BROWN", "PURPLE", "RES"};
@@ -476,7 +476,8 @@ int engParamHasLocks(int pat, int trk, int par) {
 int engTrackDouble(int pat, int trk) {   // double track length (up to NSTEP), copying steps + parameter locks
 	int len = engTrackLen(trk);
 	if (len >= NSTEP) return len;
-	int nlen = len * 2; if (nlen > NSTEP) nlen = NSTEP;
+	int nlen = len * 2;
+	if (nlen > NSTEP) nlen = NSTEP;
 	Step* row = gSong.pat[pat].s[trk];
 	for (int i = len; i < nlen; i++) row[i] = row[i - len];
 	int n = gSong.nlocks[pat];
@@ -486,7 +487,70 @@ int engTrackDouble(int pat, int trk) {   // double track length (up to NSTEP), c
 			engLockSet(pat, trk, (int)L.step + len, L.par, (float)L.val / 255.f);
 	}
 	gSong.p[trk][P_LEN] = (float)(nlen - 1) / (float)(NSTEP - 1);
+	__sync_synchronize();
 	return nlen;
+}
+int engPageCopy(int pat, int trk, int srcPage, int dstPage) {
+	if (pat < 0 || pat >= NPAT || trk < 0 || trk >= NTRK) return 0;
+	if (srcPage < 0 || srcPage >= 8 || dstPage < 0 || dstPage >= 8 || srcPage == dstPage) return 0;
+	int s0 = srcPage * 16, d0 = dstPage * 16;
+	Step* row = gSong.pat[pat].s[trk];
+	for (int i = 0; i < 16; i++) {
+		row[d0 + i] = row[s0 + i];
+		engLockClear(pat, trk, d0 + i, -1);
+	}
+	int n = gSong.nlocks[pat];
+	for (int i = 0; i < n; i++) {
+		Lock L = gSong.locks[pat][i];
+		if (L.trk == trk && L.step >= s0 && L.step < s0 + 16) {
+			engLockSet(pat, trk, d0 + ((int)L.step - s0), L.par, (float)L.val / 255.f);
+		}
+	}
+	int need = d0 + 16;
+	int cur = engTrackLen(trk);
+	if (need > cur) {
+		gSong.p[trk][P_LEN] = (float)(need - 1) / (float)(NSTEP - 1);
+		cur = need;
+	}
+	__sync_synchronize();
+	return cur;
+}
+static u8 swapBit(u8 m, int a, int b) {
+	int ba = (m >> a) & 1, bb = (m >> b) & 1;
+	m &= (u8)~((1u << a) | (1u << b));
+	if (bb) m |= (u8)(1u << a);
+	if (ba) m |= (u8)(1u << b);
+	return m;
+}
+int engTrackSwap(int tA, int tB) {
+	if (tA < 0 || tA >= NTRK || tB < 0 || tB >= NTRK || tA == tB) return 0;
+	float tp[NP];
+	mm_cpy(tp, gSong.p[tA], sizeof(tp));
+	mm_cpy(gSong.p[tA], gSong.p[tB], sizeof(tp));
+	mm_cpy(gSong.p[tB], tp, sizeof(tp));
+	char tn[8];
+	mm_cpy(tn, gSong.name[tA], 8);
+	mm_cpy(gSong.name[tA], gSong.name[tB], 8);
+	mm_cpy(gSong.name[tB], tn, 8);
+	float td = gSong.dtype[tA];
+	gSong.dtype[tA] = gSong.dtype[tB];
+	gSong.dtype[tB] = td;
+	gSong.mute = swapBit(gSong.mute, tA, tB);
+	gSolo = swapBit(gSolo, tA, tB);
+	for (int p = 0; p < NPAT; p++) {
+		gSong.patMute[p] = swapBit(gSong.patMute[p], tA, tB);
+		Step ts[NSTEP];
+		mm_cpy(ts, gSong.pat[p].s[tA], sizeof(ts));
+		mm_cpy(gSong.pat[p].s[tA], gSong.pat[p].s[tB], sizeof(ts));
+		mm_cpy(gSong.pat[p].s[tB], ts, sizeof(ts));
+		int nl = gSong.nlocks[p];
+		for (int i = 0; i < nl; i++) {
+			if (gSong.locks[p][i].trk == tA) gSong.locks[p][i].trk = (u8)tB;
+			else if (gSong.locks[p][i].trk == tB) gSong.locks[p][i].trk = (u8)tA;
+		}
+	}
+	__sync_synchronize();
+	return 1;
 }
 
 // ---------------------------------------------------------------- wavetables
@@ -1250,17 +1314,38 @@ static void voiceRun(Voice* v, int off, int n) {
 		if (v->stepEnv) { aW = (float)(int)(aW * 15.f) * (1.f / 15.f); aB = (float)(int)(aB * 15.f) * (1.f / 15.f); aN = (float)(int)(aN * 15.f) * (1.f / 15.f); }   // 4-bit volume, like the old chips
 		y = (w * v->lW * aW * v->mW + b * v->lB * aB * v->mB + w2 * v->lO2 * v->mO2) * att + nOut * v->lN * aN * v->mN + nz * v->lC * v->aC;
 		}
-		if (v->lT > 0 && v->aT > 0.0001f) {   // TICK: SINE, PULSE, HALF-SAW, BURST, HF CLICK
+		if (v->lT > 0 && v->aT > 0.0001f) {   // TICK: 10 shapes (SINE..CRACK)
 			float tk;
 			switch (v->ttype) {
 			case 1: tk = v->phT < 0.5f ? 1.f : -1.f; break;
 			case 2: tk = v->phT < 0.5f ? v->phT * 4.f - 1.f : 0.f; break;
 			case 3: tk = nz; break;
 			case 4: tk = sinT(frac1(v->phT * 3.f)); break;
+			case 5: {   // SNAP: tight rim/slap double transient
+				float e2 = v->t < 12 ? 1.f : (v->t >= 48 && v->t < 72) ? 0.85f : 0.35f;
+				tk = (sinT(frac1(v->phT * 2.2f)) * 0.6f + nz * 0.5f) * e2;
+				break;
+			}
+			case 6:   // METAL: inharmonic FM clang transient
+				tk = 0.55f * sinT(frac1(v->phT + 0.35f * sinT(frac1(v->phT * 2.756f)))) + 0.45f * sinT(frac1(v->phT * 1.414f));
+				break;
+			case 7:   // WOOD: dual-mode resonant marimba/clave knock
+				tk = 0.65f * sinT(v->phT) + 0.35f * sinT(frac1(v->phT * 2.76f)) * v->aT;
+				break;
+			case 8:   // ZAP: fast downward pitch-sweep electro chirp
+				tk = sinT(v->phT);
+				break;
+			case 9: {   // CRACK: crunchy 3-bit quantized burst
+				float raw = sinT(v->phT) * 0.5f + nz * 0.6f;
+				tk = (float)(int)(raw * 3.f) * (1.f / 3.f);
+				break;
+			}
 			default: tk = sinT(v->phT) + (v->t == 0 ? 0.6f : 0); break;
 			}
 			y += tk * v->aT * v->lT * v->mT;
-			v->phT += v->incT; if (v->phT >= 1.f) v->phT -= 1.f; v->aT *= v->cT;
+			float tinc = v->ttype == 8 ? v->incT * (1.f + 3.5f * v->aT * v->aT) : v->incT;
+			v->phT = frac1(v->phT + tinc);
+			v->aT *= v->cT;
 		}
 		if (v->sy.on) y += syRun(v) * v->sy.lS;
 		if (v->bs.on) y += bassRun(v);
@@ -1561,7 +1646,7 @@ static float gScEnv;
 #define DLMAX 106000
 static float gDlL[DLMAX], gDlR[DLMAX]; static int gDlW; static float gDlT = -1, gDlLp[2], gDlHp[2], gWow;
 static float gPreBuf[4800]; static int gPreW;   // reverb pre-delay (up to ~0.1 s at 48 kHz)
-static float gDuck, gComp = 1.f, gDcX[2], gDcY[2], gEnsLp[2], gRevHp;
+static float gDuck, gComp = 1.f, gDcX[2], gDcY[2], gEnsLp[2], gRevHp, gRevOutG = 1.f;
 
 #define SNIPMAX 196608   // 1-bar stereo s16 audio ring (~6.0 s at 32.728 kHz, ~768 KB for Old 2DS)
 static short gSnipL[SNIPMAX], gSnipR[SNIPMAX];
@@ -1576,7 +1661,7 @@ static void fxInit(void) {
 	mm_set(gPreBuf, 0, sizeof(gPreBuf)); gPreW = 0;
 	mm_set(gSnipL, 0, sizeof(gSnipL)); mm_set(gSnipR, 0, sizeof(gSnipR)); gSnipW = gSnipCapW = gSnipPos = gSnipWas = 0; gSnipEnv = 0;
 	mrvInit(SR); ensInit(SR);
-	gComp = 1.f; gDuck = 0; gDcX[0] = gDcX[1] = gDcY[0] = gDcY[1] = 0; gEnsLp[0] = gEnsLp[1] = 0; gDlLp[0] = gDlLp[1] = gDlHp[0] = gDlHp[1] = 0; gRevHp = 0;
+	gComp = 1.f; gDuck = 0; gDcX[0] = gDcX[1] = gDcY[0] = gDcY[1] = 0; gEnsLp[0] = gEnsLp[1] = 0; gDlLp[0] = gDlLp[1] = gDlHp[0] = gDlHp[1] = 0; gRevHp = 0; gRevOutG = 1.f;
 	mm_set(gEfx, 0, sizeof(gEfx)); gMfIc[0][0] = gMfIc[0][1] = gMfIc[1][0] = gMfIc[1][1] = 0; gScEnv = 0;
 }
 
@@ -1688,6 +1773,11 @@ static void fxRun(float* l, float* r, int n, float sps) {
 		float rin = gPreBuf[pr];
 		if (rvk > 0.f) { gRevHp += (rin - gRevHp) * rvk; rin -= gRevHp; }
 		float oL, oR; mrvProcess(rin, &oL, &oR);
+		// Reverb PRE/POST mute: PRE lets existing tail ring when SEND is muted; POST kills wet return immediately
+		float rvTgt = ((gSong.opt[OPT_MUTE] & 2) && (gMuteBus == 3 || gMuteBus == 4)) ? 0.f : 1.f;
+		gRevOutG += (rvTgt - gRevOutG) * 0.02f;
+		oL *= gRevOutG;
+		oR *= gRevOutG;
 		// ---- the returns duck a little under the drums
 		float dry = fabsf_(l[i]) + fabsf_(r[i]);
 		gDuck = dry > gDuck ? dry + (gDuck - dry) * att : dry + (gDuck - dry) * rel;
@@ -2269,14 +2359,14 @@ void engKitPreset(Song* s, int t, int kind) {
 	switch (kind & 7) {
 	case 0:   // KICK: layered punch + OSC 2 FM harmonics + PULSE tick + LPF env + V.THRS drive
 		q[P_O2] = 0.28f; q[P_O2TAB] = 52.f / (NTAB - 1); q[P_O2POS] = 0.35f; q[P_O2DEC] = 0.22f; q[P_O2SMODE] = 14.f / 15.f;
-		q[P_TICK] = 0.28f; q[P_TTYPE] = 1.f / 4.f; q[P_TTONE] = 0.45f; q[P_TDEC] = 0.18f;
+		q[P_TICK] = 0.28f; q[P_TTYPE] = 1.f / (float)(NTTYPE - 1); q[P_TTONE] = 0.45f; q[P_TDEC] = 0.18f;
 		q[P_FTYPE] = 1.f / 7.f; q[P_FCUT] = 0.68f; q[P_FRES] = 0.22f; q[P_FENV] = 0.72f; q[P_FDEC] = 0.24f;
 		q[P_VTHRS] = 0.45f; q[P_V1D] = 15.f / 65.f; q[P_V1A] = 0.76f;
 		break;
 	case 1:   // SNARE: layered body + OSC 2 FD DUAL crack + PINK noise + BURST tick + PEQ presence + 4D mods
 		q[P_NTYPE] = 1.f / 4.f;
 		q[P_O2] = 0.40f; q[P_O2TAB] = 19.f / (NTAB - 1); q[P_O2POS] = 0.35f; q[P_O2SEMI] = (24.f + 7.f) / 48.f; q[P_O2DEC] = 0.22f;
-		q[P_TICK] = 0.34f; q[P_TTYPE] = 3.f / 4.f; q[P_TTONE] = 0.62f; q[P_TDEC] = 0.16f;
+		q[P_TICK] = 0.34f; q[P_TTYPE] = 3.f / (float)(NTTYPE - 1); q[P_TTONE] = 0.62f; q[P_TDEC] = 0.16f;
 		q[P_FTYPE] = 6.f / 7.f; q[P_FCUT] = 0.65f; q[P_FRES] = 0.30f; q[P_FGAIN] = 0.72f; q[P_FENV] = 0.68f; q[P_FDEC] = 0.25f;
 		q[P_V1D] = 6.f / 65.f; q[P_V1A] = 0.74f; q[P_P1D] = 11.f / 65.f; q[P_P1A] = 0.76f; q[P_ASPD] = 0.25f;
 		break;

@@ -61,6 +61,6 @@ int main(void) {
 		double d = 0; for (int i = 0; i < 400; i++) { double x = tw[a][i] - tw[b][i]; d += x * x; }
 		tok &= sqrt(d / 400.0) > 0.05;
 	}
-	check(tok && tb[1] > tb[0] * 2.f && tb[2] > tb[0] * 2.f && tb[4] > tb[0] * 4.f && tb[3] > tb[4], "tick shapes (SINE PULSE H.SAW BURST CLICK)");
+	check(tok && tb[1] > tb[0] * 2.f && tb[2] > tb[0] * 2.f && tb[4] > tb[0] * 4.f && tb[3] > tb[4], "10 tick shapes (SINE..CRACK)");
 	return fails != 0;
 }

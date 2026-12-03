@@ -75,5 +75,23 @@ int main(void) {
 	long wantGrid = (long)(4.0 * sps + 0.5);
 	printf("  Q-TIZE step 4 (nudge=+40): raw=%ld, qt100=%ld, grid=%ld, nudge=%d\n", tRaw, tQt, wantGrid, gSong.pat[0].s[0][4].nudge);
 	check(tRaw > wantGrid + 800 && labs(tQt - wantGrid) <= 2 && gSong.pat[0].s[0][4].nudge == 40, "non-destructive Q-TIZE pulls nudge to grid");
+	// Copy 16-step page (engPageCopy) + Swap Tracks (engTrackSwap)
+	clearAll(); gSong.nlocks[0] = 0;
+	Step* sp3 = on(0, 3); sp3->vel = 99; sp3->note = 67; sp3->slide = 1;
+	engLockSet(0, 0, 3, P_FCUT, 0.42f);
+	int cpLen = engPageCopy(0, 0, 0, 1);
+	const Step* cp3 = &gSong.pat[0].s[0][19];
+	Lock* cpL = engLockFind(0, 0, 19, P_FCUT);
+	check(cpLen == 32 && engTrackLen(0) == 32 && cp3->on && cp3->vel == 99 && cp3->note == 67 && cp3->slide == 1 && cpL && abs((int)cpL->val - 107) <= 1, "engPageCopy copies 16 steps + locks and extends length");
+	// Swap track 0 and track 3 (sounds, names, mute/solo bits, steps, and locks)
+	char n0[8], n3[8]; memcpy(n0, gSong.name[0], 8); memcpy(n3, gSong.name[3], 8);
+	gSong.p[0][P_TUNE] = 0.22f; gSong.p[3][P_TUNE] = 0.77f;
+	gSong.mute = (u8)(1u << 0); gSong.patMute[0] = (u8)(1u << 3); gSolo = (u8)(1u << 0);
+	int swOk = engTrackSwap(0, 3);
+	check(swOk && !strcmp(gSong.name[3], n0) && !strcmp(gSong.name[0], n3)
+		&& fabsf(gSong.p[3][P_TUNE] - 0.22f) < 0.001f && fabsf(gSong.p[0][P_TUNE] - 0.77f) < 0.001f
+		&& (gSong.mute == (u8)(1u << 3)) && (gSong.patMute[0] == (u8)(1u << 0)) && (gSolo == (u8)(1u << 3))
+		&& gSong.pat[0].s[3][19].on && gSong.pat[0].s[3][19].note == 67 && engLockFind(0, 3, 19, P_FCUT) && !engLockFind(0, 0, 19, P_FCUT),
+		"engTrackSwap swaps sounds, names, mutes, steps & locks");
 	return fails != 0;
 }

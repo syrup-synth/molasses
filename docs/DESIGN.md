@@ -51,7 +51,7 @@ Also in docs/: UI.md (the screen spec), SIGNAL_FLOW.md, PAGES.md, STRUCTURES.md 
 | Glide / legato | ✅ | SND > MAC+ and CFG > VOICE. SLIDE steps glide; 808 SUB slides on its own. |
 | Scale quantization for melodic tracks | ✅ | `NOTES` mode and `CFG > VOICE` now include 32 scales (all 12 originals + Raga 1–3, Arabic, Spanish, Gypsy, Min Gypsy, Egyptian, Hawaiian, Pelog, Hirajoshi, In-Sen, Iwato, Kumoi, Miyako, Ryukyu, Chinese, Whole Tone, Dim WH, 5th Int.). |
 | 2 insert FX buses, 16–20 effects | ✅ | 22 effects + all 5 CyDrums EFX bus routing topologies on `EFX > ROUTE` (`PAR`, `SER` with `INS 1 -> INS 2`, `SER-M`, `PAR-M`, `SPLIT` with `INS 2` dry of reverb) synced to the top-screen diagram. |
-| Global reverb send | ✅ | SEND to the Rings reverb and tape delay, plus Reverb `LO CUT` (`EFX > ROUTE > RV.LO`, 40 Hz–1.28 kHz). `PRE/POST` mute (p.78) is ⬜. |
+| Global reverb send | ✅ | SEND to the Rings reverb and tape delay, Reverb `LO CUT` (`FXM > INSFX > RT/IN > RV.LO`, 40 Hz–1.28 kHz), and Reverb `PRE/POST` mute (`RV.MT`: `PRE` lets existing tails ring when `MUTE BUS` cuts `SEND`; `POST` kills wet return immediately). |
 | Sidechain compressor | ✅ | SC key tracks duck everything else. Per-target ducking (any track → any track) is ⬜. |
 | Mic / line-in through inserts, reverb and sidechain | ✅ | EFX > EXT: level, bus (DRY / E1 / E2, 12-bit), send. Headset mic works on the jack. |
 | Master filter | ✅ | MF page. |
@@ -69,7 +69,7 @@ Also in docs/: UI.md (the screen spec), SIGNAL_FLOW.md, PAGES.md, STRUCTURES.md 
 | 128 steps (8 pages × 16) | ✅ | Per-track length and note length (polymeters). |
 | Step and real-time recording, tied notes | ✅ | Count-in and click. GATE / step OFF TIM give long notes. |
 | P-lock any parameter, including the wavetable | ✅ | Direct step edit (`L + tap step`), real-time motion recording (turn dials while `REC` + `PLAY`, restoring base value on release), amber dial lock dot, and `B + tap dial` to clear all locks for one parameter. |
-| Duplicate & extend sequence (`×2`), copy page, swap/move tracks | 🔨 | `CFG > EDIT` has `LEN x2` (doubles length copying steps, notes, slides & P-locks), `LEN /2`, and `CLR LCK`. Copy page & swap/move tracks are ⬜. |
+| Duplicate & extend sequence (`×2`), copy page, swap/move tracks | ✅ | `SEQ > GROOV > EDIT` has `LEN x2`, `LEN /2`, `CPY PG` (copies 16-step page + locks, extending length up to 128), `SWP TK` (swaps track sounds, names, mutes, steps & locks across all patterns; or `L + tap` any track card in `SEQ > TRKS`), and `CLR LCK`. |
 | Track transpose (`TRANSP` ±24 st) | ✅ | `CFG > GROOVE > TRANSP`: shifts sequenced notes ±24 semitones (and `CH 1-8` MIDI OUT notes) non-destructively; bipolar dial, P-lockable. |
 | Non-destructive per-track `Q-TIZE` (0–100%) | ✅ | `CFG > GROOVE > Q-TIZE`: scales recorded step `nudge` toward the grid live on playback without overwriting stored micro-timing. |
 | Ratchets (2, 3, 4, 6, 8) | ✅ | ROLL 1–8. |
