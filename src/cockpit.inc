@@ -1467,8 +1467,9 @@ static void drawViewSong(int by, int bh) {
 	text7C(VP_X + VP_W / 2, by + 195, "OPEN FULL SONG & PERFORM", C_AMBER);
 }
 
+static int gMmPrev;   // MASTER MUTE before this press (a hold is momentary: release puts it back)
 static void drawViewMix(int by, int bh) {
-	int fw = VP_W / 8;   // 35 px per strip
+	int fw = VP_W / 9;   // 8 track strips + MSTR
 	for (int t = 0; t < NTRK; t++) {
 		int x = VP_X + t * fw;
 		int sel = (t == gTrk);
@@ -1503,6 +1504,22 @@ static void drawViewMix(int by, int bh) {
 		else if (pmut) mm_str(vl, 6, "MUTE", 0, 0);
 		else mm_itoa((int)(v * 100.f + 0.5f), vl);
 		textFitC(x + fw / 2, bY + 5, fw - 6, vl, (so || gmut) ? C_DARK : C_TEXT);
+	}
+	{   // MSTR: the master volume, and MASTER MUTE (tap: on / off; hold: momentary)
+		int x = VP_X + 8 * fw, drag = gTouchKind == 67, mm = gMasterMute;
+		float v = gSong.m[M_VOL];
+		rect(x, by + 2, 1, bh - 4, C_LINE);
+		textFitC(x + fw / 2, by + 4, fw - 2, "MSTR", mm ? C_REC : C_WHITE);
+		int tx = x + 6, ty = by + 16, tw = fw - 12, th = bh - 42;
+		rect(tx, ty, tw, th, 0x0B0E13); frame(tx, ty, tw, th, drag ? C_WHITE : C_LINE);
+		for (int q = 1; q <= 3; q++) rect(tx + 2, ty + th * q / 4, tw - 4, 1, 0x161D28);
+		int barH = (int)(v * (float)(th - 2));
+		if (barH > 0) rect(tx + 1, ty + th - 1 - barH, tw - 2, barH, mm ? 0x3A2424 : mix(C_BG, C_WHITE, 0.45f));
+		int ky = ty + th - 4 - (int)(v * (float)(th - 8));
+		rrect(x + 4, ky - 3, fw - 8, 7, drag ? C_AMBER : C_WHITE); rect(x + 6, ky, fw - 12, 1, C_DARK);
+		int bY = by + bh - 22;
+		rrect(x + 1, bY, fw - 1, 18, mm ? C_REC : C_ELEV); rframe(x + 1, bY, fw - 1, 18, mm ? C_WHITE : C_LINE);
+		textFitC(x + fw / 2 + 1, bY + 5, fw - 1, "MUTE", mm ? C_WHITE : C_TEXT);
 	}
 }
 
@@ -2512,10 +2529,15 @@ static void cTouchDown(int x, int y) {
 		return;
 	}
 	case VW_MIX: {
-		int fw = VP_W / 8;
+		int fw = VP_W / 9;
 		int t = (x - VP_X) / fw;
 		if (t < 0) t = 0;
-		if (t > 7) t = 7;
+		if (t > 8) t = 8;
+		if (t == 8) {   // MSTR
+			if (y >= by + bh - 24) { gMmPrev = gMasterMute; gMasterMute = !gMasterMute; gTouchKind = 66; toast("MASTER ", gMasterMute ? "MUTED" : "ON"); return; }
+			gTouchKind = 67; { int ty = by + 16, th = bh - 42; float nv = 1.f - (float)(y - ty) / (float)th; gSong.m[M_VOL] = nv < 0 ? 0 : nv > 1 ? 1 : nv; gChanged = 1; }
+			return;
+		}
 		if (y >= by + bh - 24) {
 			if (gWin.lHeld) {
 				gWin.lUsed = 1;
@@ -2774,6 +2796,13 @@ static void cTouchHeld(int x, int y, float dt) {
 		return;
 	}
 
+	if (gTouchKind == 67) {   // MSTR fader
+		int by = vpBodyY(), bh = vpBodyH(), ty = by + 16, th = bh - 42;
+		float nv = 1.f - (float)(y - ty) / (float)th;
+		gSong.m[M_VOL] = nv < 0 ? 0 : nv > 1 ? 1 : nv;
+		gChanged = 1;
+		return;
+	}
 	// MIX 8 vertical faders
 	if (gTouchKind == 56) {
 		int by = vpBodyY(), bh = vpBodyH(), ty = by + 16, th = bh - 42;
@@ -2970,6 +2999,9 @@ static void cTouchUp(void) {
 		break;
 	case 49:
 		togglePatMute(gTouchIdx);
+		break;
+	case 66:   // MASTER MUTE: a hold (0.4 s+) was momentary, so let go = back as it was
+		if (gTouchT >= 0.4f) { gMasterMute = gMmPrev; toast("MASTER ", gMasterMute ? "MUTED" : "ON"); }
 		break;
 	case 50:
 		if (!gWin.recTouchArm) toast("HOLD REC TO ARM", 0);

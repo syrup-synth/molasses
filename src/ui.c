@@ -567,6 +567,7 @@ static void drawTop(u32* top) {
 		w = slen(l) * 7 + 8; rrect(hx, 2, w, 14, C_ELEV); rframe(hx, 2, w, 14, C_AMBER); text7(hx + 4, 5, l, C_WHITE); hx += w;
 		int cpu = (int)(gCpuLoad * 100.f + 0.5f); mm_itoa(cpu, n2); mm_str(l, 48, "CPU ", n2, "%"); int cx0 = TOPW - 4 - slen(l) * 7;
 		if (cx0 > hx + 4) text7(cx0, 5, l, cpu > 85 ? C_REC : cpu > 65 ? C_AMBER : C_DIM);
+		if (gMasterMute && cx0 - 50 > hx + 4) { rrect(cx0 - 50, 2, 45, 14, C_REC); text7(cx0 - 47, 5, "MUTED", C_WHITE); }
 	}
 	// Top-mid (19..103): Left context telemetry (waveform+filter / structure / WT / mod / EFX) + Right 4x5 2D compass minimap
 	drawContext(0, 19, TOPW, 84);

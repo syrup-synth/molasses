@@ -1660,7 +1660,7 @@ void engFmtFx(int i, float v, char* o) {
 }
 // the master filter (MFX): one knob, low-pass to the left of centre, high-pass to the right
 static float gMfIc[2][2];
-static float gSmDly = -1, gSmFbk, gSmVerb, gSmVol;   // the master levels, glided (~20 ms) so live moves never zipper
+static float gSmDly = -1, gSmFbk, gSmVerb, gSmVol, gMmG = 1.f;   // gMmG: MASTER MUTE's gain   // the master levels, glided (~20 ms) so live moves never zipper
 static float gMfC = 0.f, gMfRes = -1.f;   // the master filter's smoothed control (-0.5 LP .. 0 off .. +0.5 HP) and resonance
 static void mfxFilter(float* L, float* R, int n) {
 	float v = gSong.fx[FX_MFILT]; { float pf = gPerfFilt; if (pf > 0.06f || pf < -0.06f) v = pf > 0 ? 0.52f + (pf - 0.06f) / 0.94f * 0.4f : 0.48f + (pf + 0.06f) / 0.94f * 0.42f; }   // the circle pad wins while it's pushed
@@ -1847,6 +1847,7 @@ static void fxMaster(float* l, float* r, int n) {
 	float cv = gSong.fx[FX_MCOMP], cthr = 0.5f * mm_exp2(-cv * 4.f), cslope = 0.4f * (1.f - cv * 0.75f), cmk = 1.f + cv * 1.5f;
 	float tVol = gSong.m[M_VOL], smk = 1.f - mm_exp2(-1.4427f / (0.02f * SR)); if (gSmVol <= 0) gSmVol = tVol;
 	float patVolTgt = engPatVol(gSong.curPat);
+	float mmT = gMasterMute ? 0.f : 1.f, mmk = 1.f - mm_exp2(-1.4427f / (0.004f * SR));   // MASTER MUTE: ~10 ms to silence
 	for (int i = 0; i < n; i++) {
 		float L = l[i], R = r[i];
 		// ---- COLOR: ensemble on the highs, DeRez, tape
@@ -1867,7 +1868,8 @@ static void fxMaster(float* l, float* r, int n) {
 		gComp = g < gComp ? g + (gComp - g) * catt : g + (gComp - g) * crel;
 		gPatVolSm += (patVolTgt - gPatVolSm) * 0.005f;
 		gSmVol += (tVol - gSmVol) * smk;
-		float tv = gSmVol * gPatVolSm;
+		gMmG += (mmT - gMmG) * mmk; if (gMmG < 1e-5f && mmT == 0.f) gMmG = 0.f;
+		float tv = gSmVol * gPatVolSm * gMmG;
 		l[i] = mtanh(yl * gComp * 1.15f) * tv; r[i] = mtanh(yr * gComp * 1.15f) * tv;
 		{ float a = fabsf_(l[i]), b = fabsf_(r[i]); if (a > gMeterL) gMeterL = a; if (b > gMeterR) gMeterR = b; }
 	}
@@ -1879,7 +1881,7 @@ typedef struct { int off, t, si; float vel; const Step* st; double at; } Ev;
 static float stepsPerSample(void) { float v = (gSong.opt[OPT_VARIP] & 1) ? 1.f : gVari; v = v < 0.5f ? 0.5f : v > 2.f ? 2.f : v; return engBpm() * v * 4.f / 60.f / SR; }   // TAPE: tapeOut speeds the clock
 
 // does step j of track t play this time round? probability, or a trig condition (Elektron's set)
-volatile int gSongIdx, gSongRep, gPerfRand, gMuteBus; volatile float gStutLen, gVari = 1.f, gPerfRel = 0.5f, gPerfLen = 1.f;
+volatile int gSongIdx, gSongRep, gPerfRand, gMuteBus, gMasterMute; volatile float gStutLen, gVari = 1.f, gPerfRel = 0.5f, gPerfLen = 1.f;
 volatile float gPress[NTRK], gCpuLoad, gPerfFilt, gScGR = 1.f;
 float gScope[256]; volatile int gScopeW;
 volatile int gStutStep[NTRK] = {-1, -1, -1, -1, -1, -1, -1, -1};

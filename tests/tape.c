@@ -78,6 +78,14 @@ int main(void) {
 	printf("  peak with Snip Loop on %.3f (master volume %.3f)\n", pk, gSong.m[M_VOL]);
 	ok(pk <= gSong.m[M_VOL] * 1.001 + 1e-6, "Snip Loop stays under the master clip");
 
+	// 7. MASTER MUTE: silent within ~10 ms, the clock keeps running, and it comes back
+	{ double p0 = engPos16(); gMasterMute = 1; engRenderF(L, R, SR / 2);
+		double tailPk = 0; for (int i = SR / 20; i < SR / 2; i++) { if (fabs(L[i]) > tailPk) tailPk = fabs(L[i]); }
+		ok(tailPk < 1e-4, "MASTER MUTE is silent by 50 ms");
+		ok(engPos16() > p0 + 1.0, "the clock keeps running while muted");
+		ok(maxStep(L, SR / 100) < 0.2, "MASTER MUTE fades (no click)");
+		gMasterMute = 0; engRenderF(L, R, SR / 2); ok(rms(L + SR / 4, SR / 4) > 0.01, "unmuted, it's back"); }
+
 	printf(fails ? "tape: %d FAILED\n" : "tape: all ok\n", fails);
 	return fails ? 1 : 0;
 }

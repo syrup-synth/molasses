@@ -288,6 +288,7 @@ int engStructUsesInput(void);   // a structure's macro k on track t ("" with no 
 extern volatile float gVari;      // PERFORMANCE: VARISPEED (1 = as set)
 extern volatile float gPerfRel;   // PERFORMANCE: RELEASE ALL (0..1, 0.5 = 1.0x, 0.25x..4.0x)
 extern volatile float gPerfLen;   // PERFORMANCE: LENGTH ALL (0..1, 1.0 = 100%, 1%..100%)
+extern volatile int gMasterMute;  // PERFORMANCE: MASTER MUTE (fades the whole output out / in over ~10 ms; the clock, song, MIDI and LINK keep running)
 extern volatile int gMuteBus;     // PERFORMANCE: MUTE BUS (0=OFF, 1=IN 1, 2=IN 2, 3=SEND, 4=ALL)
 extern volatile int gPerfRand;    // PERFORMANCE: RANDOM, every track plays random steps
 static inline int pstep(float v, int n) { int i = (int)(v * (float)(n - 1) + 0.5f); return i < 0 ? 0 : i >= n ? n - 1 : i; }   // a 0..1 knob as one of n positions
