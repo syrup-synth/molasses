@@ -634,12 +634,20 @@ static void drawTop(u32* top) {
 			py = yy;
 		}
 	}
-	if (gMenu) {   // the menu is open: what's loaded
+	if (gMenu) {   // the menu is open: show contextual top-screen card
 		int x0 = 64, y0 = 50, w = 272, h = 92; dimRect(0, 19, TOPW, 192); rrect(x0, y0, w, h, 0x131822); rframe(x0, y0, w, h, C_AMBER);
-		text7C(x0 + w / 2, y0 + 10, "SESSION", C_DIM); text(x0 + w / 2 - slen(gSong.title[0] ? gSong.title : "UNTITLED") * 4, y0 + 26, gSong.title[0] ? gSong.title : "UNTITLED", C_WHITE);
-		char l[40], a[6]; if (gSong.slot) { mm_itoa(gSong.slot, a); mm_str(l, 40, "SLOT ", a, 0); } else mm_str(l, 40, "NOT SAVED TO A SLOT YET", 0, 0); text7C(x0 + w / 2, y0 + 48, l, C_TEXT);
-		text7C(x0 + w / 2, y0 + 64, "(IT ALSO SAVES ITSELF AS YOU GO)", C_DIM);
-		mm_itoa((int)engBpm(), a); mm_str(l, 40, a, " BPM", 0); text7C(x0 + w / 2, y0 + 78, l, C_DIM);
+		if (gMenu == 7 || gMenu == 8) {
+			text7C(x0 + w / 2, y0 + 10, "SD LIBRARY", C_AMBER);
+			textC(x0 + w / 2, y0 + 26, "PATCH / KIT / PAT / EFX", C_WHITE);
+			text7C(x0 + w / 2, y0 + 48, "L/R: TAB   A: LOAD   X: SAVE", C_TEXT);
+			text7C(x0 + w / 2, y0 + 64, "SAVED UNDER /3DS/BUTTER/", C_DIM);
+			text7C(x0 + w / 2, y0 + 78, "SELECT+L UNDOES ANY LOAD", C_DIM);
+		} else {
+			text7C(x0 + w / 2, y0 + 10, "SESSION", C_DIM); text(x0 + w / 2 - slen(gSong.title[0] ? gSong.title : "UNTITLED") * 4, y0 + 26, gSong.title[0] ? gSong.title : "UNTITLED", C_WHITE);
+			char l[40], a[6]; if (gSong.slot) { mm_itoa(gSong.slot, a); mm_str(l, 40, "SLOT ", a, 0); } else mm_str(l, 40, "NOT SAVED TO A SLOT YET", 0, 0); text7C(x0 + w / 2, y0 + 48, l, C_TEXT);
+			text7C(x0 + w / 2, y0 + 64, "(IT ALSO SAVES ITSELF AS YOU GO)", C_DIM);
+			mm_itoa((int)engBpm(), a); mm_str(l, 40, a, " BPM", 0); text7C(x0 + w / 2, y0 + 78, l, C_DIM);
+		}
 	}
 	{ int cb = engCountBeat(); if (cb > 0) {   // the count-in, big over the grid
 		char cn[4]; mm_itoa(cb, cn); int x0 = 150, y0 = 60, w = 100, h = 48;
@@ -1232,12 +1240,24 @@ __attribute__((weak)) int platWavRead(int idx, void* buf, int max) { (void)idx; 
 __attribute__((weak)) int platExportOpen(const char* name) { (void)name; return 0; }
 __attribute__((weak)) int platExportWrite(const void* buf, int len) { (void)buf; (void)len; return 0; }
 __attribute__((weak)) int platExportClose(void) { return 0; }
+__attribute__((weak)) int platLibList(int kind, int idx, char* name32, int* tagOut) {
+	(void)kind; (void)idx;
+	if (name32) name32[0] = 0;
+	if (tagOut) *tagOut = 0;
+	return 0;
+}
+__attribute__((weak)) int platLibRead(int kind, int idx, void* buf, int max) { (void)kind; (void)idx; (void)buf; (void)max; return 0; }
+__attribute__((weak)) int platLibWrite(int kind, const char* filename, const void* buf, int len) { (void)kind; (void)filename; (void)buf; (void)len; return 0; }
+__attribute__((weak)) int platLibDelete(int kind, int idx) { (void)kind; (void)idx; return 0; }
 int gCanQuit, gQuit;
-enum { MN_OFF, MN_MAIN, MN_LOAD, MN_SAVE, MN_DEL, MN_EXP, MN_WAV };
-static int gMenuSel, gMenuConfirm = -1;
+enum { MN_OFF, MN_MAIN, MN_LOAD, MN_SAVE, MN_DEL, MN_EXP, MN_WAV, MN_LIB, MN_LIBTAG };
+static int gMenuSel, gMenuConfirm = -1, gMenuTop;
 static int gWavSlot, gWavN;
 static char gWavNames[64][32];
-static u8 gWavBuf[262144];   // 256 KB scratch for loading SD .wav wavetables
+static u8 gWavBuf[262144];   // 256 KB scratch for loading SD .wav wavetables & SD library items
+static int gLibKind, gLibTagFilter = -1, gLibRawN, gLibViewN, gLibDelConfirm = -1;
+static char gLibNames[64][20];
+static int gLibTags[64], gLibMap[64];
 static char gSessT[NSESS + 1][16]; static int gSessHas[NSESS + 1];
 static const char* MENU_N[8] = {"CONTINUE", "NEW SESSION", "SAVE", "SAVE AS", "LOAD", "RENAME", "DELETE", "QUIT"};
 static const char* EXP_N[8] = {"EXPORT MIX (2 BARS)", "EXPORT MIX (4 BARS)", "EXPORT TRACK STEM (2B)", "RESAMPLE > USER 1", "SD .WAV > USER 1", "SD .WAV > USER 2", "SD .WAV > USER 3", "SD .WAV > USER 4"};
@@ -1245,6 +1265,110 @@ static const char* EXP_N[8] = {"EXPORT MIX (2 BARS)", "EXPORT MIX (4 BARS)", "EX
 static void wavScan(void) {
 	gWavN = 0;
 	while (gWavN < 64 && platWavList(gWavN, gWavNames[gWavN])) { gWavNames[gWavN][31] = 0; gWavN++; }
+}
+#define LIST_LIB 7
+static int libDefaultTag(int t) {
+	static const u8 DT[NTRK] = {PTAG_KICK, PTAG_SNARE, PTAG_CLAP, PTAG_HAT, PTAG_HAT, PTAG_BASS, PTAG_PERC, PTAG_SYNTH};
+	return DT[t % NTRK];
+}
+static void libRebuildView(void) {
+	gLibViewN = 0;
+	for (int i = 0; i < gLibRawN; i++) {
+		if (gLibKind == LIB_PATCH && gLibTagFilter >= 0 && gLibTags[i] != gLibTagFilter) continue;
+		gLibMap[gLibViewN++] = i;
+	}
+	if (gMenuSel >= gLibViewN) gMenuSel = gLibViewN > 0 ? gLibViewN - 1 : 0;
+	if (gMenuSel < 0) gMenuSel = 0;
+	if (gMenuTop > gMenuSel) gMenuTop = gMenuSel;
+	if (gMenuSel >= gMenuTop + LIST_LIB) gMenuTop = gMenuSel - LIST_LIB + 1;
+	if (gMenuTop < 0) gMenuTop = 0;
+	gLibDelConfirm = -1;
+}
+static void libScan(void) {
+	gLibRawN = 0;
+	while (gLibRawN < 64) {
+		char nm[32]; int tg = 0;
+		if (!platLibList(gLibKind, gLibRawN, nm, &tg)) break;
+		nm[19] = 0;
+		mm_str(gLibNames[gLibRawN], 20, nm, 0, 0);
+		gLibTags[gLibRawN] = tg >= 0 && tg < NPTAG ? tg : 0;
+		gLibRawN++;
+	}
+	libRebuildView();
+}
+static void libSanitize(const char* src, char* out, int max) {
+	int k = 0;
+	for (int i = 0; src[i] && k < max - 1; i++) {
+		char c = src[i];
+		if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-') out[k++] = c;
+		else if (c >= 'a' && c <= 'z') out[k++] = (char)(c - 32);
+		else if (c == ' ') out[k++] = '_';
+	}
+	if (!k) { out[k++] = 'I'; out[k++] = 'T'; out[k++] = 'E'; out[k++] = 'M'; }
+	out[k] = 0;
+}
+static void libSaveItem(int tag) {
+	char nm[16];
+	nm[0] = 0;
+	if (gLibKind == LIB_PATCH) {
+		mm_str(nm, 16, gSong.name[gTrk][0] ? gSong.name[gTrk] : PTAG_NAMES[tag % NPTAG], 0, 0);
+	} else if (gLibKind == LIB_KIT) {
+		mm_str(nm, 16, gSong.title[0] ? gSong.title : "MY KIT", 0, 0);
+	} else if (gLibKind == LIB_PAT) {
+		char pn[4] = {'P', (char)('1' + gSong.curPat), 0};
+		mm_str(nm, 16, gSong.title[0] ? gSong.title : "PAT ", pn, 0);
+	} else {
+		mm_str(nm, 16, "EFX CHAIN", 0, 0);
+	}
+	static const char* const HINTS[NLIB] = {"PATCH NAME", "KIT NAME", "PATTERN NAME", "EFX CHAIN NAME"};
+	if (!platTextInput(HINTS[gLibKind], nm, 15)) { gMenu = MN_LIB; return; }
+	for (int i = 0; nm[i]; i++) if (nm[i] >= 'a' && nm[i] <= 'z') nm[i] = (char)(nm[i] - 32);
+	if (!nm[0]) mm_str(nm, 16, LIB_NAMES[gLibKind], 0, 0);
+	char fn[24];
+	libSanitize(nm, fn, 20);
+	int idx = gLibKind == LIB_PATCH ? gTrk : gLibKind == LIB_PAT ? gSong.curPat : 0;
+	int n = engLibPack(gLibKind, idx, nm, tag, gWavBuf, (int)sizeof(gWavBuf));
+	if (n > 0 && platLibWrite(gLibKind, fn, gWavBuf, n)) {
+		if (gLibKind == LIB_PATCH && gLibTagFilter >= 0 && gLibTagFilter != tag) gLibTagFilter = tag;
+		gMenu = MN_LIB;
+		libScan();
+		toast("SAVED: ", nm);
+	} else {
+		gMenu = MN_LIB;
+		toast("COULDN'T SAVE (SD CARD?)", 0);
+	}
+}
+static void libLoadItem(int viewIdx) {
+	if (viewIdx < 0 || viewIdx >= gLibViewN) { toast("NO FILE SELECTED", 0); return; }
+	int raw = gLibMap[viewIdx];
+	int n = platLibRead(gLibKind, raw, gWavBuf, (int)sizeof(gWavBuf));
+	int idx = gLibKind == LIB_PATCH ? gTrk : gLibKind == LIB_PAT ? gSong.curPat : 0;
+	histBegin();
+	if (n > 0 && engLibApply(gLibKind, idx, gWavBuf, n)) {
+		gChanged = 1;
+		if (gLibKind == LIB_PATCH) engAudition(gTrk, 0.9f);
+		if (gLibKind == LIB_KIT) gKitSel = -1;
+		if (gLibKind == LIB_PAT) { gEdit = -1; gStepPg = 0; }
+		toast("LOADED: ", gLibNames[raw]);
+		gMenu = MN_OFF;
+	} else {
+		toast("COULDN'T LOAD FILE", 0);
+	}
+}
+static void libDeleteItem(int viewIdx) {
+	if (viewIdx < 0 || viewIdx >= gLibViewN) return;
+	if (gLibDelConfirm != viewIdx) {
+		gLibDelConfirm = viewIdx;
+		toast("TAP DEL AGAIN TO DELETE", 0);
+		return;
+	}
+	int raw = gLibMap[viewIdx];
+	if (platLibDelete(gLibKind, raw)) {
+		libScan();
+		toast("DELETED", 0);
+	} else {
+		toast("COULDN'T DELETE", 0);
+	}
 }
 static int expWriteCb(const void* buf, int len, void* ctx) { (void)ctx; return platExportWrite(buf, len); }
 static void expMakeName(char* out, int max, const char* suf) {
@@ -1310,14 +1434,15 @@ static void sessRename(void) {
 }
 void uiMenu(void);
 #define LIST_N 8   // slots shown at a time (the list scrolls)
-static int gMenuTop;   // the first slot shown
 static void menuOpen(int m) {
 	gMenu = m;
-	gMenuSel = (m == MN_MAIN || m == MN_EXP || m == MN_WAV) ? 0 : (gSong.slot ? gSong.slot - 1 : 0);
+	gMenuSel = (m == MN_MAIN || m == MN_EXP || m == MN_WAV || m == MN_LIB) ? 0 : m == MN_LIBTAG ? (gLibTagFilter >= 0 ? gLibTagFilter : libDefaultTag(gTrk)) : (gSong.slot ? gSong.slot - 1 : 0);
 	gMenuConfirm = -1;
+	gLibDelConfirm = -1;
 	gMenuTop = gMenuSel < LIST_N ? 0 : gMenuSel - LIST_N + 1;
 	if (m == MN_LOAD || m == MN_SAVE || m == MN_DEL) sessScan();
 	if (m == MN_WAV) wavScan();
+	if (m == MN_LIB) libScan();
 }
 static void openWavPicker(int slot) { gWavSlot = slot & 3; menuOpen(MN_WAV); }
 static void menuPick(int i) {   // a choice on the main menu, export menu, wav picker, or a session slot
@@ -1355,6 +1480,14 @@ static void menuPick(int i) {   // a choice on the main menu, export menu, wav p
 		} else toast("COULDN'T LOAD WAV (PCM/FLOAT)", 0);
 		return;
 	}
+	if (gMenu == MN_LIB) {
+		libLoadItem(i);
+		return;
+	}
+	if (gMenu == MN_LIBTAG) {
+		if (i >= 0 && i < NPTAG) libSaveItem(i);
+		return;
+	}
 	int k = i + 1;
 	if (gMenu == MN_LOAD) { if (gSessHas[k]) sessLoad(k); else toast("THAT SLOT IS EMPTY", 0); return; }
 	if (gMenu == MN_SAVE) { if (gSessHas[k] && gMenuConfirm != i && k != gSong.slot) { gMenuConfirm = i; toast("TAP AGAIN TO SAVE OVER IT", 0); return; } sessSave(k); return; }
@@ -1382,6 +1515,35 @@ static int menuHit(int x, int y) {
 		int lim = gMenu == MN_MAIN ? MN_N : 8;
 		return i < lim ? i : -1;
 	}
+	if (gMenu == MN_LIB) {
+		if (y >= 4 && y < 22 && x >= MB_X && x < MB_X + MB_W) {
+			int k = (x - MB_X) / 66;
+			if (k >= 0 && k < NLIB) return -10 - k;
+		}
+		if (gLibKind == LIB_PATCH && y >= 24 && y < 42 && x >= MB_X && x < MB_X + MB_W) {
+			int j = (x - MB_X) / 29;
+			if (j >= 0 && j <= NPTAG) return -20 - j;
+		}
+		if (y >= 212 && y < 236 && x >= MB_X && x < MB_X + MB_W) {
+			if (x < MB_X + 66) return -2;
+			if (x < MB_X + 192) return -6;
+			return -7;
+		}
+		if (y >= 44 && y < 44 + LIST_LIB * 23 && x >= MB_X && x < MB_X + MB_W) {
+			int i = gMenuTop + (y - 44) / 23;
+			return i < gLibViewN ? i : -1;
+		}
+		return -1;
+	}
+	if (gMenu == MN_LIBTAG) {
+		if (y >= 212 && x < 110) return -2;
+		if (y >= 32 && y < 32 + 4 * 42 && x >= MB_X && x < MB_X + MB_W) {
+			int col = (x - MB_X) / 132;
+			int row = (y - 32) / 42;
+			if (col >= 0 && col < 2 && row >= 0 && row < 4) return row * 2 + col;
+		}
+		return -1;
+	}
 	if (y >= SCRH - 24 && x < 100) return -2;   // BACK
 	if (y < 24 || y >= 24 + LIST_N * 23 || x >= MB_X + MB_W) return -1;
 	int i = gMenuTop + (y - 24) / 23;
@@ -1389,9 +1551,12 @@ static int menuHit(int x, int y) {
 	return i < lim ? i : -1;
 }
 static void menuMove(int dir) {   // up / down: the selection, the list following it
-	int n = gMenu == MN_MAIN ? MN_N : gMenu == MN_EXP ? 8 : gMenu == MN_WAV ? (gWavN > 0 ? gWavN : 1) : NSESS;
-	gMenuSel = (gMenuSel + dir + n) % n; gMenuConfirm = -1;
-	if (gMenu != MN_MAIN && gMenu != MN_EXP) {
+	int n = gMenu == MN_MAIN ? MN_N : gMenu == MN_EXP ? 8 : gMenu == MN_WAV ? (gWavN > 0 ? gWavN : 1) : gMenu == MN_LIB ? (gLibViewN > 0 ? gLibViewN : 1) : gMenu == MN_LIBTAG ? NPTAG : NSESS;
+	gMenuSel = (gMenuSel + dir + n) % n; gMenuConfirm = -1; gLibDelConfirm = -1;
+	if (gMenu == MN_LIB) {
+		if (gMenuSel < gMenuTop) gMenuTop = gMenuSel;
+		if (gMenuSel >= gMenuTop + LIST_LIB) gMenuTop = gMenuSel - LIST_LIB + 1;
+	} else if (gMenu != MN_MAIN && gMenu != MN_EXP && gMenu != MN_LIBTAG) {
 		if (gMenuSel < gMenuTop) gMenuTop = gMenuSel;
 		if (gMenuSel >= gMenuTop + LIST_N) gMenuTop = gMenuSel - LIST_N + 1;
 	}
@@ -1401,22 +1566,67 @@ static int menuInput(const UiIn* in) {   // the menu takes all input while it's 
 	u32 d = in->down;
 	static int down = 0, hit = -1; static float held;
 	if (in->touch && !down) { down = 1; held = 0; hit = menuHit(in->tx, in->ty);
-		if (hit >= 0) { gMenuSel = hit; }
+		if (hit >= 0) {
+			if (gMenuSel != hit) gLibDelConfirm = -1;
+			gMenuSel = hit;
+		}
 		if (hit == -3 || hit == -4) menuMove(hit == -3 ? -1 : 1); }
 	else if (in->touch && down && (hit == -3 || hit == -4)) {   // holding an arrow: it repeats
 		float was = held; held += in->dt;
 		if (held > 0.4f && (int)((held - 0.4f) / 0.09f) != (int)((was - 0.4f) / 0.09f)) menuMove(hit == -3 ? -1 : 1);
 	}
 	if (!in->touch && down) { down = 0;
-		if (hit == -2) { if (gMenu == MN_WAV) menuOpen(MN_EXP); else menuOpen(MN_MAIN); }
+		if (hit == -2) {
+			if (gMenu == MN_WAV) menuOpen(MN_EXP);
+			else if (gMenu == MN_LIBTAG) menuOpen(MN_LIB);
+			else if (gMenu == MN_LIB) gMenu = MN_OFF;
+			else menuOpen(MN_MAIN);
+		}
 		else if (hit == -5) menuPick(gMenuSel);
+		else if (hit == -6 && gMenu == MN_LIB) {
+			if (gLibKind == LIB_PATCH) menuOpen(MN_LIBTAG);
+			else libSaveItem(0);
+		}
+		else if (hit == -7 && gMenu == MN_LIB) libDeleteItem(gMenuSel);
+		else if (hit <= -10 && hit > -10 - NLIB && gMenu == MN_LIB) {
+			gLibKind = -10 - hit;
+			gMenuSel = 0; gMenuTop = 0;
+			libScan();
+		}
+		else if (hit <= -20 && hit >= -20 - NPTAG && gMenu == MN_LIB) {
+			int j = -20 - hit;
+			gLibTagFilter = j == 0 ? -1 : j - 1;
+			gMenuSel = 0; gMenuTop = 0;
+			libRebuildView();
+		}
 		else if (hit >= 0 && hit == menuHit(in->tx, in->ty)) menuPick(hit);
 		hit = -1; }
+	if (gMenu == MN_LIB) {
+		if (d & K_L) { gLibKind = (gLibKind + NLIB - 1) % NLIB; gMenuSel = 0; gMenuTop = 0; libScan(); }
+		if (d & K_R) { gLibKind = (gLibKind + 1) % NLIB; gMenuSel = 0; gMenuTop = 0; libScan(); }
+		if (d & K_X) {
+			if (gLibKind == LIB_PATCH) menuOpen(MN_LIBTAG);
+			else libSaveItem(0);
+		}
+		if (gLibKind == LIB_PATCH && (d & (K_DLEFT | K_DRIGHT))) {
+			int cur = gLibTagFilter + 1;
+			cur = (cur + ((d & K_DRIGHT) ? 1 : NPTAG)) % (NPTAG + 1);
+			gLibTagFilter = cur - 1;
+			gMenuSel = 0; gMenuTop = 0;
+			libRebuildView();
+		}
+	}
 	if (d & K_DDOWN) menuMove(1);
 	if (d & K_DUP) menuMove(-1);
-	if (gMenu != MN_MAIN && (d & (K_DLEFT | K_DRIGHT))) menuMove(d & K_DLEFT ? -LIST_N : LIST_N);
+	if (gMenu != MN_MAIN && gMenu != MN_LIB && gMenu != MN_LIBTAG && (d & (K_DLEFT | K_DRIGHT))) menuMove(d & K_DLEFT ? -LIST_N : LIST_N);
+	if (gMenu == MN_LIBTAG && (d & (K_DLEFT | K_DRIGHT))) menuMove(d & K_DLEFT ? -1 : 1);
 	if (d & K_A) menuPick(gMenuSel);
-	if (d & K_B) { if (gMenu == MN_MAIN || gMenu == MN_EXP) gMenu = MN_OFF; else if (gMenu == MN_WAV) menuOpen(MN_EXP); else menuOpen(MN_MAIN); }
+	if (d & K_B) {
+		if (gMenu == MN_MAIN || gMenu == MN_EXP || gMenu == MN_LIB) gMenu = MN_OFF;
+		else if (gMenu == MN_WAV) menuOpen(MN_EXP);
+		else if (gMenu == MN_LIBTAG) menuOpen(MN_LIB);
+		else menuOpen(MN_MAIN);
+	}
 	if (d & K_START) gMenu = MN_OFF;
 	return gChanged;
 }
@@ -1484,6 +1694,98 @@ static void drawMenu(u32* bot) { (void)bot;
 			}
 		}
 		rect(MB_X, SCRH - 24, 96, 20, C_PANEL); frame(MB_X, SCRH - 24, 96, 20, C_LINE); text7C(MB_X + 48, SCRH - 18, "BACK (B)", C_TEXT);
+		return;
+	}
+	if (gMenu == MN_LIB) {
+		for (int k = 0; k < NLIB; k++) {
+			int tx = MB_X + k * 66, on = (k == gLibKind);
+			rrect(tx, 4, 64, 18, on ? C_AMBER : C_PANEL);
+			rframe(tx, 4, 64, 18, on ? C_WHITE : C_LINE);
+			text7C(tx + 32, 9, LIB_NAMES[k], on ? C_DARK : C_TEXT);
+		}
+		if (gLibKind == LIB_PATCH) {
+			for (int j = 0; j <= NPTAG; j++) {
+				int tx = MB_X + j * 29;
+				int on = (j == 0 && gLibTagFilter < 0) || (j > 0 && gLibTagFilter == j - 1);
+				u32 tc = j == 0 ? C_AMBER : TCOL[j - 1];
+				rrect(tx, 24, 28, 17, on ? tc : C_PANEL);
+				rframe(tx, 24, 28, 17, on ? C_WHITE : C_LINE);
+				textFitC(tx + 14, 29, 24, j == 0 ? "ALL" : PTAG_SHORT[j - 1], on ? C_DARK : C_DIM);
+			}
+		} else {
+			rrect(MB_X, 24, MB_W, 17, C_ELEV);
+			rframe(MB_X, 24, MB_W, 17, C_LINE);
+			if (gLibKind == LIB_KIT) text7C(MB_X + MB_W / 2, 29, "SD KITS: ALL 8 TRACK SOUNDS", C_DIM);
+			else if (gLibKind == LIB_PAT) {
+				char hd3[32], pn[4];
+				mm_itoa(gSong.curPat + 1, pn);
+				mm_str(hd3, 32, "SD PATTERNS (TARGET: P", pn, ")");
+				text7C(MB_X + MB_W / 2, 29, hd3, C_DIM);
+			} else text7C(MB_X + MB_W / 2, 29, "SD EFX: INSERTS, SENDS, COLOR & SC", C_DIM);
+		}
+		if (gLibViewN == 0) {
+			static const char* const EMPTY_D[NLIB] = {"/3DS/BUTTER/PATCHES/", "/3DS/BUTTER/KITS/", "/3DS/BUTTER/PATTERNS/", "/3DS/BUTTER/EFX/"};
+			text7C(MB_X + MB_W / 2, 94, "NO SAVED ITEMS YET", C_TEXT);
+			text7C(MB_X + MB_W / 2, 110, "TAP SAVE BELOW TO STORE ON SD", C_DIM);
+			text7C(MB_X + MB_W / 2, 126, EMPTY_D[gLibKind], C_AMBER);
+		} else {
+			for (int r = 0; r < LIST_LIB; r++) {
+				int vi = gMenuTop + r;
+				if (vi >= gLibViewN) break;
+				int raw = gLibMap[vi];
+				int x = MB_X, y = 44 + r * 23, w = MB_W - 6, sel = (vi == gMenuSel), conf = (vi == gLibDelConfirm);
+				u32 bg = conf ? 0x5A1C1C : sel ? mix(C_PANEL, C_AMBER, 0.45f) : C_PANEL;
+				rect(x, y, w, 21, bg);
+				frame(x, y, w, 21, conf ? C_REC : sel ? C_AMBER : C_LINE);
+				if (gLibKind == LIB_PATCH) {
+					int tg = gLibTags[raw] % NPTAG;
+					rrect(x + 3, y + 3, 28, 15, TCOL[tg]);
+					textFitC(x + 17, y + 7, 24, PTAG_SHORT[tg], C_DARK);
+					textN(x + 36, y + 7, gLibNames[raw], 26, sel || conf ? C_WHITE : C_TEXT);
+				} else {
+					textN(x + 8, y + 7, gLibNames[raw], 30, sel || conf ? C_WHITE : C_TEXT);
+				}
+			}
+			if (gLibViewN > LIST_LIB) {
+				int ty = 44, th = LIST_LIB * 23 - 2, bh = th * LIST_LIB / gLibViewN;
+				if (bh < 12) bh = 12;
+				int by = ty + (th - bh) * gMenuTop / (gLibViewN - LIST_LIB);
+				rect(MB_X + MB_W - 3, ty, 3, th, 0x1E2532);
+				rect(MB_X + MB_W - 3, by, 3, bh, C_AMBER);
+			}
+		}
+		// Bottom bar: BACK | SAVE ... | DEL
+		rrect(MB_X, 212, 64, 22, C_PANEL);
+		rframe(MB_X, 212, 64, 22, C_LINE);
+		text7C(MB_X + 32, 219, "BACK", C_TEXT);
+		char sv[24];
+		if (gLibKind == LIB_PATCH) { char tn[4]; mm_itoa(gTrk + 1, tn); mm_str(sv, 24, "SAVE T", tn, " PATCH"); }
+		else if (gLibKind == LIB_KIT) mm_str(sv, 24, "SAVE KIT", 0, 0);
+		else if (gLibKind == LIB_PAT) { char pn[4]; mm_itoa(gSong.curPat + 1, pn); mm_str(sv, 24, "SAVE P", pn, " PAT"); }
+		else mm_str(sv, 24, "SAVE EFX", 0, 0);
+		rrect(MB_X + 68, 212, 122, 22, mix(C_PANEL, C_AMBER, 0.35f));
+		rframe(MB_X + 68, 212, 122, 22, C_AMBER);
+		textFitC(MB_X + 129, 219, 114, sv, C_WHITE);
+		rrect(MB_X + 194, 212, 68, 22, gLibDelConfirm >= 0 ? 0x5A1C1C : C_PANEL);
+		rframe(MB_X + 194, 212, 68, 22, gLibViewN > 0 ? C_REC : C_LINE);
+		text7C(MB_X + 228, 219, gLibDelConfirm >= 0 ? "SURE?" : "DEL", gLibViewN > 0 ? C_WHITE : C_DIM);
+		return;
+	}
+	if (gMenu == MN_LIBTAG) {
+		char hd4[32], tn[4];
+		mm_itoa(gTrk + 1, tn);
+		mm_str(hd4, 32, "PICK TAG FOR T", tn, " PATCH");
+		text7C(MB_X + MB_W / 2, 12, hd4, C_AMBER);
+		for (int i = 0; i < NPTAG; i++) {
+			int x = MB_X + (i % 2) * 132, y = 32 + (i / 2) * 42, sel = (i == gMenuSel);
+			rrect(x, y, 128, 38, sel ? mix(C_PANEL, TCOL[i], 0.4f) : C_PANEL);
+			rframe(x, y, 128, 38, sel ? C_WHITE : TCOL[i]);
+			rect(x + 2, y + 2, 5, 34, TCOL[i]);
+			text7C(x + 66, y + 15, PTAG_NAMES[i], sel ? C_WHITE : C_TEXT);
+		}
+		rrect(MB_X, 212, 96, 22, C_PANEL);
+		rframe(MB_X, 212, 96, 22, C_LINE);
+		text7C(MB_X + 48, 219, "BACK (B)", C_TEXT);
 		return;
 	}
 	const char* hd = gMenu == MN_LOAD ? "LOAD A SESSION" : gMenu == MN_SAVE ? "SAVE TO WHICH SLOT?" : "DELETE WHICH SESSION?";

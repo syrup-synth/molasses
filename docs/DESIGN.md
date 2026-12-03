@@ -98,7 +98,7 @@ Also in docs/: UI.md (the screen spec), SIGNAL_FLOW.md, PAGES.md, STRUCTURES.md 
 | Feature | Status | Notes |
 | --- | --- | --- |
 | Save / load projects | ✅ | 16 sessions from the START menu. |
-| Save patterns, kits, patches (with tags), EFX chains | ⬜ | Kits are presets only for now. |
+| Save patterns, kits, patches (with tags), EFX chains | ✅ | `SELECT > SD LIBRARY` (`PRF > BRWS`): save/load/delete individual tagged Sound Patches (`KICK`/`SNARE`/`CLAP`/`HAT`/`BASS`/`PERC`/`SYNTH`/`FX` + live tag filter), full 8-track Kits, Patterns (with P-locks, patMute, patVol & groove), and EFX Chains in `sdmc:/3ds/butter/{patches,kits,patterns,efx}/`. |
 | WAV export / stems / resample to wavetable | ✅ | `SELECT > WAV EXPORT & SD TABLES` exports 2-bar/4-bar stereo 16-bit WAV mixes and solo track stems to `sdmc:/3ds/butter/exports/`; `OSC > RESMP` resamples live output directly into `USER 1–4`. |
 | Wireless MIDI | ✅ | RTP-MIDI and UDP over Wi-Fi, IR adapter, Web MIDI, clock in and out, SYRUP LINK. |
 | Single-channel drum map (ch 10) | ✅ | GM notes, or C1 ROW (C1–G1 = tracks 1–8). |

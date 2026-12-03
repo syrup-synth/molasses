@@ -4,6 +4,17 @@
 #include <math.h>
 #include "../src/ui.h"
 static u32 top[TOPW * SCRH], bot[BOTW * SCRH];
+static const char* const SHOT_LIB_N[4] = {"SUB_808", "CRISP_SNARE", "ACID_BASS", "GLASS_CHORD"};
+static const int SHOT_LIB_T[4] = {PTAG_KICK, PTAG_SNARE, PTAG_BASS, PTAG_SYNTH};
+int platLibList(int kind, int idx, char* name32, int* tagOut) {
+	if (kind != LIB_PATCH || idx < 0 || idx >= 4) {
+		if (name32) name32[0] = 0;
+		return 0;
+	}
+	if (name32) snprintf(name32, 32, "%s", SHOT_LIB_N[idx]);
+	if (tagOut) *tagOut = SHOT_LIB_T[idx];
+	return 1;
+}
 static void save(const char* fn) {
 	FILE* f = fopen(fn, "wb"); int W = TOPW, H = SCRH * 2 + 8; fprintf(f, "P6 %d %d 255\n", W, H);
 	for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { u32 c = 0;
@@ -198,6 +209,7 @@ int main(int argc, char** argv) {
 	if (!strcmp(sc, "xy")) { JUMP(3, 2); dragXY(150, 120, 240, 80); }
 	if (!strcmp(sc, "link")) { gLinkAvail = 1; browse(4); }
 	if (!strcmp(sc, "menu")) { browse(5); step(10); }
+	if (!strcmp(sc, "lib")) { browse(6); step(6); }
 	if (!strcmp(sc, "menuload")) { browse(5); step(2); tap(140, 34 + 4 * 24 + 10, 2); step(5); for (int k = 0; k < 10; k++) tap(296, 180, 2); step(10); }
 	if (!strcmp(sc, "pads") || !strcmp(sc, "rec")) {
 		gUiLatency = 0; browse(2); step(20);

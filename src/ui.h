@@ -50,6 +50,11 @@ int platWavRead(int idx, void* buf, int max);              // read raw .wav file
 int platExportOpen(const char* name);                      // open output .wav file in exports/: 1 = ok
 int platExportWrite(const void* buf, int len);             // stream bytes to open export: 1 = ok
 int platExportClose(void);                                 // close export file: 1 = ok
+// SD LIBRARY (patches / kits / patterns / efx chains in sdmc:/3ds/butter/{patches,kits,patterns,efx}/)
+int platLibList(int kind, int idx, char* name32, int* tagOut);   // idx 0..63: 1 = exists (display name + tag), 0 = end
+int platLibRead(int kind, int idx, void* buf, int max);          // read item idx into buf: bytes read (0 = error)
+int platLibWrite(int kind, const char* filename, const void* buf, int len); // atomic save: 1 = ok
+int platLibDelete(int kind, int idx);                            // delete item idx: 1 = ok
 extern int gCanQuit, gQuit;
 void uiMenu(void);   // open the START menu (the platforms do when Molasses starts)   // the platform can quit (the 3DS): the menu's QUIT sets gQuit
 

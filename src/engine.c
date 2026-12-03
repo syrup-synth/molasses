@@ -2743,3 +2743,244 @@ void engSongFix(void) {   // a song just loaded: bring an older one up to date, 
 	}
 	for (int k = 0; k < NUTAB; k++) userTableLoad(k);
 }
+
+// ---------------------------------------------------------------- SD Library: Patches (tagged), Kits, Patterns, EFX Chains
+const char* PTAG_NAMES[NPTAG] = {"KICK", "SNARE", "CLAP", "HAT", "BASS", "PERC", "SYNTH", "FX"};
+const char* PTAG_SHORT[NPTAG] = {"KCK", "SNR", "CLP", "HAT", "BAS", "PRC", "SYN", "FX"};
+const char* LIB_NAMES[NLIB]   = {"PATCH", "KIT", "PAT", "EFX"};
+static const u32 LIB_MAGIC[NLIB] = {0x50544348u, 0x4B495431u, 0x50415431u, 0x45465831u};
+
+typedef struct {
+	u32  magic;
+	u8   ver, tag, flags, pad;
+	char name[16];
+} LibHdr;
+
+typedef struct {
+	LibHdr h;
+	char   trkName[8];
+	float  p[NP];
+	float  dtype;
+} LibPatch;
+
+typedef struct {
+	LibHdr h;
+	char   trkName[NTRK][8];
+	float  p[NTRK][NP];
+	float  dtype[NTRK];
+} LibKit;
+
+typedef struct {
+	LibHdr  h;
+	u8      patMute, nlocks, pad[2];
+	float   patVol;
+	float   seqP[NTRK][11];
+	Pattern pat;
+	Lock    locks[NLOCK];
+} LibPat;
+
+typedef struct {
+	LibHdr h;
+	u8     efxRt, rvlc, rvMute, varip;
+	float  fx[NFX];
+	float  x[NX];
+	float  mFx[5];
+	float  send[NTRK];
+	float  bus[NTRK];
+	float  sck[NTRK];
+	float  scduck[NTRK];
+	float  dtype[NTRK];
+} LibEfx;
+
+static const int LIB_SEQ_PARS[11] = {
+	P_LEN, P_RATE, P_DIR, P_RNDSTP, P_TSWING, P_DICE, P_GATE, P_DRIFT, P_QTIZE, P_TRANSP, P_TRINIT
+};
+
+static int libIsSeqOrPatPar(int p) {
+	if (p == P_LEN || p == P_RATE || p == P_PATVOL || p == P_EXINIT) return 1;
+	if (p >= P_DIR && p <= P_TRANSP) return 1;
+	if (p == P_TRINIT) return 1;
+	return 0;
+}
+
+static void libInitHdr(LibHdr* h, int kind, const char* name, int tag) {
+	mm_set(h, 0, sizeof(*h));
+	h->magic = LIB_MAGIC[kind];
+	h->ver = 1;
+	h->tag = (u8)(kind == LIB_PATCH && tag >= 0 && tag < NPTAG ? tag : 0);
+	if (name && name[0]) mm_str(h->name, 16, name, 0, 0);
+}
+
+int engLibPeek(int kind, const void* buf, int len, char* name16, int* tagOut) {
+	if (kind < 0 || kind >= NLIB || !buf || len < (int)sizeof(LibHdr)) return 0;
+	LibHdr h;
+	mm_cpy(&h, buf, sizeof(h));
+	if (h.magic != LIB_MAGIC[kind] || h.ver != 1) return 0;
+	h.name[15] = 0;
+	if (name16) mm_str(name16, 16, h.name, 0, 0);
+	if (tagOut) *tagOut = h.tag < NPTAG ? (int)h.tag : 0;
+	return 1;
+}
+
+int engLibPack(int kind, int idx, const char* name, int tag, void* buf, int max) {
+	if (kind < 0 || kind >= NLIB || !buf) return 0;
+	if (kind == LIB_PATCH) {
+		if (idx < 0 || idx >= NTRK || max < (int)sizeof(LibPatch)) return 0;
+		LibPatch d;
+		mm_set(&d, 0, sizeof(d));
+		libInitHdr(&d.h, kind, name && name[0] ? name : gSong.name[idx], tag);
+		mm_cpy(d.trkName, gSong.name[idx], 8);
+		d.trkName[7] = 0;
+		mm_cpy(d.p, gSong.p[idx], sizeof(d.p));
+		d.dtype = gSong.dtype[idx];
+		mm_cpy(buf, &d, sizeof(d));
+		return (int)sizeof(d);
+	}
+	if (kind == LIB_KIT) {
+		if (max < (int)sizeof(LibKit)) return 0;
+		static LibKit d;
+		mm_set(&d, 0, sizeof(d));
+		libInitHdr(&d.h, kind, name && name[0] ? name : "KIT", 0);
+		mm_cpy(d.trkName, gSong.name, sizeof(d.trkName));
+		mm_cpy(d.p, gSong.p, sizeof(d.p));
+		mm_cpy(d.dtype, gSong.dtype, sizeof(d.dtype));
+		mm_cpy(buf, &d, sizeof(d));
+		return (int)sizeof(d);
+	}
+	if (kind == LIB_PAT) {
+		if (idx < 0 || idx >= NPAT || max < (int)sizeof(LibPat)) return 0;
+		static LibPat d;
+		mm_set(&d, 0, sizeof(d));
+		libInitHdr(&d.h, kind, name && name[0] ? name : "PATTERN", 0);
+		d.patMute = gSong.patMute[idx];
+		d.nlocks = gSong.nlocks[idx] <= NLOCK ? gSong.nlocks[idx] : NLOCK;
+		d.patVol = gSong.p[idx][P_EXINIT] > 0.5f ? gSong.p[idx][P_PATVOL] : 0.75f;
+		for (int t = 0; t < NTRK; t++) {
+			for (int k = 0; k < 11; k++) d.seqP[t][k] = gSong.p[t][LIB_SEQ_PARS[k]];
+		}
+		mm_cpy(&d.pat, &gSong.pat[idx], sizeof(Pattern));
+		mm_cpy(d.locks, gSong.locks[idx], sizeof(d.locks));
+		mm_cpy(buf, &d, sizeof(d));
+		return (int)sizeof(d);
+	}
+	if (kind == LIB_EFX) {
+		if (max < (int)sizeof(LibEfx)) return 0;
+		LibEfx d;
+		mm_set(&d, 0, sizeof(d));
+		libInitHdr(&d.h, kind, name && name[0] ? name : "EFX CHAIN", 0);
+		d.efxRt = gSong.opt[OPT_EFXRT];
+		d.rvlc = gSong.opt[OPT_RVLC];
+		d.rvMute = (u8)((gSong.opt[OPT_MUTE] >> 1) & 1u);
+		d.varip = (u8)(gSong.opt[OPT_VARIP] & 1u);
+		mm_cpy(d.fx, gSong.fx, sizeof(d.fx));
+		mm_cpy(d.x, gSong.x, sizeof(d.x));
+		d.mFx[0] = gSong.m[M_DLY];
+		d.mFx[1] = gSong.m[M_DTIME];
+		d.mFx[2] = gSong.m[M_DFB];
+		d.mFx[3] = gSong.m[M_VERB];
+		d.mFx[4] = gSong.m[M_VSIZE];
+		for (int t = 0; t < NTRK; t++) {
+			d.send[t] = gSong.p[t][P_SEND];
+			d.bus[t] = gSong.p[t][P_BUS];
+			d.sck[t] = gSong.p[t][P_SCK];
+			d.scduck[t] = gSong.p[t][P_EXINIT] > 0.5f ? gSong.p[t][P_SCDUCK] : 1.f;
+			d.dtype[t] = gSong.dtype[t];
+		}
+		mm_cpy(buf, &d, sizeof(d));
+		return (int)sizeof(d);
+	}
+	return 0;
+}
+
+int engLibApply(int kind, int idx, const void* buf, int len) {
+	if (kind < 0 || kind >= NLIB || !buf) return 0;
+	if (kind == LIB_PATCH) {
+		if (idx < 0 || idx >= NTRK || len < (int)sizeof(LibPatch)) return 0;
+		LibPatch d;
+		mm_cpy(&d, buf, sizeof(d));
+		if (d.h.magic != LIB_MAGIC[LIB_PATCH] || d.h.ver != 1) return 0;
+		for (int p = 0; p < NP; p++) {
+			if (!libIsSeqOrPatPar(p)) gSong.p[idx][p] = clampf(d.p[p], 0.f, 1.f);
+		}
+		gSong.dtype[idx] = clampf(d.dtype, 0.f, 1.f);
+		d.trkName[7] = 0;
+		if (d.trkName[0]) mm_str(gSong.name[idx], 8, d.trkName, 0, 0);
+		__sync_synchronize();
+		return 1;
+	}
+	if (kind == LIB_KIT) {
+		if (len < (int)sizeof(LibKit)) return 0;
+		static LibKit d;
+		mm_cpy(&d, buf, sizeof(d));
+		if (d.h.magic != LIB_MAGIC[LIB_KIT] || d.h.ver != 1) return 0;
+		for (int t = 0; t < NTRK; t++) {
+			for (int p = 0; p < NP; p++) {
+				if (!libIsSeqOrPatPar(p)) gSong.p[t][p] = clampf(d.p[t][p], 0.f, 1.f);
+			}
+			gSong.dtype[t] = clampf(d.dtype[t], 0.f, 1.f);
+			d.trkName[t][7] = 0;
+			if (d.trkName[t][0]) mm_str(gSong.name[t], 8, d.trkName[t], 0, 0);
+		}
+		__sync_synchronize();
+		return 1;
+	}
+	if (kind == LIB_PAT) {
+		if (idx < 0 || idx >= NPAT || len < (int)sizeof(LibPat)) return 0;
+		static LibPat d;
+		mm_cpy(&d, buf, sizeof(d));
+		if (d.h.magic != LIB_MAGIC[LIB_PAT] || d.h.ver != 1) return 0;
+		mm_cpy(&gSong.pat[idx], &d.pat, sizeof(Pattern));
+		gSong.patMute[idx] = d.patMute;
+		engSetPatVol(idx, d.patVol);
+		for (int t = 0; t < NTRK; t++) {
+			for (int k = 0; k < 11; k++) gSong.p[t][LIB_SEQ_PARS[k]] = clampf(d.seqP[t][k], 0.f, 1.f);
+			if (gSong.p[t][P_TRINIT] < 0.5f) {
+				gSong.p[t][P_TRANSP] = 0.5f;
+				gSong.p[t][P_TRINIT] = 1.f;
+			}
+		}
+		int n = d.nlocks < NLOCK ? d.nlocks : NLOCK;
+		int k = 0;
+		for (int i = 0; i < n; i++) {
+			if (d.locks[i].trk < NTRK && d.locks[i].step < NSTEP && d.locks[i].par < NP) {
+				gSong.locks[idx][k++] = d.locks[i];
+			}
+		}
+		gSong.nlocks[idx] = (u8)k;
+		__sync_synchronize();
+		return 1;
+	}
+	if (kind == LIB_EFX) {
+		if (len < (int)sizeof(LibEfx)) return 0;
+		LibEfx d;
+		mm_cpy(&d, buf, sizeof(d));
+		if (d.h.magic != LIB_MAGIC[LIB_EFX] || d.h.ver != 1) return 0;
+		for (int i = 0; i < NFX; i++) gSong.fx[i] = clampf(d.fx[i], 0.f, 1.f);
+		for (int i = 0; i < NX; i++) gSong.x[i] = clampf(d.x[i], 0.f, 1.f);
+		gSong.fxSet = 1;
+		gSong.m[M_DLY] = clampf(d.mFx[0], 0.f, 1.f);
+		gSong.m[M_DTIME] = clampf(d.mFx[1], 0.f, 1.f);
+		gSong.m[M_DFB] = clampf(d.mFx[2], 0.f, 1.f);
+		gSong.m[M_VERB] = clampf(d.mFx[3], 0.f, 1.f);
+		gSong.m[M_VSIZE] = clampf(d.mFx[4], 0.f, 1.f);
+		gSong.opt[OPT_EFXRT] = (u8)(d.efxRt % NEFXRT);
+		gSong.opt[OPT_RVLC] = d.rvlc <= 100 ? d.rvlc : 100;
+		if (d.rvMute & 1u) gSong.opt[OPT_MUTE] |= 2u;
+		else gSong.opt[OPT_MUTE] &= (u8)~2u;
+		gSong.opt[OPT_VARIP] = (u8)(d.varip & 1u);
+		for (int t = 0; t < NTRK; t++) {
+			gSong.p[t][P_SEND] = clampf(d.send[t], 0.f, 1.f);
+			gSong.p[t][P_BUS] = clampf(d.bus[t], 0.f, 1.f);
+			gSong.p[t][P_SCK] = clampf(d.sck[t], 0.f, 1.f);
+			if (gSong.p[t][P_EXINIT] < 0.5f) {
+				gSong.p[t][P_PATVOL] = 0.75f;
+				gSong.p[t][P_EXINIT] = 1.f;
+			}
+			gSong.p[t][P_SCDUCK] = clampf(d.scduck[t], 0.f, 1.f);
+			gSong.dtype[t] = clampf(d.dtype[t], 0.f, 1.f);
+		}
+		__sync_synchronize();
+		return 1;
+	}
+	return 0;
+}

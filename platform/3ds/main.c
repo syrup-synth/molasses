@@ -166,6 +166,98 @@ int platExportClose(void) {
 	gExpFile = NULL;
 	return ok;
 }
+// SD LIBRARY: individual Sound Patches (.btp), Kits (.btk), Patterns (.btr), and EFX Chains (.bte)
+static const char* const SD_LIB_DIRS[NLIB] = {
+	"sdmc:/3ds/butter/patches",
+	"sdmc:/3ds/butter/kits",
+	"sdmc:/3ds/butter/patterns",
+	"sdmc:/3ds/butter/efx"
+};
+static const char* const SD_LIB_EXTS[NLIB] = {".btp", ".btk", ".btr", ".bte"};
+static char gSdLibFiles[64][32];
+static char gSdLibNames[64][20];
+static int  gSdLibTags[64];
+static int  gSdLibN, gSdLibKind = -1;
+static int hasExtCI(const char* s, const char* ext) {
+	size_t n = strlen(s);
+	if (n < 5 || (s[0] == '.' && s[1] == '_')) return 0;
+	const char* e = s + n - 4;
+	for (int i = 0; i < 4; i++) {
+		char a = e[i], b = ext[i];
+		if (a >= 'A' && a <= 'Z') a = (char)(a + 32);
+		if (b >= 'A' && b <= 'Z') b = (char)(b + 32);
+		if (a != b) return 0;
+	}
+	return 1;
+}
+int platLibList(int kind, int idx, char* name32, int* tagOut) {
+	if (kind < 0 || kind >= NLIB) {
+		if (name32) name32[0] = 0;
+		return 0;
+	}
+	if (idx == 0) {
+		mkdir("sdmc:/3ds", 0777); mkdir("sdmc:/3ds/butter", 0777); mkdir(SD_LIB_DIRS[kind], 0777);
+		gSdLibN = 0; gSdLibKind = kind;
+		DIR* d = opendir(SD_LIB_DIRS[kind]);
+		if (d) {
+			struct dirent* e;
+			while ((e = readdir(d)) != NULL && gSdLibN < 64) {
+				if (!hasExtCI(e->d_name, SD_LIB_EXTS[kind])) continue;
+				char p[128];
+				snprintf(p, sizeof(p), "%s/%.31s", SD_LIB_DIRS[kind], e->d_name);
+				FILE* f = fopen(p, "rb");
+				if (!f) continue;
+				unsigned char hdr[24];
+				int nr = (int)fread(hdr, 1, sizeof(hdr), f);
+				fclose(f);
+				char nm[16]; int tg = 0;
+				if (!engLibPeek(kind, hdr, nr, nm, &tg)) continue;
+				snprintf(gSdLibFiles[gSdLibN], 32, "%.31s", e->d_name);
+				snprintf(gSdLibNames[gSdLibN], 20, "%.15s", nm[0] ? nm : e->d_name);
+				gSdLibTags[gSdLibN] = tg;
+				gSdLibN++;
+			}
+			closedir(d);
+		}
+	}
+	if (kind != gSdLibKind || idx < 0 || idx >= gSdLibN) {
+		if (name32) name32[0] = 0;
+		return 0;
+	}
+	if (name32) snprintf(name32, 32, "%s", gSdLibNames[idx]);
+	if (tagOut) *tagOut = gSdLibTags[idx];
+	return 1;
+}
+int platLibRead(int kind, int idx, void* buf, int max) {
+	if (kind < 0 || kind >= NLIB || kind != gSdLibKind || idx < 0 || idx >= gSdLibN || !buf || max <= 0) return 0;
+	char p[128];
+	snprintf(p, sizeof(p), "%s/%s", SD_LIB_DIRS[kind], gSdLibFiles[idx]);
+	FILE* f = fopen(p, "rb");
+	if (!f) return 0;
+	int n = (int)fread(buf, 1, (size_t)max, f);
+	fclose(f);
+	return n;
+}
+int platLibWrite(int kind, const char* filename, const void* buf, int len) {
+	if (kind < 0 || kind >= NLIB || !filename || !filename[0] || !buf || len <= 0) return 0;
+	mkdir("sdmc:/3ds", 0777); mkdir("sdmc:/3ds/butter", 0777); mkdir(SD_LIB_DIRS[kind], 0777);
+	char p[128], tmp[136];
+	snprintf(p, sizeof(p), "%s/%.24s%s", SD_LIB_DIRS[kind], filename, SD_LIB_EXTS[kind]);
+	snprintf(tmp, sizeof(tmp), "%s.part", p);
+	FILE* f = fopen(tmp, "wb");
+	if (!f) return 0;
+	int ok = fwrite(buf, 1, (size_t)len, f) == (size_t)len;
+	fclose(f);
+	if (ok) { remove(p); rename(tmp, p); }
+	else remove(tmp);
+	return ok;
+}
+int platLibDelete(int kind, int idx) {
+	if (kind < 0 || kind >= NLIB || kind != gSdLibKind || idx < 0 || idx >= gSdLibN) return 0;
+	char p[128];
+	snprintf(p, sizeof(p), "%s/%s", SD_LIB_DIRS[kind], gSdLibFiles[idx]);
+	return remove(p) == 0;
+}
 static void songSave(void) {
 	mkdir("sdmc:/3ds", 0777); mkdir("sdmc:/3ds/butter", 0777);
 	FILE* f = fopen(SAVE_PATH ".part", "wb"); if (!f) return;

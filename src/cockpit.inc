@@ -887,13 +887,13 @@ static float fltMag(int type, float f, float fc, float res, float gain) {
 }
 
 // ---- browser / launcher items (shared by SELECT modal and PRF > BRWS)
-enum { BR_KITS, BR_SONG, BR_PADS, BR_XY, BR_LINK, BR_PROJ, BR_MIX, BR_WAV, NBR };
+enum { BR_KITS, BR_SONG, BR_PADS, BR_XY, BR_LINK, BR_PROJ, BR_LIB, BR_WAV, NBR };
 static const char* BR_N[NBR] = {
 	"KITS & BEATS", "SONG & PERFORM", "PADS: NOTES, 16 LVLS",
 	"XY PAD (FULL)", "LINK & MIDI", "PROJECT (SESSIONS)",
-	"CLASSIC MIXER", "WAV EXPORT & SD TABLES"
+	"SD LIBRARY (PATCH/KIT)", "WAV EXPORT & SD TABLES"
 };
-static const int BR_PG[NBR] = {PG_KITS, PG_SONG, PG_PADS, PG_XY, PG_LINK, -1, PG_MASTER, -2};
+static const int BR_PG[NBR] = {PG_KITS, PG_SONG, PG_PADS, PG_XY, PG_LINK, -1, -3, -2};
 #define BR_X 34
 #define BR_Y 32
 #define BR_W 252
@@ -904,6 +904,7 @@ static void browseOpen(int i) {
 	cockReset();
 	if (BR_PG[i] == -1) { menuOpen(MN_MAIN); return; }
 	if (BR_PG[i] == -2) { menuOpen(MN_EXP); return; }
+	if (BR_PG[i] == -3) { menuOpen(MN_LIB); return; }
 	gCock = 0;
 	closeStep();
 	gPage = BR_PG[i];

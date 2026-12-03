@@ -340,6 +340,16 @@ extern volatile int gRecOn;   // recording (the click plays in REC mode)
 void engCountIn(int bars);    // count in, then play
 int engCountBeat(void);       // beats of the count-in left (0 = not counting)
 
+// SD Library: individual Sound Patches (tagged), Kits, Patterns, and EFX Chains
+enum { LIB_PATCH = 0, LIB_KIT = 1, LIB_PAT = 2, LIB_EFX = 3, NLIB };
+enum { PTAG_KICK = 0, PTAG_SNARE, PTAG_CLAP, PTAG_HAT, PTAG_BASS, PTAG_PERC, PTAG_SYNTH, PTAG_FX, NPTAG };
+extern const char* PTAG_NAMES[NPTAG];
+extern const char* PTAG_SHORT[NPTAG];
+extern const char* LIB_NAMES[NLIB];
+int engLibPack(int kind, int idx, const char* name, int tag, void* buf, int max);
+int engLibApply(int kind, int idx, const void* buf, int len);
+int engLibPeek(int kind, const void* buf, int len, char* name16, int* tagOut);
+
 // tiny helpers (no libc)
 void mm_set(void* d, int c, int n);
 void mm_cpy(void* d, const void* s, int n);
