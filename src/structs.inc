@@ -73,30 +73,33 @@ static inline float msqrt(float x) {   // a fast square root (good to ~0.1%)
 static inline float stTime(float m) { return 0.005f * mm_exp2(m * 10.f); }   // 5 ms .. 5 s
 static inline float rngT(float m, float lo, float hi) { return lo * mm_exp2(m * mm_log2(hi / lo)); }   // lo .. hi, exponentially
 static inline float pmac(float m) { return mm_exp2((m - 0.5f) * 4.f); }   // a PITCH macro: +-2 octaves
-static inline float wtRd(const float (*tab)[TLEN], float fpos, float ph) {
+static inline float wtRdFast(const float* A, const float* B, float ff, float ph) {
 	ph -= (float)mfloor(ph); float x = ph * TLEN; int i = (int)x; float f = x - (float)i; int i1 = (i + 1) & (TLEN - 1); i &= TLEN - 1;
-	if (fpos < 0) fpos = 0;
-	if (fpos > TFR - 1) fpos = TFR - 1;
-	int fi = (int)fpos; float ff = fpos - (float)fi; int fi1 = fi + 1 < TFR ? fi + 1 : fi;
-	const float* A = tab[fi]; const float* B = tab[fi1];
 	float a = A[i] + (A[i1] - A[i]) * f, b = B[i] + (B[i1] - B[i]) * f; return a + (b - a) * ff;
 }
-#define WA(ph) wtRd(v->tab, v->fpos, (ph))
-#define WB(ph) wtRd(v->tab2, v->fpos2, (ph))
-#define WAP(ph, pos) wtRd(v->tab, (pos) * (TFR - 1), (ph))
+static inline float wtRdUnit(const float* A, const float* B, float ff, float ph) {
+	float x = ph * TLEN; int i = (int)x; float f = x - (float)i; int i1 = (i + 1) & (TLEN - 1); i &= TLEN - 1;
+	float a = A[i] + (A[i1] - A[i]) * f, b = B[i] + (B[i1] - B[i]) * f; return a + (b - a) * ff;
+}
+#define WA(ph) wtRdFast(v->w1A, v->w1B, v->w1F, (ph))
+#define WB(ph) wtRdFast(v->w2A, v->w2B, v->w2F, (ph))
 static inline float sinP(float ph) { return sinT(frc(ph)); }
 static inline float cpow2(float semis) { return mm_exp2(semis * (1.f / 12.f)); }
 static const float LOCK8[8] = {0.5f, 1.f, 1.5f, 2.f, 2.756f, 3.5f, 4.2f, 5.404f};   // FM / bell ratio locks
 static inline float lockR(const float* L, float m) { return L[pstep(m, 8)]; }
-// a TPT state-variable filter: state in sz[i], sz[i + 1]; coefficients g, k in sk[c], sk[c + 1]. Envelope coefficients
-// live in sk[0..7], filter coefficients in sk[8..15], so they never land on each other.
+// a TPT state-variable filter: state in sz[i], sz[i + 1]; precomputed (a1, a2, a3, k) in sfa[(c-8)>>1] (0 divides/sample).
 static inline void svfSet(Voice* v, int c, float hz, float q) {   // q 0..1
 	if (hz < 20.f) hz = 20.f;
 	if (hz > SR * 0.45f) hz = SR * 0.45f;
-	v->sk[c] = tanTurns(hz / (2.f * SR)); v->sk[c + 1] = 2.f - 1.95f * clampf(q, 0, 1);
+	int si = (c - 8) >> 1;
+	float g = tanTurns(hz / (2.f * SR)), k = 2.f - 1.95f * clampf(q, 0, 1);
+	float a1 = 1.f / (1.f + g * (g + k)), a2 = g * a1, a3 = g * a2;
+	v->sfa[si][0] = a1; v->sfa[si][1] = a2; v->sfa[si][2] = a3; v->sfa[si][3] = k;
+	if (si + 1 > v->nSvf) v->nSvf = si + 1;
 }
 static inline float svf(Voice* v, int i, int c, float x, int mode) {   // 0 LP, 1 BP (unity at the peak), 2 HP
-	float g = v->sk[c], k = v->sk[c + 1], a1 = 1.f / (1.f + g * (g + k)), a2 = g * a1, a3 = g * a2;
+	const float* a = v->sfa[(c - 8) >> 1];
+	float a1 = a[0], a2 = a[1], a3 = a[2], k = a[3];
 	float v3 = x + DENORM - v->sz[i + 1], v1 = a1 * v->sz[i] + a2 * v3, v2 = v->sz[i + 1] + a2 * v->sz[i] + a3 * v3;
 	v->sz[i] = 2.f * v1 - v->sz[i]; v->sz[i + 1] = 2.f * v2 - v->sz[i + 1];
 	return mode == 0 ? v2 : mode == 1 ? v1 * k : x - k * v1 - v2;
@@ -111,8 +114,8 @@ static void stStart(Voice* v, const float* P) {   // a hit: envelopes up, phases
 	float* m = v->mac; int s = v->stt;
 	for (int k = 0; k < 8; k++) { v->sph[k] = (float)k * 0.137f; v->se[k] = 1.f; v->sz[k] = 0; }
 	v->sph[0] = v->sph[1] = 0; v->pe = 1.f; v->peC = 1.f; v->lfo = 0; v->holdAmp = 0;
-	v->sprev[0] = v->sprev[1] = 0; v->ksLp = 0; v->ksW = 0; v->sSide = 0; v->gz[0] = v->gz[1] = 0;
-	if (s == S_STRING || s == S_CLAPR) mm_set(v->ks, 0, sizeof(v->ks));
+	v->sprev[0] = v->sprev[1] = 0; v->ksLp = 0; v->ksW = 0; v->sSide = 0; v->gz[0] = v->gz[1] = 0; v->nSvf = 0;
+	if (s == S_STRING || s == S_CLAPR) mm_set(v->ks, 0, KSLEN * (int)sizeof(float));
 	float at = envAtk(P[P_AATK]); if (s == S_CHORD) at += rngT(m[4], 0.001f, 2.f);
 	if (s == S_SHAKER) at += m[5] * 0.03f;
 	v->aInc = 1.f / (at * SR); if (v->aInc > 1.f / 24.f) v->aInc = 1.f / 24.f;
@@ -259,7 +262,8 @@ static void stCtrl(Voice* v) {   // control rate: rates and coefficients from th
 		break; }
 	case S_CYMB6: {
 		static const float C6[6] = {1.f, 1.4471f, 1.617f, 1.9265f, 2.5028f, 2.6637f};
-		float sp = 0.5f + m[0]; for (int k = 0; k < 6; k++) inc[k] = LIM(f * (1.f + (C6[k] - 1.f) * sp) / SR);
+		float sp = 0.5f + m[0];
+		for (int k = 0; k < 6; k++) { inc[k] = LIM(f * (1.f + (C6[k] - 1.f) * sp) / SR); sk[k] = inc[k] > 1e-6f ? 1.f / inc[k] : 0.f; }
 		svfSet(v, 8, 2000.f * mm_exp2(m[1] * 2.7f), 0.15f); svfSet(v, 10, 3500.f * mm_exp2(m[2] * 1.7f), 0.2f); sk[6] = hzK(18000.f * mm_exp2(-m[7] * 3.f));
 		break; }
 	case S_MEMB: {
@@ -296,7 +300,7 @@ static inline float stRun(Voice* v, float nz, float in) {   // one sample of the
 		break; }
 	case S_CHORD: {
 		float s = 0, sp = m[1] * 0.5f;
-		for (int k = 0; k < 4; k++) { float w = WAP(ph[k], clampf(v->fpos / (TFR - 1) + m[6] * 0.2f * (float)k, 0, 1)); s += w; side += (k & 1 ? w : -w) * sp; }
+		for (int k = 0; k < 4; k++) { float w = wtRdUnit(v->chA[k], v->chB[k], v->chF[k], ph[k]); s += w; side += (k & 1 ? w : -w) * sp; }
 		y = svf(v, 0, 8, s * 0.33f, 0); side *= 0.33f; np = 4;
 		break; }
 	case S_FMHAT: {
@@ -436,7 +440,7 @@ static inline float stRun(Voice* v, float nz, float in) {   // one sample of the
 		break; }
 	case S_CYMB6: {
 		float s = 0, w = 0.25f + m[5] * 0.5f, p[6];
-		for (int k = 0; k < 6; k++) { p[k] = pulseB(frc(ph[k]), inc[k], w); s += p[k]; }
+		for (int k = 0; k < 6; k++) { p[k] = pulseBInv(ph[k], inc[k], sk[k], w); s += p[k]; }
 		s = s * 0.22f + (p[0] * p[1] + p[2] * p[3] + p[4] * p[5]) * m[4] * 0.3f;
 		s = s * (1.f - m[6] * 0.5f + m[6] * 0.5f * nz) + nz * m[3];
 		float hp = svf(v, 0, 8, s, 2); y = svf(v, 2, 10, hp, 1) * 0.6f + hp * 0.4f;
@@ -448,7 +452,7 @@ static inline float stRun(Voice* v, float nz, float in) {   // one sample of the
 		y = s * 0.7f + nz * se[4] * (m[0] * 0.8f + m[6]); se[4] *= sk[4]; np = 4;
 		break; }
 	case S_STRING: {
-		float L = sk[0]; float rp = (float)v->ksW - L; while (rp < 0) rp += 2048.f;
+		float L = sk[0]; float rp = (float)v->ksW - L; if (rp < 0) rp += 2048.f;
 		int r0 = (int)rp; float fr = rp - (float)r0; int r1 = (r0 + 1) & 2047; r0 &= 2047;   // (masked: never past the end)
 		float d = v->ks[r0] + (v->ks[r1] - v->ks[r0]) * fr;
 		float ex = (nz * (1.f - m[2]) + WA(ph[0]) * m[2]) * se[0]; se[0] *= sk[3];

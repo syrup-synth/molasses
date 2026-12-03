@@ -749,7 +749,7 @@ typedef struct {
 	float es, sc16, pos, scan; const float (*tab)[TLEN]; int tabI, tab2I;   // tabI / tab2I: which table (tab / tab2 point at its level)
 	float aW, cW, aB, cB, aN, cN, cNb, aC, cC;
 	int burst, burstLeft; unsigned burstGap, burstAt;
-	float fm, lW, lB, lN, lC, shape, drv, drvG, crushL; int dtype; float odPre, odPost, adx;
+	float fm, lW, lB, lN, lC, shape, drv, drvG, drvInv, crushL; int dtype; float odPre, odPost, adx;
 	int nmode; float nf, nq, nlo, nbd;
 	u32 lfsr; float lph, linc; int stepEnv;
 	float mph[6], minc[6];   // MTL / BELL: the 808's square oscillators (six for the hats and cymbal, two for the cowbell)   // chip noise (Game Boy style register) and the 4-bit stepped volume
@@ -763,7 +763,10 @@ typedef struct {
 	int sm1, sm2; long rIdx[2]; float rCur[2], rPrev[2];
 	int ntype; float pk0, pk1, pk2, brown, prevN, rlo, rbd, ncolor;
 	float lT, aT, cT, phT, incT; int ttype;
-	int ftype; float fcut, fres, fA, fenvAmt, fkey, fic1, fic2, fa1, fa2, fa3, fk, fd[4], skd[8];   // fd / skd: per-sample steps that ramp the filter coefficients across a control block
+	int ftype; float fcut, fres, fA, fenvAmt, fkey, fic1, fic2, fa1, fa2, fa3, fk, fd[4];
+	float sfa[3][4], sfad[3][4]; int nSvf;   // precomputed TPT SVF (a1, a2, a3, k) + per-sample ramps for Sound Structures
+	const float *w1A, *w1B, *w2A, *w2B; float w1F, w2F;
+	const float *chA[4], *chB[4]; float chF[4];
 	float fe, fAtkInc, fDecC; int fStage;
 	int mdest, mdest2; float mamt, mamt2, me, mAtkInc, mDecC; int mStage; unsigned mDelSamp;
 	float prSlew, prK, freeT0; int wtFree;
@@ -774,12 +777,14 @@ typedef struct {
 	float levL, panL, sndL, sendB, dgl, dgr, dsend;   // MIX: the track's fader / pan / send when the note began; ramps toward the live values
 	int stt; float mac[8], macB[8], stF, sk[24], sph[8], sinc[8], se[8], sc[8], sz[8], sprev[2];
 	int sbLeft, sbCnt; unsigned sbAt; float sbGap, sbRnd;
-	float aE, aInc, aDecC, aSh, aShP, aCurv, clip, relT; int aSt;
+	float aE, aInc, aDecC, aSh, aShP, aCurv, clip, clipInv, relT; int aSt;
 	float glOff, glC;
-	float ks[2048]; int ksW; float ksLp;
+	float* ks; int ksW; float ksLp;
 	float drift, stOct; int mLoop;
 	float pe, peC, lfo, sSide, gz[2], aDecMul, hitVel; int holdAmp;
 } Voice;
+#define KSLEN 2048
+static float gKs[NTRK][2][KSLEN];
 static Voice gV[NTRK][2];
 // ---------------------------------------------------------------- DRUM: Syrup's drum engine, played live
 // Syrup synthesises its kits (808 909 LOFI CHIP PERC WAVE, ten drums each) into samples and plays them back at
@@ -971,6 +976,19 @@ static float gAccWow[NTRK];   // the accent sweep: consecutive accents stack (a 
 static inline float pulseB(float ph, float dt, float w) {   // band-limited pulse, width w
 	float y = ph < w ? 1.f : -1.f; y += blep(ph, dt); float p2 = ph - w; if (p2 < 0) p2 += 1.f; y -= blep(p2, dt); return y;
 }
+static inline float blepInv(float t, float dt, float invDt) {
+	if (t < dt) { t *= invDt; return t + t - t * t - 1.f; }
+	if (t > 1.f - dt) { t = (t - 1.f) * invDt; return t * t + t + t + 1.f; }
+	return 0;
+}
+static inline float pulseBInv(float ph, float dt, float invDt, float w) {
+	float y = ph < w ? 1.f : -1.f;
+	y += blepInv(ph, dt, invDt);
+	float p2 = ph - w;
+	if (p2 < 0) p2 += 1.f;
+	y -= blepInv(p2, dt, invDt);
+	return y;
+}
 static void bassCtrl(Voice* v) {   // control rate: glide, the filter's cutoff from its envelope and the accent
 	Bass* b = &v->bs;
 	b->hz += (b->hzT - b->hz) * b->glk;
@@ -1003,7 +1021,7 @@ static inline float bassRun(Voice* v) {
 	for (int k = 0; k < 3; k++) { b->ph[k] += b->inc[k]; if (b->ph[k] >= 1.f) b->ph[k] -= 1.f; }
 	float in = x * b->drv, y;
 	if (b->wave == 0) {   // Syrup's DIRTY: 2-pole state variable with the resonance path clipping hard
-		float lp = b->sv[1] + b->f * b->sv[0], hp = in - lp - (b->q * 0.6f) * ftanh(b->sv[0] * 2.5f), bp = b->f * hp + b->sv[0];
+		float lp = b->sv[1] + b->f * b->sv[0], hp = in + DENORM - lp - (b->q * 0.6f) * ftanh(b->sv[0] * 2.5f), bp = b->f * hp + b->sv[0];
 		b->sv[0] = ftanh(bp); b->sv[1] = lp; y = lp * 0.85f;
 	} else {   // Syrup's ACID 18: three stages, asymmetric squelch
 		float k = b->res * 3.3f, kmax = 0.9f / (b->hn2 * b->hn); if (k > kmax) k = kmax;
@@ -1106,7 +1124,11 @@ static void voiceCtrl(Voice* v) {
 	v->mW = clampf(1.f + lo[9], 0, 2); v->mN = clampf(1.f + lo[8], 0, 2); v->mO2 = clampf(1.f + lo[7], 0, 2);
 	v->mT = clampf(1.f + lo[13] * 2.f, 0, 3); v->mB = clampf(1.f + lo[17], 0, 2); v->mL = clampf(1.f + lo[15], 0, 2);
 	if (lo[6] != 0) { float fc = v->ncolor * mm_exp2(lo[6] * 4.f); if (fc > SR * 0.3f) fc = SR * 0.3f; v->nf = 2.f * sinT(fc / (4.f * SR)); }
-	if (lo[14] != 0) { v->drv = clampf(v->drvB + lo[14], 0, 1); v->drvG = 1.f + v->drv * v->drv * 14.f; }
+	if (lo[14] != 0) {
+		v->drv = clampf(v->drvB + lo[14], 0, 1);
+		v->drvG = 1.f + v->drv * v->drv * 14.f;
+		v->drvInv = 1.f / (1.f + v->drv * (v->dtype == 3 ? 0.8f : 0.6f));
+	}
 	{   // MIX: a fader / pan / send moved while the note sounds takes over (a step's lock holds until then); glide, no steps
 		const float* LP = gSong.p[v->trk];
 		if (LP[P_LEVEL] != v->levL) { v->levL = LP[P_LEVEL]; v->levB = v->levL * v->levL * 1.3f; }
@@ -1128,12 +1150,38 @@ static void voiceCtrl(Voice* v) {
 	}
 	if (v->stt) {
 		for (int k = 0; k < 8; k++) v->mac[k] = lo[18 + k] != 0 ? clampf(v->macB[k] + lo[18 + k], 0, 1) : v->macB[k];
-		float was[8]; for (int k = 0; k < 8; k++) was[k] = v->sk[8 + k];
+		float was[3][4];
+		for (int j = 0; j < 3; j++) for (int q = 0; q < 4; q++) was[j][q] = v->sfa[j][q];
 		v->stF = f * v->stOct; stCtrl(v);
-		for (int k = 0; k < 8; k++) if (v->t) { v->skd[k] = (v->sk[8 + k] - was[k]) * (1.f / CTRL); v->sk[8 + k] = was[k]; } else v->skd[k] = 0;   // the structures' filters ramp too
+		for (int j = 0; j < v->nSvf; j++) {
+			if (v->t) {
+				const float r = 1.f / CTRL;
+				for (int q = 0; q < 4; q++) { v->sfad[j][q] = (v->sfa[j][q] - was[j][q]) * r; v->sfa[j][q] = was[j][q]; }
+			} else {
+				for (int q = 0; q < 4; q++) v->sfad[j][q] = 0.f;
+			}
+		}
 	}
 	v->tab = mipTab(v->tabI, v->stt ? v->sinc[0] : v->incW);   // the band-limited level for this pitch
 	v->tab2 = mipTab(v->tab2I, v->stt ? v->sinc[1] : v->incW2);
+	{
+		float fp = clampf(v->fpos, 0.f, (float)(TFR - 1));
+		int fi = (int)fp; int fi1 = fi + 1 < TFR ? fi + 1 : fi;
+		v->w1A = v->tab[fi]; v->w1B = v->tab[fi1]; v->w1F = fp - (float)fi;
+	}
+	{
+		float fp = clampf(v->fpos2, 0.f, (float)(TFR - 1));
+		int fi = (int)fp; int fi1 = fi + 1 < TFR ? fi + 1 : fi;
+		v->w2A = v->tab2[fi]; v->w2B = v->tab2[fi1]; v->w2F = fp - (float)fi;
+	}
+	if (v->stt == S_CHORD) {
+		float baseP = v->fpos * (1.f / (float)(TFR - 1));
+		for (int k = 0; k < 4; k++) {
+			float fp = clampf(baseP + v->mac[6] * 0.2f * (float)k, 0.f, 1.f) * (float)(TFR - 1);
+			int fi = (int)fp; int fi1 = fi + 1 < TFR ? fi + 1 : fi;
+			v->chA[k] = v->tab[fi]; v->chB[k] = v->tab[fi1]; v->chF[k] = fp - (float)fi;
+		}
+	}
 	v->ep *= v->pc16; v->es *= v->sc16;
 	if (v->sy.on) syCtrl(v);
 	if (v->bs.on) bassCtrl(v);
@@ -1170,8 +1218,13 @@ static void voiceStart(int t, float vel, const Step* st, int si) {
 	int tr = (st && P[P_TRINIT] > 0.5f) ? (pstep(P[P_TRANSP], 49) - 24) : 0;
 	float semis = (note ? (float)(note - 60) : 0) + (float)tr;
 	Voice* old = &gV[t][0];
-	if (old->on) { gV[t][1] = *old; gV[t][1].dying = 1; gV[t][1].fadeC = coef60(0.004f, 1); }   // the last hit fades out under the new one (no click)
-	Voice* v = &gV[t][0]; mm_set(v, 0, sizeof(*v));
+	if (old->on) {
+		gV[t][1] = *old;
+		gV[t][1].ks = gKs[t][1];
+		if (old->stt == S_STRING || old->stt == S_CLAPR) mm_cpy(gKs[t][1], gKs[t][0], KSLEN * (int)sizeof(float));
+		gV[t][1].dying = 1; gV[t][1].fadeC = coef60(0.004f, 1);
+	}   // the last hit fades out under the new one (no click)
+	Voice* v = &gV[t][0]; mm_set(v, 0, sizeof(*v)); v->ks = gKs[t][0];
 	float pos = P[P_POS], tune = P[P_TUNE], dec = P[P_DECAY], fm = P[P_FM];
 	if (st) {
 		if (st->lock[L_POS]) pos = (float)(st->lock[L_POS] - 1) / 254.f;
@@ -1196,7 +1249,9 @@ static void voiceStart(int t, float vel, const Step* st, int si) {
 	v->lW = P[P_WAVE] * P[P_WAVE]; v->lB = P[P_BODY] * P[P_BODY]; v->lN = P[P_NOISE] * P[P_NOISE]; v->lC = P[P_CLICK] * 0.8f;
 	v->shape = P[P_SHAPE];
 	v->drv = P[P_DRIVE]; v->drvG = 1.f + v->drv * v->drv * 14.f;
-	v->dtype = pstep(gSong.dtype[t], 4); if (v->dtype == 1) odGains(0.3f + v->drv * 0.7f, &v->odPre, &v->odPost);
+	v->dtype = pstep(gSong.dtype[t], 4);
+	v->drvInv = 1.f / (1.f + v->drv * (v->dtype == 3 ? 0.8f : 0.6f));
+	if (v->dtype == 1) odGains(0.3f + v->drv * 0.7f, &v->odPre, &v->odPost);
 	v->crushL = P[P_CRUSH] >= 0.1f ? mm_exp2(11.f - P[P_CRUSH] * 10.f) : 0;
 	v->nmode = pstep(P[P_NMODE], 7);
 	if (v->nmode >= 5) {   // the 808's own frequencies, moved by TUNE (A4 = as built)
@@ -1238,7 +1293,7 @@ static void voiceStart(int t, float vel, const Step* st, int si) {
 		v->panB = P[P_PAN]; v->levB = P[P_LEVEL] * P[P_LEVEL] * 1.3f;
 		v->levL = gSong.p[t][P_LEVEL]; v->panL = gSong.p[t][P_PAN]; v->sndL = gSong.p[t][P_SEND]; v->sendB = v->send; v->dgl = v->dgr = v->dsend = 0; v->drvB = v->drv; v->scanB = v->scan; v->scan2B = v->scan2;
 		for (int k = 0; k < 2; k++) { int d = pstep(P[k ? P_P2D : P_P1D], NMT); v->pDst[k] = d >= 1 && d <= NLT ? d - 1 : -1; v->pAmt[k] = (P[k ? P_P2A : P_P1A] - 0.5f) * 2.f; }
-		v->relT = 0.03f * mm_exp2(P[P_AREL] * 7.4f) * relM; v->clip = P[P_ACLIP];
+		v->relT = 0.03f * mm_exp2(P[P_AREL] * 7.4f) * relM; v->clip = P[P_ACLIP]; v->clipInv = 1.f / (1.f + v->clip * 1.5f);
 		v->stt = pstep(P[P_STRUCT], NSTRUCT);
 		if (v->stt) {
 			for (int k = 0; k < 8; k++) v->mac[k] = v->macB[k] = P[P_M1 + k];
@@ -1252,7 +1307,9 @@ static void voiceStart(int t, float vel, const Step* st, int si) {
 			if ((leg || g808 || pstep(P[P_LEGATO], 2)) && o->on && o->stt && gt > 0) { float r = o->stF / (v->base * v->stOct); if (r > 0.01f) { v->glOff = 12.f * mm_log2(r) + o->glOff * 0; v->glC = coefA(gt, CTRL); } }
 			if (leg) {
 				for (int k = 0; k < 8; k++) { v->sph[k] = o->sph[k]; v->sz[k] = o->sz[k]; }
-				v->aE = o->aE; v->aSt = 1; v->aSh = v->aShP = o->aSh; mm_cpy(v->ks, o->ks, sizeof(v->ks)); v->ksW = o->ksW; v->ksLp = o->ksLp;
+				v->aE = o->aE; v->aSt = 1; v->aSh = v->aShP = o->aSh;
+				if (v->stt == S_STRING || v->stt == S_CLAPR) mm_cpy(v->ks, o->ks, KSLEN * (int)sizeof(float));
+				v->ksW = o->ksW; v->ksLp = o->ksLp;
 				for (int k = 0; k < 8; k++) v->se[k] = o->se[k];
 				o->on = 0;   // no crossfade: the same note goes on
 			}
@@ -1287,34 +1344,52 @@ static int gCurBus, gCurDuck; static float gCurKey, gCurDuckAmt = 1.f;   // the 
 
 static float gPkT;   // the loudest sample of the voice being run (for its track's meter)
 static void voiceRun(Voice* v, int off, int n) {
+	int needNz = v->stt || v->lN > 0 || v->lC > 0 || v->lT > 0;
+	int needB = !v->stt && (v->lB > 0 || v->fm > 0 || v->fm2 > 0 || v->fmMod != 0);
 	for (int i = off; i < off + n; i++) {
-		if ((v->t & (CTRL - 1)) == 0 && v->t) voiceCtrl(v);
-		float nz = noise1(), y;
-		if (v->stt) { for (int k = 0; k < 8; k++) v->sk[8 + k] += v->skd[k]; y = stRun(v, nz, gInBuf[i]); }   // a Sound Structure instead of the layers
+		if ((v->t & (CTRL - 1)) == 0 && v->t) {
+			voiceCtrl(v);
+			needB = !v->stt && (v->lB > 0 || v->fm > 0 || v->fm2 > 0 || v->fmMod != 0);
+		}
+		float nz = needNz ? noise1() : 0.f, y;
+		if (v->stt) {
+			for (int j = 0; j < v->nSvf; j++) {
+				v->sfa[j][0] += v->sfad[j][0]; v->sfa[j][1] += v->sfad[j][1];
+				v->sfa[j][2] += v->sfad[j][2]; v->sfa[j][3] += v->sfad[j][3];
+			}
+			y = stRun(v, nz, gInBuf[i]);
+		}   // a Sound Structure instead of the layers
 		else {
-		// synth body: sine > triangle > square
-		float pb = v->phB, s = sinT(pb), b;
-		if (v->shape < 0.5f) { float tri = pb < 0.25f ? 4.f * pb : pb < 0.75f ? 2.f - 4.f * pb : 4.f * pb - 4.f; b = s + (tri - s) * v->shape * 2.f; }
-		else { float tri = pb < 0.25f ? 4.f * pb : pb < 0.75f ? 2.f - 4.f * pb : 4.f * pb - 4.f; float q = pb < 0.5f ? 1.f : -1.f; b = tri + (q - tri) * (v->shape - 0.5f) * 2.f; }
-		v->phB += v->incB; if (v->phB >= 1.f) v->phB -= 1.f;
+		// synth body: sine > triangle > square (skipped if body & FM are silent)
+		float b = 0.f;
+		if (needB) {
+			float pb = v->phB, s = sinT(pb);
+			if (v->shape < 0.5f) { float tri = pb < 0.25f ? 4.f * pb : pb < 0.75f ? 2.f - 4.f * pb : 4.f * pb - 4.f; b = s + (tri - s) * v->shape * 2.f; }
+			else { float tri = pb < 0.25f ? 4.f * pb : pb < 0.75f ? 2.f - 4.f * pb : 4.f * pb - 4.f; float q = pb < 0.5f ? 1.f : -1.f; b = tri + (q - tri) * (v->shape - 0.5f) * 2.f; }
+			v->phB += v->incB; if (v->phB >= 1.f) v->phB -= 1.f;
+		}
 		// wavetable, phase bent by the body (FM)
-		float pw = v->phW + b * (v->fm + v->fmMod); pw -= (float)mfloor(pw);
-		float x = pw * TLEN; int ix = (int)x; float fx = x - (float)ix; int ix1 = (ix + 1) & (TLEN - 1); ix &= TLEN - 1;
-		int fi = (int)v->fpos; float ff = v->fpos - (float)fi; int fi1 = fi + 1 < TFR ? fi + 1 : fi;
-		const float* A = v->tab[fi]; const float* B = v->tab[fi1];
-		float wa = A[ix] + (A[ix1] - A[ix]) * fx, wb = B[ix] + (B[ix1] - B[ix]) * fx, w = wa + (wb - wa) * ff;
-		v->phW += v->incW; if (v->phW >= 1.f) v->phW -= 1.f;
-		float w2 = 0;
+		float w = 0.f;
+		if (v->lW > 0) {
+			float pw = v->phW + b * (v->fm + v->fmMod); pw -= (float)mfloor(pw);
+			float x = pw * TLEN; int ix = (int)x; float fx = x - (float)ix; int ix1 = (ix + 1) & (TLEN - 1); ix &= TLEN - 1;
+			float wa = v->w1A[ix] + (v->w1A[ix1] - v->w1A[ix]) * fx;
+			float wb = v->w1B[ix] + (v->w1B[ix1] - v->w1B[ix]) * fx;
+			w = wa + (wb - wa) * v->w1F;
+			v->phW += v->incW; if (v->phW >= 1.f) v->phW -= 1.f;
+		}
+		float w2 = 0.f;
 		if (v->lO2 > 0) {   // OSC 2
 			float p2 = v->phW2 + b * v->fm2; p2 -= (float)mfloor(p2);
 			float x2 = p2 * TLEN; int j = (int)x2; float fj = x2 - (float)j; int j1 = (j + 1) & (TLEN - 1); j &= TLEN - 1;
-			int gi = (int)v->fpos2; float gf = v->fpos2 - (float)gi; int gi1 = gi + 1 < TFR ? gi + 1 : gi;
-			const float* A2 = v->tab2[gi]; const float* B2 = v->tab2[gi1];
-			float a2 = A2[j] + (A2[j1] - A2[j]) * fj, b2 = B2[j] + (B2[j1] - B2[j]) * fj; w2 = (a2 + (b2 - a2) * gf) * v->aO2;
+			float a2 = v->w2A[j] + (v->w2A[j1] - v->w2A[j]) * fj;
+			float b2 = v->w2B[j] + (v->w2B[j1] - v->w2B[j]) * fj;
+			w2 = (a2 + (b2 - a2) * v->w2F) * v->aO2;
 			v->phW2 += v->incW2; if (v->phW2 >= 1.f) v->phW2 -= 1.f; v->aO2 *= v->cO2;
 		}
-		// noise through its filter
-		float nOut;
+		// noise through its filter (skipped completely when NOISE level is 0)
+		float nOut = 0.f;
+		if (v->lN > 0) {
 		if (v->nmode == 3 || v->nmode == 4) {   // chip noise: a 15-bit LFSR (GB7: the short 7-bit loop, metallic), clocked by COLOR
 			v->lph += v->linc;
 			while (v->lph >= 1.f) { v->lph -= 1.f; u32 bt = (v->lfsr ^ (v->lfsr >> 1)) & 1; v->lfsr = (v->lfsr >> 1) | (bt << 14); if (v->nmode == 4) v->lfsr = (v->lfsr & ~0x40u) | (bt << 6); }
@@ -1326,16 +1401,17 @@ static void voiceRun(Voice* v, int off, int n) {
 			case 1: v->pk0 = 0.99765f * v->pk0 + nz * 0.099046f; v->pk1 = 0.963f * v->pk1 + nz * 0.2965164f; v->pk2 = 0.57f * v->pk2 + nz * 1.0526913f; src = (v->pk0 + v->pk1 + v->pk2 + nz * 0.1848f) * 0.3f; break;   // PINK
 			case 2: v->brown = (v->brown + 0.02f * nz) * (1.f / 1.02f); src = v->brown * 3.5f; break;   // BROWN
 			case 3: src = (nz - v->prevN) * 0.5f; v->prevN = nz; break;   // PURPLE
-			case 4: { float rf = v->nf > 0.9f ? 0.9f : v->nf, hh = nz - v->rlo - 0.06f * v->rbd; v->rbd += rf * hh; v->rlo += rf * v->rbd; src = v->rbd * 0.35f; break; }   // RES: rings at COLOR
+			case 4: { float rf = v->nf > 0.9f ? 0.9f : v->nf, hh = nz + DENORM - v->rlo - 0.06f * v->rbd; v->rbd += rf * hh; v->rlo += rf * v->rbd; src = v->rbd * 0.35f; break; }   // RES: rings at COLOR
 			}
 			if (v->nmode >= 5) {   // squares at clangy, unrelated frequencies: the 808's metal
 				src = 0; int nk = v->nmode == 5 ? 6 : 2;
 				for (int k = 0; k < nk; k++) { v->mph[k] += v->minc[k]; if (v->mph[k] >= 1.f) v->mph[k] -= 1.f; src += v->mph[k] < 0.5f ? 1.f : -1.f; }
 				src *= v->nmode == 5 ? 0.33f : 0.6f;
 			}
-			for (int o = 0; o < 2; o++) { hi = src - v->nlo - v->nq * v->nbd; v->nbd += v->nf * hi; v->nlo += v->nf * v->nbd; }   // 2x oversampled: stays stable up top
+			for (int o = 0; o < 2; o++) { hi = src + DENORM - v->nlo - v->nq * v->nbd; v->nbd += v->nf * hi; v->nlo += v->nf * v->nbd; }   // 2x oversampled: stays stable up top
 			if (v->nbd > 8.f) v->nbd = 8.f; else if (v->nbd < -8.f) v->nbd = -8.f;
 			nOut = v->nmode == 0 ? v->nlo : v->nmode == 1 || v->nmode == 6 ? v->nbd * 0.8f : hi;
+		}
 		}
 		// clap bursts: the noise re-hits a few times before its real decay
 		if (v->burstLeft) {
@@ -1384,7 +1460,7 @@ static void voiceRun(Voice* v, int off, int n) {
 		if (v->sy.on) y += syRun(v) * v->sy.lS;
 		if (v->bs.on) y += bassRun(v);
 		if (v->ftype) {   // FILTER: a state variable (Zavalishin's TPT), its outputs mixed for each type
-			float v3 = y - v->fic2, v1 = v->fa1 * v->fic1 + v->fa2 * v3, v2 = v->fic2 + v->fa2 * v->fic1 + v->fa3 * v3;
+			float v3 = y + DENORM - v->fic2, v1 = v->fa1 * v->fic1 + v->fa2 * v3, v2 = v->fic2 + v->fa2 * v->fic1 + v->fa3 * v3;
 			v->fic1 = 2.f * v1 - v->fic1; v->fic2 = 2.f * v2 - v->fic2;
 			float lp = v2, bp = v1, hp = y - v->fk * v1 - v2;
 			v->fa1 += v->fd[0]; v->fa2 += v->fd[1]; v->fa3 += v->fd[2]; v->fk += v->fd[3];
@@ -1395,17 +1471,17 @@ static void voiceRun(Voice* v, int off, int n) {
 			default: y = y + (v->fA - 1.f) * v->fk * bp;
 			}
 		}
-		if (v->filt) for (int o = 0; o < 2; o++) { float h2 = y - v->flo - 1.1f * v->fbd; v->fbd += v->ff * h2; v->flo += v->ff * v->fbd; }
+		if (v->filt) for (int o = 0; o < 2; o++) { float h2 = y + DENORM - v->flo - 1.1f * v->fbd; v->fbd += v->ff * h2; v->flo += v->ff * v->fbd; }
 		if (v->filt) y = v->flo;
 		switch (v->dtype) {   // DRIVE: SOFT (tanh), OD (DaisySP overdrive), FOLD (DaisySP wavefolder), TAPE (Airwindows saturation)
 		case 1: y = odRunA(y, v->odPre, v->odPost, &v->adx) * 0.7f; break;
 		case 2: y = foldProcessA(y, 1.f + v->drv * 5.f, &v->adx) * 0.85f; break;
-		case 3: y = tapeSat(y * (1.f + v->drv * 3.f)) * (1.f / (1.f + v->drv * 0.8f)); break;
-		default: y = mtanh(y * v->drvG) * (1.f / (1.f + v->drv * 0.6f));
+		case 3: y = tapeSat(y * (1.f + v->drv * 3.f)) * v->drvInv; break;
+		default: if (v->drv > 0.001f || y > 0.65f || y < -0.65f) y = mtanh(y * v->drvG) * v->drvInv;
 		}
 		if (v->crushL > 0) y = (float)mfloor(y * v->crushL + 0.5f) / v->crushL;
 		if (!(y == y) || y > 64.f || y < -64.f) { y = 0; v->fade = 0; v->dying = 1; }   // never let a voice poison the mix
-		if (v->clip > 0.005f) { float g = 1.f + v->clip * 9.f, c = y * g; c = c > 1.f ? 1.f : c < -1.f ? -1.f : c * (1.5f - 0.5f * c * c); y = c * (1.f / (1.f + v->clip * 1.5f)); }   // AMP: CLIP, after everything
+		if (v->clip > 0.005f) { float g = 1.f + v->clip * 9.f, c = y * g; c = c > 1.f ? 1.f : c < -1.f ? -1.f : c * (1.5f - 0.5f * c * c); y = c * v->clipInv; }   // AMP: CLIP, after everything
 		y *= v->vel * v->fade * v->mL;
 		if (v->offAt && v->t == v->offAt && !v->dying) { v->dying = 1; v->fadeC = coef60(v->relT, 1); v->bs.gate = 1; }   // GATE: the note lets go (AMP: A.REL)
 		if (v->dying) { v->fade *= v->fadeC; }
@@ -1440,12 +1516,24 @@ typedef struct {
 	float dl[2][EFXD]; int w;
 	float ph, ph2, ap[2][4], fb[2], hold[2]; int hc;
 	float lo1[2], lo2[2], hi1[2], lpw[2], hpw[2], env, crk; u32 rng;
-	float adx[2]; float big[2][EFXL]; int bw; float bT, sv[2][2], tone[2], cb[8][2], cbl[2], ap2[4];   // the delays, the room's combs
+	float adx[2]; float big[2][EFXL]; int bw; int cbp[4][2]; int app[2][2]; int lastType; float bT, sv[2][2], tone[2], cb[8][2], cbl[2], ap2[4];   // the delays, the room's combs + allpasses
 } Efx;
+static inline float tptLp1(float* s, float x, float G) { float v = (x - *s) * G; float y = v + *s; *s = y + v; return y; }
 static Efx gEfx[2];
 static inline float efxRead2(const float* d, float back, int w) { float rp = (float)w - back; while (rp < 0) rp += EFXL; int a = (int)rp; if (a >= EFXL) a -= EFXL; float f = rp - (float)a; int b = a + 1 >= EFXL ? 0 : a + 1; return d[a] + (d[b] - d[a]) * f; }
 static inline float efxRead(const float* d, float back, int w) { float rp = (float)w - back; while (rp < 0) rp += EFXD; int a = (int)rp; if (a >= EFXD) a -= EFXD; float f = rp - (float)a; int b = a + 1 >= EFXD ? 0 : a + 1; return d[a] + (d[b] - d[a]) * f; }
 static void efxRun(Efx* e, int type, float A, float B, float C, float* L, float* R, int n, float sps) {
+	if (e->lastType != type) {
+		e->lastType = type;
+		e->fb[0] = e->fb[1] = e->adx[0] = e->adx[1] = 0;
+		e->lo1[0] = e->lo1[1] = e->lo2[0] = e->lo2[1] = e->hi1[0] = e->hi1[1] = 0;
+		e->lpw[0] = e->lpw[1] = e->hpw[0] = e->hpw[1] = e->tone[0] = e->tone[1] = 0;
+		e->sv[0][0] = e->sv[0][1] = e->sv[1][0] = e->sv[1][1] = 0;
+		e->cbl[0] = e->cbl[1] = 0; e->ap2[0] = e->ap2[1] = e->ap2[2] = e->ap2[3] = 0;
+		e->env = e->crk = 0;
+		for (int k = 0; k < 4; k++) { e->ap[0][k] = e->ap[1][k] = 0; }
+		for (int k = 0; k < 8; k++) { e->cb[k][0] = e->cb[k][1] = 0; }
+	}
 	float ms = SR * 0.001f;
 	switch (type) {
 	case 1: case 2: {   // CHORUS: two voices round 12 ms; FLANGER: 1..5 ms with feedback
@@ -1457,22 +1545,27 @@ static void efxRun(Efx* e, int type, float A, float B, float C, float* L, float*
 			float bR = fl ? (1.f + B * 4.f) * 0.5f * (1.f + mR) * ms + 0.3f * ms : (12.f + B * 8.f * mR) * ms;
 			float dL = efxRead(e->dl[0], bL, e->w), dR = efxRead(e->dl[1], bR, e->w);
 			float fbk = fl ? C * 0.92f : 0;
-			e->dl[0][e->w] = L[i] + dL * fbk + DENORM; e->dl[1][e->w] = R[i] + dR * fbk + DENORM; if (++e->w >= EFXD) e->w = 0;
+			e->dl[0][e->w] = L[i] + mtanh(dL * fbk) + DENORM; e->dl[1][e->w] = R[i] + mtanh(dR * fbk) + DENORM; if (++e->w >= EFXD) e->w = 0;
 			float mix = fl ? 0.5f : C;
 			L[i] = L[i] * (1.f - mix * 0.5f) + dL * mix; R[i] = R[i] * (1.f - mix * 0.5f) + dR * mix;
 		}
 		break; }
-	case 3: {   // PHASER: four allpasses swept by an LFO, with feedback
+	case 3: {   // PHASER: four allpasses swept by an LFO, with feedback (per-sample ramped a)
 		float rate = 0.05f * mm_exp2(A * 6.f);
 		e->ph += rate * (float)n / SR; if (e->ph >= 1) e->ph -= 1;
+		float invN = n > 0 ? 1.f / (float)n : 1.f;
 		for (int c = 0; c < 2; c++) {
-			float lfo = 0.5f + 0.5f * sinT(frc(e->ph + (c ? 0.25f : 0))), fc = 200.f * mm_exp2(lfo * B * 5.f + 0.5f), t = tanTurns(fc / (2.f * SR)), a = (1.f - t) / (1.f + t);
+			float lfo = 0.5f + 0.5f * sinT(frc(e->ph + (c ? 0.25f : 0))), fc = 200.f * mm_exp2(lfo * B * 5.f + 0.5f), t = tanTurns(fc / (2.f * SR)), aTgt = (1.f - t) / (1.f + t);
+			float a = e->cbl[c] == 0.f ? aTgt : e->cbl[c];
+			float da = (aTgt - a) * invN;
 			float* X = c ? R : L;
 			for (int i = 0; i < n; i++) {
-				float x = X[i] + e->fb[c] * C * 0.8f, y = x;
+				float x = X[i] + mtanh(e->fb[c] * C * 0.85f) + DENORM, y = x;
 				for (int k = 0; k < 4; k++) { float o = -a * y + e->ap[c][k]; e->ap[c][k] = y + a * o; y = o; }
 				e->fb[c] = y; X[i] = (X[i] + y) * 0.6f;
+				a += da;
 			}
+			e->cbl[c] = aTgt;
 		}
 		break; }
 	case 4: {   // RING: a sine carrier, wobbling
@@ -1490,15 +1583,28 @@ static void efxRun(Efx* e, int type, float A, float B, float C, float* L, float*
 			L[i] += (e->hold[0] - L[i]) * C; R[i] += (e->hold[1] - R[i]) * C;
 		}
 		break; }
-	case 6: {   // ISOLATE: a DJ's three-band kill EQ (centre = flat, down = kill, up = +6 dB)
-		float kl = hzK(250.f), kh = hzK(3000.f);
-		float gl = A < 0.5f ? (A * 2.f) * (A * 2.f) : 1.f + (A - 0.5f) * 2.f, gm = B < 0.5f ? (B * 2.f) * (B * 2.f) : 1.f + (B - 0.5f) * 2.f, gh = C < 0.5f ? (C * 2.f) * (C * 2.f) : 1.f + (C - 0.5f) * 2.f;
-		for (int c = 0; c < 2; c++) { float* X = c ? R : L;
+	case 6: {   // ISOLATE: phase-aligned 3-band Linkwitz-Riley (LR2) DJ kill EQ (centre = 0.00 dB flat, down = true kill, up = +6 dB)
+		float gLo = tanTurns(250.f / (2.f * SR)), GLo = gLo / (1.f + gLo);
+		float gHi = tanTurns(3000.f / (2.f * SR)), GHi = gHi / (1.f + gHi);
+		float gl = A < 0.5f ? (A * 2.f) * (A * 2.f) : 1.f + (A - 0.5f) * 2.f;
+		float gm = B < 0.5f ? (B * 2.f) * (B * 2.f) : 1.f + (B - 0.5f) * 2.f;
+		float gh = C < 0.5f ? (C * 2.f) * (C * 2.f) : 1.f + (C - 0.5f) * 2.f;
+		for (int c = 0; c < 2; c++) {
+			float* X = c ? R : L;
 			for (int i = 0; i < n; i++) {
-				float x = X[i]; e->lo1[c] += (x - e->lo1[c]) * kl; e->lo2[c] += (e->lo1[c] - e->lo2[c]) * kl;
-				e->hi1[c] += (x - e->hi1[c]) * kh; float lo = e->lo2[c], hi = x - e->hi1[c], mid = x - lo - hi;
-				X[i] = lo * gl + mid * gm + hi * gh;
-			} }
+				float x = X[i] + DENORM;
+				float lp1 = tptLp1(&e->lo1[c], x, GLo);
+				float lo = tptLp1(&e->lo2[c], lp1, GLo);
+				float hpA = x - lp1;
+				float mh = -(hpA - tptLp1(&e->hi1[c], hpA, GLo));   // LR2 HP inverted: lo + mh is exact 1st-order allpass
+				float m1 = tptLp1(&e->lpw[c], mh, GHi);
+				float mid = tptLp1(&e->hpw[c], m1, GHi);
+				float hiA = mh - m1;
+				float hi = -(hiA - tptLp1(&e->sv[c][0], hiA, GHi));
+				float loAl = 2.f * tptLp1(&e->sv[c][1], lo, GHi) - lo;   // phase-align low band with 3 kHz split
+				X[i] = loAl * gl + mid * gm + hi * gh;
+			}
+		}
 		break; }
 	case 7: {   // VINYL: crackle, hiss, and wear (a narrower, duller band)
 		float kl = hzK(14000.f - C * 10500.f), kh = hzK(20.f + C * 230.f);
@@ -1520,30 +1626,44 @@ static void efxRun(Efx* e, int type, float A, float B, float C, float* L, float*
 			e->dl[0][e->w] = L[i]; e->dl[1][e->w] = R[i]; L[i] = efxRead(e->dl[0], back, e->w); R[i] = efxRead(e->dl[1], back, e->w); if (++e->w >= EFXD) e->w = 0;
 		}
 		break; }
-	case 9: {   // COMP: squashes the bus (AMT pulls the threshold down), parallel MIX
-		float thr = mm_exp2(-A * 5.f), rel = sexp(-1.f / ((0.03f + B * 0.6f) * SR)), atk = sexp(-1.f / (0.002f * SR)), mk = 1.f / (thr + (1.f - thr) * 0.25f);
+	case 9: {   // COMP: fast-attack punch compressor (0.3 ms attack, bounded makeup, soft safety ceiling), parallel MIX
+		float thr = mm_exp2(-A * 5.f), rel = sexp(-1.f / ((0.03f + B * 0.6f) * SR)), atk = sexp(-1.f / (0.0003f * SR));
+		float mk = 1.f / (0.35f + 0.65f * (thr + (1.f - thr) * 0.25f));
 		for (int i = 0; i < n; i++) {
 			float pk = fabsf_(L[i]) > fabsf_(R[i]) ? fabsf_(L[i]) : fabsf_(R[i]);
 			e->env = pk > e->env ? pk + (e->env - pk) * atk : pk + (e->env - pk) * rel;
-			float g = e->env > thr ? (thr + (e->env - thr) * 0.25f) / e->env : 1.f; g *= mk;
-			L[i] += (L[i] * g - L[i]) * C; R[i] += (R[i] * g - R[i]) * C;
+			float g = e->env > thr ? (thr + (e->env - thr) * 0.25f) / e->env : 1.f;
+			g *= mk;
+			float cL = mtanh(L[i] * g * 0.85f) * (1.f / 0.85f);
+			float cR = mtanh(R[i] * g * 0.85f) * (1.f / 0.85f);
+			L[i] += (cL - L[i]) * C; R[i] += (cR - R[i]) * C;
 		}
 		break; }
-	case 11: case 12: {   // OVERDRIVE (DaisySP's), FUZZ (asymmetric, gated by BIAS)
+	case 11: case 12: {   // OVERDRIVE (DaisySP ADAA), FUZZ (asymmetric, gated by BIAS + 20 Hz DC blocker)
 		float kt = hzK(800.f * mm_exp2((type == 11 ? B : C) * 4.5f));
-		float pre, post; if (type == 11) odGains(0.25f + A * 0.75f, &pre, &post);
+		float pre = 1.f, post = 1.f; if (type == 11) odGains(0.25f + A * 0.75f, &pre, &post);
+		float odOut = 0.25f + C * 0.9f;
+		float fzG = 1.f + A * 40.f, fzBias = (B - 0.5f) * 0.6f;
 		for (int c = 0; c < 2; c++) { float* X = c ? R : L;
 			for (int i = 0; i < n; i++) { float x = X[i], y;
-				if (type == 11) y = odRunA(x, pre, post, &e->adx[c]) * (0.25f + C * 0.9f);
-				else { float g = 1.f + A * 40.f, u = x * g + (B - 0.5f) * 0.6f; y = u > 0 ? 1.f - sexp(-u) : -(1.f - sexp(u * 1.6f)) * 0.8f; y *= 0.5f; }
-				e->tone[c] += (y - e->tone[c]) * kt; X[i] = e->tone[c]; } }
+				if (type == 11) {
+					y = odRunA(x, pre, post, &e->adx[c]) * odOut;
+				} else {
+					float u = x * fzG + fzBias;
+					y = u > 0 ? 1.f - sexp(-u) : -(1.f - sexp(u * 1.6f)) * 0.8f;
+					y *= 0.5f;
+					float ydc = y - e->lpw[c] + 0.996f * e->hpw[c] + DENORM;
+					e->lpw[c] = y; e->hpw[c] = ydc;
+					y = ydc;
+				}
+				e->tone[c] += (y + DENORM - e->tone[c]) * kt; X[i] = e->tone[c]; } }
 		break; }
 	case 13: {   // EQ: low shelf 200 Hz, a mid bell at 1.2 kHz, a high shelf 5 kHz, each +-12 dB
 		float kl = hzK(200.f), kh = hzK(5000.f), km1 = hzK(700.f), km2 = hzK(2000.f);
 		float gl = mm_exp2((A - 0.5f) * 4.f), gm = mm_exp2((B - 0.5f) * 4.f), gh = mm_exp2((C - 0.5f) * 4.f);
 		for (int c = 0; c < 2; c++) { float* X = c ? R : L;
 			for (int i = 0; i < n; i++) {
-				float x = X[i]; e->lo1[c] += (x - e->lo1[c]) * kl; e->hi1[c] += (x - e->hi1[c]) * kh;
+				float x = X[i] + DENORM; e->lo1[c] += (x - e->lo1[c]) * kl; e->hi1[c] += (x - e->hi1[c]) * kh;
 				e->lpw[c] += (x - e->lpw[c]) * km2; e->hpw[c] += (e->lpw[c] - e->hpw[c]) * km1; float mid = e->lpw[c] - e->hpw[c];
 				X[i] = x + e->lo1[c] * (gl - 1.f) + (x - e->hi1[c]) * (gh - 1.f) + mid * (gm - 1.f);
 			} }
@@ -1557,40 +1677,92 @@ static void efxRun(Efx* e, int type, float A, float B, float C, float* L, float*
 			float rp = (float)e->bw - e->bT; while (rp < 0) rp += EFXL; int a0 = (int)rp; if (a0 >= EFXL) a0 -= EFXL; float fr = rp - (float)a0; int a1 = a0 + 1 >= EFXL ? 0 : a0 + 1;
 			float dL = e->big[0][a0] + (e->big[0][a1] - e->big[0][a0]) * fr, dR = e->big[1][a0] + (e->big[1][a1] - e->big[1][a0]) * fr;
 			e->tone[0] += (dL - e->tone[0]) * kd; e->tone[1] += (dR - e->tone[1]) * kd;
-			if (type == 14) { e->big[0][e->bw] = L[i] + e->tone[0] * fb; e->big[1][e->bw] = R[i] + e->tone[1] * fb; }
-			else { e->big[0][e->bw] = (L[i] + R[i]) * 0.5f + e->tone[1] * fb; e->big[1][e->bw] = e->tone[0] * fb; }
+			if (type == 14) { e->big[0][e->bw] = L[i] + mtanh(e->tone[0] * fb) + DENORM; e->big[1][e->bw] = R[i] + mtanh(e->tone[1] * fb) + DENORM; }
+			else { e->big[0][e->bw] = (L[i] + R[i]) * 0.5f + mtanh(e->tone[1] * fb) + DENORM; e->big[1][e->bw] = mtanh(e->tone[0] * fb) + DENORM; }
 			if (++e->bw >= EFXL) e->bw = 0;
 			L[i] += dL * C; R[i] += dR * C;
 		}
 		break; }
-	case 16: case 17: {   // LOW PASS, HIGH PASS: resonant, with a drive in front
+	case 16: case 17: {   // LOW PASS, HIGH PASS: resonant TPT SVF with drive + per-sample coefficient ramp (no zipper)
 		float fc = 30.f * mm_exp2(A * 9.4f); if (fc > SR * 0.45f) fc = SR * 0.45f;
-		float g = tanTurns(fc / (2.f * SR)), k = 2.f - 1.9f * B, a1 = 1.f / (1.f + g * (g + k)), a2 = g * a1, a3 = g * a2, dg = 1.f + C * 6.f;
-		for (int c = 0; c < 2; c++) { float* X = c ? R : L; float* ic = e->sv[c];
-			for (int i = 0; i < n; i++) { float x = C > 0.01f ? mtanh(X[i] * dg) / (1.f + C) : X[i];
-				float v3 = x - ic[1], v1 = a1 * ic[0] + a2 * v3, v2 = ic[1] + a2 * ic[0] + a3 * v3; ic[0] = 2.f * v1 - ic[0]; ic[1] = 2.f * v2 - ic[1];
-				X[i] = type == 16 ? v2 : x - k * v1 - v2; } }
+		float g = tanTurns(fc / (2.f * SR)), kT = 2.f - 1.9f * B, a1T = 1.f / (1.f + g * (g + kT)), a2T = g * a1T, a3T = g * a2T;
+		float dg = 1.f + C * 6.f, invC = 1.f / (1.f + C);
+		float a1 = e->ap2[0] > 0.f ? e->ap2[0] : a1T, a2 = e->ap2[0] > 0.f ? e->ap2[1] : a2T;
+		float a3 = e->ap2[0] > 0.f ? e->ap2[2] : a3T, k = e->ap2[0] > 0.f ? e->ap2[3] : kT;
+		float invN = n > 0 ? 1.f / (float)n : 1.f;
+		float da1 = (a1T - a1) * invN, da2 = (a2T - a2) * invN, da3 = (a3T - a3) * invN, dk = (kT - k) * invN;
+		for (int i = 0; i < n; i++) {
+			for (int c = 0; c < 2; c++) {
+				float* X = c ? R : L; float* ic = e->sv[c];
+				float x = C > 0.01f ? mtanh(X[i] * dg) * invC : X[i];
+				float v3 = x + DENORM - ic[1], v1 = a1 * ic[0] + a2 * v3, v2 = ic[1] + a2 * ic[0] + a3 * v3;
+				ic[0] = 2.f * v1 - ic[0]; ic[1] = 2.f * v2 - ic[1];
+				X[i] = type == 16 ? v2 : x - k * v1 - v2;
+			}
+			a1 += da1; a2 += da2; a3 += da3; k += dk;
+		}
+		e->ap2[0] = a1T; e->ap2[1] = a2T; e->ap2[2] = a3T; e->ap2[3] = kT;
 		break; }
-	case 18: {   // COMB: a tuned resonator (PITCH C1 .. C7), feedback up or down
+	case 18: {   // COMB: a tuned resonator (PITCH C1 .. C7), damped soft-limited feedback
 		float hz = 32.7f * mm_exp2(A * 6.f), back = SR / hz, fb = (B - 0.5f) * 1.9f; if (back > EFXL - 4) back = EFXL - 4;
+		float kd = hzK(9000.f);
 		for (int i = 0; i < n; i++) {
 			float dL = efxRead2(e->big[0], back, e->bw), dR = efxRead2(e->big[1], back, e->bw);
-			e->big[0][e->bw] = L[i] + dL * fb; e->big[1][e->bw] = R[i] + dR * fb; if (++e->bw >= EFXL) e->bw = 0;
+			e->tone[0] += (dL - e->tone[0]) * kd; e->tone[1] += (dR - e->tone[1]) * kd;
+			e->big[0][e->bw] = L[i] + mtanh(e->tone[0] * fb) + DENORM; e->big[1][e->bw] = R[i] + mtanh(e->tone[1] * fb) + DENORM; if (++e->bw >= EFXL) e->bw = 0;
 			L[i] += dL * C; R[i] += dR * C;
 		}
 		break; }
-	case 19: {   // ROOM: four combs and two allpasses a side (a small Schroeder room)
+	case 19: {   // ROOM: 4 stereo combs + 2 series Schroeder allpass diffusers (0 divides, 0 extra RAM)
 		static const int CL[4] = {1116, 1188, 1277, 1356};
-		float sz = 0.35f + A * 0.6f, sc = SR / 44100.f * (0.5f + A * 0.5f), damp = 0.1f + B * 0.7f; int base[4], off = 0;
-		for (int k = 0; k < 4; k++) { base[k] = off; off += (int)(CL[k] * sc) + 23; }
+		static const int AL[2] = {225, 556};
+		float sz = 0.35f + A * 0.6f, sc = SR / 44100.f * (0.5f + A * 0.5f), damp = 0.1f + B * 0.7f, idamp = 1.f - damp;
+		float asc = SR / 44100.f;
+		int lens[4][2], alens[2][2];
+		for (int k = 0; k < 4; k++) for (int c = 0; c < 2; c++) {
+			int len = (int)(CL[k] * sc) + (c ? 23 : 0);
+			if (len < 32) len = 32;
+			if (len > 4095) len = 4095;
+			lens[k][c] = len;
+			if (e->cbp[k][c] >= len) e->cbp[k][c] = 0;
+		}
+		for (int k = 0; k < 2; k++) for (int c = 0; c < 2; c++) {
+			int len = (int)(AL[k] * asc) + (c ? 23 : 0);
+			if (len < 16) len = 16;
+			if (len > 4095) len = 4095;
+			alens[k][c] = len;
+			if (e->app[k][c] >= len) e->app[k][c] = 0;
+		}
 		for (int i = 0; i < n; i++) {
 			float in = (L[i] + R[i]) * 0.3f, oL = 0, oR = 0;
-			for (int k = 0; k < 4; k++) for (int c = 0; c < 2; c++) {
-				int len = (int)(CL[k] * sc) + (c ? 23 : 0); int ix = base[k] + (e->bw % len);
-				float d = e->big[c][ix]; e->cb[k][c] += (d - e->cb[k][c]) * (1.f - damp); e->big[c][ix] = in + e->cb[k][c] * sz + DENORM;
-				if (c) oR += d; else oL += d;
+			for (int k = 0; k < 4; k++) {
+				int p0 = e->cbp[k][0], ix0 = (k << 12) + p0;
+				float d0 = e->big[0][ix0]; e->cb[k][0] += (d0 - e->cb[k][0]) * idamp; e->big[0][ix0] = in + e->cb[k][0] * sz + DENORM;
+				if (++p0 >= lens[k][0]) p0 = 0;
+				e->cbp[k][0] = p0;
+				oL += d0;
+				int p1 = e->cbp[k][1], ix1 = (k << 12) + p1;
+				float d1 = e->big[1][ix1]; e->cb[k][1] += (d1 - e->cb[k][1]) * idamp; e->big[1][ix1] = in + e->cb[k][1] * sz + DENORM;
+				if (++p1 >= lens[k][1]) p1 = 0;
+				e->cbp[k][1] = p1;
+				oR += d1;
 			}
-			e->bw = (e->bw + 1) % 1000000;
+			// 2 series Schroeder allpasses per channel in unused lanes 4 & 5 of e->big
+			for (int k = 0; k < 2; k++) {
+				int base = (4 + k) << 12;
+				int p0 = e->app[k][0], ix0 = base + p0;
+				float b0 = e->big[0][ix0], y0 = -oL + b0;
+				e->big[0][ix0] = oL + b0 * 0.5f + DENORM;
+				if (++p0 >= alens[k][0]) p0 = 0;
+				e->app[k][0] = p0;
+				oL = y0;
+				int p1 = e->app[k][1], ix1 = base + p1;
+				float b1 = e->big[1][ix1], y1 = -oR + b1;
+				e->big[1][ix1] = oR + b1 * 0.5f + DENORM;
+				if (++p1 >= alens[k][1]) p1 = 0;
+				e->app[k][1] = p1;
+				oR = y1;
+			}
 			L[i] += oL * 0.25f * C; R[i] += oR * 0.25f * C;
 		}
 		break; }
@@ -1604,12 +1776,16 @@ static void efxRun(Efx* e, int type, float A, float B, float C, float* L, float*
 		break; }
 	case 21: {   // AUTOWAH: an envelope follower opens a resonant band-pass
 		float atk = sexp(-1.f / (0.004f * SR)), rel = sexp(-1.f / (0.12f * SR));
+		const float k = 0.35f;
+		float a1 = 1.f, a2 = 0.f, a3 = 0.f;
 		for (int i = 0; i < n; i++) {
 			float pk = fabsf_(L[i]) + fabsf_(R[i]); e->env = pk > e->env ? pk + (e->env - pk) * atk : pk + (e->env - pk) * rel;
-			if ((i & 15) == 0) { float fc = 250.f * mm_exp2(clampf(e->env * (1.f + A * 8.f), 0, 1) * (1.f + B * 4.f)); if (fc > SR * 0.4f) fc = SR * 0.4f; e->lo1[0] = tanTurns(fc / (2.f * SR)); }
-			float g = e->lo1[0], k = 0.35f, a1 = 1.f / (1.f + g * (g + k)), a2 = g * a1, a3 = g * a2;
+			if ((i & 15) == 0) {
+				float fc = 250.f * mm_exp2(clampf(e->env * (1.f + A * 8.f), 0, 1) * (1.f + B * 4.f)); if (fc > SR * 0.4f) fc = SR * 0.4f;
+				float g = tanTurns(fc / (2.f * SR)); a1 = 1.f / (1.f + g * (g + k)); a2 = g * a1; a3 = g * a2;
+			}
 			for (int c = 0; c < 2; c++) { float* X = c ? R : L; float* ic = e->sv[c]; float x = X[i];
-				float v3 = x - ic[1], v1 = a1 * ic[0] + a2 * v3, v2 = ic[1] + a2 * ic[0] + a3 * v3; ic[0] = 2.f * v1 - ic[0]; ic[1] = 2.f * v2 - ic[1];
+				float v3 = x + DENORM - ic[1], v1 = a1 * ic[0] + a2 * v3, v2 = ic[1] + a2 * ic[0] + a3 * v3; ic[0] = 2.f * v1 - ic[0]; ic[1] = 2.f * v2 - ic[1];
 				X[i] = x + (v1 * k * 2.5f - x) * C; }
 		}
 		break; }
@@ -1660,15 +1836,16 @@ void engFmtFx(int i, float v, char* o) {
 }
 // the master filter (MFX): one knob, low-pass to the left of centre, high-pass to the right
 static float gMfIc[2][2];
-static float gSmDly = -1, gSmFbk, gSmVerb, gSmVol, gMmG = 1.f;   // gMmG: MASTER MUTE's gain   // the master levels, glided (~20 ms) so live moves never zipper
+static float gSmDly = -1, gSmFbk, gSmVerb, gSmVol = -1, gMmG = 1.f;   // gMmG: MASTER MUTE's gain   // the master levels, glided (~20 ms) so live moves never zipper
 static float gMfC = 0.f, gMfRes = -1.f;   // the master filter's smoothed control (-0.5 LP .. 0 off .. +0.5 HP) and resonance
+static float gKSm20, gKSm4, gKMf25, gKGlide60, gKDlHp, gKDkRel, gKDkAtt, gKCompRel, gKCompAtt, gKEnsLp;
 static void mfxFilter(float* L, float* R, int n) {
 	float v = gSong.fx[FX_MFILT]; { float pf = gPerfFilt; if (pf > 0.06f || pf < -0.06f) v = pf > 0 ? 0.52f + (pf - 0.06f) / 0.94f * 0.4f : 0.48f + (pf + 0.06f) / 0.94f * 0.42f; }   // the circle pad wins while it's pushed
 	float tc = v - 0.5f, tres = gSong.fx[FX_MRES];
 	if (gMfRes < 0) gMfRes = tres;
 	if (tc > -0.02f && tc < 0.02f && gMfC > -0.0005f && gMfC < 0.0005f) { gMfC = 0; gMfIc[0][0] = gMfIc[0][1] = gMfIc[1][0] = gMfIc[1][1] = 0; return; }   // off, and settled
 	// glide the control (~25 ms) so a sweep never steps; through the centre it fades to dry, so LP <-> HP never clicks
-	float sk = 1.f - mm_exp2(-1.4427f / (0.025f * SR));
+	float sk = gKMf25;
 	float g = 0, k = 2, a1 = 1, a2 = 0, a3 = 0, wet = 0; int hp = 0;
 	for (int i = 0; i < n; i++) {
 		if ((i & 7) == 0) {   // the coefficients, every 8 samples
@@ -1682,7 +1859,7 @@ static void mfxFilter(float* L, float* R, int n) {
 			g = tanTurns(fc / (2.f * SR)); k = 2.f - 1.9f * gMfRes; a1 = 1.f / (1.f + g * (g + k)); a2 = g * a1; a3 = g * a2;
 		}
 		for (int c = 0; c < 2; c++) { float* X = c ? R : L; float* ic = gMfIc[c];
-			float x = X[i], v3 = x - ic[1], v1 = a1 * ic[0] + a2 * v3, v2 = ic[1] + a2 * ic[0] + a3 * v3; ic[0] = 2.f * v1 - ic[0]; ic[1] = 2.f * v2 - ic[1];
+			float x = X[i], v3 = x + DENORM - ic[1], v1 = a1 * ic[0] + a2 * v3, v2 = ic[1] + a2 * ic[0] + a3 * v3; ic[0] = 2.f * v1 - ic[0]; ic[1] = 2.f * v2 - ic[1];
 			float y = hp ? x - k * v1 - v2 : v2; X[i] = x + (y - x) * wet; }
 	}
 }
@@ -1695,8 +1872,9 @@ static float gScEnv;
 // pre-delay. COLOR: Rings' ensemble on everything above the kick, Airwindows DeRez and TapeHack2. Then the returns
 // duck a little under the drums, a glue compressor and a soft clipper.
 #define DLMAX 106000
-static float gDlL[DLMAX], gDlR[DLMAX]; static int gDlW; static float gDlT = -1, gDlLp[2], gDlHp[2], gWow;
-static float gPreBuf[4800]; static int gPreW;   // reverb pre-delay (up to ~0.1 s at 48 kHz)
+static float gDlL[DLMAX], gDlR[DLMAX]; static int gDlW, gDlValid; static float gDlT = -1, gDlLp[2], gDlHp[2], gWow;
+static int gRevDrain, gRevSleep, gDlySleep;
+static float gPreBuf[4800]; static int gPreW, gPreValid;   // reverb pre-delay (up to ~0.1 s at 48 kHz)
 static float gDuck, gComp = 1.f, gDcX[2], gDcY[2], gEnsLp[2], gRevHp, gRevOutG = 1.f, gPatVolSm = 1.f;
 
 #define SNIPMAX 196608   // 1-bar stereo s16 audio ring (~6.0 s at 32.728 kHz, ~768 KB for Old 2DS)
@@ -1708,12 +1886,41 @@ volatile float gSnipDepth = 1.f, gSnipBal = 1.f;
 static const float SNIP_STEPS[NSNIP] = {16.f, 8.f, 4.f, 2.f, 4.f / 3.f, 1.f, 2.f / 3.f, 0.5f, 1.f / 3.f, 0.25f, 0.125f};
 
 static void fxInit(void) {
-	mm_set(gDlL, 0, sizeof(gDlL)); mm_set(gDlR, 0, sizeof(gDlR)); gDlW = 0; gDlT = -1;
-	mm_set(gPreBuf, 0, sizeof(gPreBuf)); gPreW = 0;
+	gKSm20 = 1.f - mm_exp2(-1.4427f / (0.02f * SR));
+	gKSm4 = 1.f - mm_exp2(-1.4427f / (0.004f * SR));
+	gKMf25 = 1.f - mm_exp2(-1.4427f / (0.025f * SR));
+	gKGlide60 = 1.f - mm_exp2(-1.f / (0.06f * SR));
+	gKDlHp = 1.f - mm_exp2(-6.283f * 140.f / SR * 1.4427f);
+	gKDkRel = mm_exp2(-1.4427f / (0.12f * SR));
+	gKDkAtt = mm_exp2(-1.4427f / (0.004f * SR));
+	gKCompRel = mm_exp2(-1.4427f / (0.15f * SR));
+	gKCompAtt = mm_exp2(-1.4427f / (0.001f * SR));   // 1 ms glue attack catches hot drum transients cleanly
+	gKEnsLp = 1.f - mm_exp2(-6.283f * 220.f / SR * 1.4427f);
+	mm_set(gDlL, 0, sizeof(gDlL)); mm_set(gDlR, 0, sizeof(gDlR)); gDlW = 0; gDlValid = 0; gDlT = -1;
+	mm_set(gPreBuf, 0, sizeof(gPreBuf)); gPreW = 0; gPreValid = 0;
 	mm_set(gSnipL, 0, sizeof(gSnipL)); mm_set(gSnipR, 0, sizeof(gSnipR)); gSnipW = gSnipCapW = gSnipPos = gSnipWas = 0; gSnipEnv = 0;
-	mrvInit(SR); ensInit(SR);
+	mrvInit(SR); ensInit(SR); fx3pReset();
+	gRevDrain = 0; gRevSleep = 0; gDlySleep = 0;
 	gComp = 1.f; gDuck = 0; gDcX[0] = gDcX[1] = gDcY[0] = gDcY[1] = 0; gEnsLp[0] = gEnsLp[1] = 0; gDlLp[0] = gDlLp[1] = gDlHp[0] = gDlHp[1] = 0; gRevHp = 0; gRevOutG = 1.f; gPatVolSm = 1.f;
-	mm_set(gEfx, 0, sizeof(gEfx)); gMfIc[0][0] = gMfIc[0][1] = gMfIc[1][0] = gMfIc[1][1] = 0; gMfC = 0; gMfRes = -1.f; gSmDly = -1; gScEnv = 0;
+	mm_set(gEfx, 0, sizeof(gEfx)); gMfIc[0][0] = gMfIc[0][1] = gMfIc[1][0] = gMfIc[1][1] = 0; gMfC = 0; gMfRes = -1.f; gSmDly = -1; gSmVol = -1; gScEnv = 0;
+}
+static void fxPanic(void) {   // O(1) RT-safe panic: instant silence without zeroing ~2.6 MB on the audio thread
+	gDlValid = 0; gPreValid = 0; gDlT = -1; gDlLp[0] = gDlLp[1] = gDlHp[0] = gDlHp[1] = 0;
+	gSnipWas = 0; gSnipEnv = 0; gRevHp = 0; gRevDrain = 0; gRevSleep = 0; gDlySleep = 0;
+	mrvPanic(); fx3pReset();
+	gComp = 1.f; gDuck = 0; gScEnv = 0;
+	gDcX[0] = gDcX[1] = gDcY[0] = gDcY[1] = 0; gEnsLp[0] = gEnsLp[1] = 0;
+	gMfIc[0][0] = gMfIc[0][1] = gMfIc[1][0] = gMfIc[1][1] = 0; gMfC = 0;
+	for (int b = 0; b < 2; b++) {
+		Efx* e = &gEfx[b];
+		e->fb[0] = e->fb[1] = e->hold[0] = e->hold[1] = e->adx[0] = e->adx[1] = 0;
+		e->lo1[0] = e->lo1[1] = e->lo2[0] = e->lo2[1] = e->hi1[0] = e->hi1[1] = 0;
+		e->lpw[0] = e->lpw[1] = e->hpw[0] = e->hpw[1] = e->tone[0] = e->tone[1] = 0;
+		e->sv[0][0] = e->sv[0][1] = e->sv[1][0] = e->sv[1][1] = 0;
+		e->env = e->crk = 0;
+		for (int k = 0; k < 4; k++) { e->ap[0][k] = e->ap[1][k] = 0; }
+		for (int k = 0; k < 8; k++) { e->cb[k][0] = e->cb[k][1] = 0; }
+	}
 }
 
 static void snipRun(float* l, float* r, int n, float sps16) {
@@ -1740,7 +1947,8 @@ static void snipRun(float* l, float* r, int n, float sps16) {
 	if (start < 0) start += SNIPMAX;
 	for (int i = 0; i < n; i++) {
 		if (!on) {
-			float sl = l[i] * 32767.f, sr = r[i] * 32767.f;
+			// Store at 0.25x (+12 dB internal headroom) so dense hot mixes never hard-clip inside the s16 Snip buffer
+			float sl = l[i] * 8191.f, sr = r[i] * 8191.f;
 			gSnipL[gSnipW] = (short)(sl > 32767.f ? 32767 : sl < -32768.f ? -32768 : sl);
 			gSnipR[gSnipW] = (short)(sr > 32767.f ? 32767 : sr < -32768.f ? -32768 : sr);
 			if (++gSnipW >= SNIPMAX) gSnipW = 0;
@@ -1756,15 +1964,15 @@ static void snipRun(float* l, float* r, int n, float sps16) {
 			if (gSnipPos >= sliceLen) gSnipPos %= sliceLen;
 			int idx = start + gSnipPos;
 			if (idx >= SNIPMAX) idx -= SNIPMAX;
-			float wl = (float)gSnipL[idx] * (1.f / 32768.f);
-			float wr = (float)gSnipR[idx] * (1.f / 32768.f);
+			float wl = (float)gSnipL[idx] * (1.f / 8192.f);
+			float wr = (float)gSnipR[idx] * (1.f / 8192.f);
 			int rem = sliceLen - gSnipPos;
 			if (!gated && rem <= xf) {   // seamless wrap crossfade into sample just before slice start
 				int prev = start - rem;
 				if (prev < 0) prev += SNIPMAX;
 				float a = (float)(xf - rem) / (float)xf;
-				wl += ((float)gSnipL[prev] * (1.f / 32768.f) - wl) * a;
-				wr += ((float)gSnipR[prev] * (1.f / 32768.f) - wr) * a;
+				wl += ((float)gSnipL[prev] * (1.f / 8192.f) - wl) * a;
+				wr += ((float)gSnipR[prev] * (1.f / 8192.f) - wr) * a;
 			}
 			if (gated) {
 				float g = 1.f;
@@ -1786,82 +1994,123 @@ static void snipRun(float* l, float* r, int n, float sps16) {
 static void fxRun(float* l, float* r, int n, float sps) {
 	if (gSmDly < 0) { gSmDly = gSong.m[M_DLY]; gSmFbk = gSong.m[M_DFB] * 1.05f; gSmVerb = gSong.m[M_VERB]; }
 	float tDly = gSong.m[M_DLY], tFbk = gSong.m[M_DFB] * 1.05f, tVerb = gSong.m[M_VERB], size = gSong.m[M_VSIZE];
-	float smk = 1.f - mm_exp2(-1.4427f / (0.02f * SR));
+	float smk = gKSm20;
 	float dly = gSmDly, fbk = gSmFbk, verb = gSmVerb;
+	int dlyWant = dly > 0.0005f || tDly > 0.0005f;
+	int revWant = verb > 0.0005f || tVerb > 0.0005f;
+	if (dlyWant) gDlySleep = 0;
+	if (revWant) { gRevSleep = 0; gRevDrain = 0; }
+	// If both delay and reverb are off and already drained to zero, skip all per-sample space DSP cleanly!
+	if (!dlyWant && !revWant && gDlySleep && gRevSleep) {
+		for (int i = 0; i < n; i++) {
+			dly += (tDly - dly) * smk; fbk += (tFbk - fbk) * smk; verb += (tVerb - verb) * smk;
+		}
+		gSmDly = dly; gSmFbk = fbk; gSmVerb = verb;
+		return;
+	}
 	float want = (float)DTIME_S[pstep(gSong.m[M_DTIME], 6)] * sps;
 	if (want > DLMAX - 8) want = DLMAX - 8;
 	if (want < 4) want = 4;
 	if (gDlT < 0) gDlT = want;
 	const float* X = gSong.x;
-	mrvSet(0.1f + size * 0.86f, 0.45f + X[X_VDIFF] * 0.3f, 0.25f + X[X_VTONE] * 0.6f);   // Rings: time, diffusion, lp
+	if (revWant) mrvSet(0.1f + size * 0.86f, 0.45f + X[X_VDIFF] * 0.3f, 0.25f + X[X_VTONE] * 0.6f);
+	else mrvSet(0.f, 0.f, 0.8f);   // draining off: zero feedback so tank clears cleanly in ~0.35 s, then sleeps
 	int pre = (int)((0.002f + size * 0.04f) * SR);
 	if (pre > 4799) pre = 4799;
 	float rvlc = (float)gSong.opt[OPT_RVLC] / 100.f;
 	float rvk = rvlc > 0.01f ? hzK(40.f * mm_exp2(rvlc * 5.f)) : 0.f;   // reverb LO CUT: 40 Hz .. 1.28 kHz
-	float glide = 1.f - mm_exp2(-1.f / (0.06f * SR));   // TIME glides over ~60 ms
-	float lpk = 1.f - mm_exp2(-6.283f * (1500.f * mm_exp2(X[X_DTONE] * 2.6f)) / SR * 1.4427f), hpk = 1.f - mm_exp2(-6.283f * 140.f / SR * 1.4427f);
-	float rel = mm_exp2(-1.4427f / (0.12f * SR)), att = mm_exp2(-1.4427f / (0.004f * SR));
+	float glide = gKGlide60;
+	float lpk = 1.f - mm_exp2(-6.283f * (1500.f * mm_exp2(X[X_DTONE] * 2.6f)) / SR * 1.4427f), hpk = gKDlHp;
+	float rel = gKDkRel, att = gKDkAtt;
 	gWow += (float)n * 0.5f / SR;
 	if (gWow > 1.f) gWow -= 1.f;
 	float wow = mm_sin(gWow * 6.2832f) * 0.0012f;
+	float rvTgt = ((gSong.opt[OPT_MUTE] & 2) && (gMuteBus == 3 || gMuteBus == 4)) ? 0.f : 1.f;
+	int drainLim = (int)(SR * 0.45f);
 	for (int i = 0; i < n; i++) {
 		float in = gSend[i];
 		dly += (tDly - dly) * smk; fbk += (tFbk - fbk) * smk; verb += (tVerb - verb) * smk;
-		// ---- tape delay
-		gDlT += (want * (1.f + wow) - gDlT) * glide;
-		float rp = (float)gDlW - gDlT; while (rp < 0) rp += DLMAX;
-		int r0 = (int)rp; float fr = rp - (float)r0; if (r0 >= DLMAX) r0 -= DLMAX;   // (float rounding can land exactly on the end)
-		int r1 = r0 + 1 >= DLMAX ? 0 : r0 + 1;
-		float dL = gDlL[r0] + (gDlL[r1] - gDlL[r0]) * fr, dR = gDlR[r0] + (gDlR[r1] - gDlR[r0]) * fr;
-		for (int c = 0; c < 2; c++) { float x = c ? dL : dR; gDlLp[c] += (x - gDlLp[c]) * lpk; gDlHp[c] += (gDlLp[c] - gDlHp[c]) * hpk; }
-		float fL = mtanh((gDlLp[0] - gDlHp[0]) * fbk * 1.1f) * 0.92f, fR = mtanh((gDlLp[1] - gDlHp[1]) * fbk * 1.1f) * 0.92f;
-		gDlL[gDlW] = in + fL + DENORM; gDlR[gDlW] = fR + DENORM;
-		if (++gDlW >= DLMAX) gDlW = 0;
-		// ---- reverb (Mutable Instruments), after a short pre-delay + optional LO CUT
-		gPreBuf[gPreW] = in + (dL + dR) * 0.2f * dly;
-		int pr = gPreW - pre;
-		if (pr < 0) pr += 4800;
-		if (++gPreW >= 4800) gPreW = 0;
-		float rin = gPreBuf[pr];
-		if (rvk > 0.f) { gRevHp += (rin - gRevHp) * rvk; rin -= gRevHp; }
-		float oL, oR; mrvProcess(rin, &oL, &oR);
-		// Reverb PRE/POST mute: PRE lets existing tail ring when SEND is muted; POST kills wet return immediately
-		float rvTgt = ((gSong.opt[OPT_MUTE] & 2) && (gMuteBus == 3 || gMuteBus == 4)) ? 0.f : 1.f;
-		gRevOutG += (rvTgt - gRevOutG) * 0.02f;
-		oL *= gRevOutG;
-		oR *= gRevOutG;
+		float dL = 0.f, dR = 0.f;
+		// ---- tape delay (skipped once off & drained)
+		if (dlyWant || !gDlySleep) {
+			gDlT += (want * (1.f + wow) - gDlT) * glide;
+			if (gDlValid > (int)gDlT + 2) {
+				float rp = (float)gDlW - gDlT; while (rp < 0) rp += DLMAX;
+				int r0 = (int)rp; float fr = rp - (float)r0; if (r0 >= DLMAX) r0 -= DLMAX;
+				int r1 = r0 + 1 >= DLMAX ? 0 : r0 + 1;
+				dL = gDlL[r0] + (gDlL[r1] - gDlL[r0]) * fr;
+				dR = gDlR[r0] + (gDlR[r1] - gDlR[r0]) * fr;
+			}
+			for (int c = 0; c < 2; c++) { float x = c ? dL : dR; gDlLp[c] += (x - gDlLp[c]) * lpk; gDlHp[c] += (gDlLp[c] - gDlHp[c]) * hpk; }
+			float fL = dlyWant ? mtanh((gDlLp[0] - gDlHp[0]) * fbk * 1.1f) * 0.92f : 0.f;
+			float fR = dlyWant ? mtanh((gDlLp[1] - gDlHp[1]) * fbk * 1.1f) * 0.92f : 0.f;
+			gDlL[gDlW] = (dlyWant ? in : 0.f) + fL + DENORM; gDlR[gDlW] = fR + DENORM;
+			if (++gDlW >= DLMAX) gDlW = 0;
+			if (gDlValid < DLMAX) gDlValid++;
+		}
+		// ---- reverb (Mutable Instruments), after a short pre-delay + optional LO CUT (sleeps once off & drained)
+		float oL = 0.f, oR = 0.f;
+		if (revWant || !gRevSleep) {
+			gPreBuf[gPreW] = revWant ? (in + (dL + dR) * 0.2f * dly) : 0.f;
+			int pr = gPreW - pre;
+			if (pr < 0) pr += 4800;
+			if (++gPreW >= 4800) gPreW = 0;
+			float rin = gPreValid > pre ? gPreBuf[pr] : 0.f;
+			if (gPreValid < 4800) gPreValid++;
+			if (rvk > 0.f) { gRevHp += (rin + DENORM - gRevHp) * rvk; rin -= gRevHp; }
+			mrvProcess(rin, &oL, &oR);
+			gRevOutG += (rvTgt - gRevOutG) * 0.02f;
+			oL *= gRevOutG;
+			oR *= gRevOutG;
+			if (!revWant) {
+				if (++gRevDrain > drainLim) { gRevSleep = 1; gPreValid = 0; gRevHp = 0; }
+			}
+		}
 		// ---- the returns duck a little under the drums
-		float dry = fabsf_(l[i]) + fabsf_(r[i]);
-		gDuck = dry > gDuck ? dry + (gDuck - dry) * att : dry + (gDuck - dry) * rel;
-		float dk = 1.f / (1.f + gDuck * 0.6f);
-		l[i] += (dL * dly + oL * 1.4f * verb) * dk; r[i] += (dR * dly + oR * 1.4f * verb) * dk;
+		if (dlyWant || revWant) {
+			float dry = fabsf_(l[i]) + fabsf_(r[i]);
+			gDuck = dry > gDuck ? dry + (gDuck - dry) * att : dry + (gDuck - dry) * rel;
+			float dk = 1.f / (1.f + gDuck * 0.6f);
+			l[i] += (dL * dly + oL * 1.4f * verb) * dk; r[i] += (dR * dly + oR * 1.4f * verb) * dk;
+		}
 	}
+	if (!dlyWant) { gDlValid = 0; gDlySleep = 1; gDlLp[0] = gDlLp[1] = gDlHp[0] = gDlHp[1] = 0; }
 	gSmDly = dly; gSmFbk = fbk; gSmVerb = verb;
+}
+// Transparent soft-knee master ceiling: linear below 0.65 (0 distortion, 0 divide), smooth C1 saturation into [-1, 1]
+static inline float masterClip(float x) {
+	if (x > 0.65f) return 0.65f + 0.35f * mtanh((x - 0.65f) * (1.f / 0.35f));
+	if (x < -0.65f) return -0.65f - 0.35f * mtanh((-x - 0.65f) * (1.f / 0.35f));
+	return x;
 }
 // MASTER: COLOR (ensemble, DeRez, tape), DC blocker, glue compressor, soft clip, volume. Last in the chain.
 static void fxMaster(float* l, float* r, int n) {
 	const float* X = gSong.x;
-	float crel = mm_exp2(-1.4427f / (0.15f * SR)), catt = mm_exp2(-1.4427f / (0.003f * SR));
-	float ensk = 1.f - mm_exp2(-6.283f * 220.f / SR * 1.4427f);   // the ensemble skips everything under ~220 Hz (kicks stay put)
+	float crel = gKCompRel, catt = gKCompAtt, ensk = gKEnsLp;
 	int ens = X[X_ENS] > 0.005f, lofi = X[X_BITS] > 0.005f || X[X_RATE] > 0.005f;
 	float cv = gSong.fx[FX_MCOMP], cthr = 0.5f * mm_exp2(-cv * 4.f), cslope = 0.4f * (1.f - cv * 0.75f), cmk = 1.f + cv * 1.5f;
-	float tVol = gSong.m[M_VOL], smk = 1.f - mm_exp2(-1.4427f / (0.02f * SR)); if (gSmVol <= 0) gSmVol = tVol;
+	float tVol = gSong.m[M_VOL], smk = gKSm20; if (gSmVol < 0.f) gSmVol = tVol;
 	float patVolTgt = engPatVol(gSong.curPat);
-	float mmT = gMasterMute ? 0.f : 1.f, mmk = 1.f - mm_exp2(-1.4427f / (0.004f * SR));   // MASTER MUTE: ~10 ms to silence
+	float mmT = gMasterMute ? 0.f : 1.f, mmk = gKSm4;   // MASTER MUTE: ~10 ms to silence
+	if (ens || lofi) {
+		for (int i = 0; i < n; i++) {
+			float L = l[i], R = r[i];
+			if (ens) {
+				gEnsLp[0] += (L + DENORM - gEnsLp[0]) * ensk; gEnsLp[1] += (R + DENORM - gEnsLp[1]) * ensk;
+				float hl = L - gEnsLp[0], hr = R - gEnsLp[1];
+				ensProcess(&hl, &hr, X[X_ENS], 0.15f + X[X_EDEPTH] * 0.85f);
+				L = gEnsLp[0] + hl; R = gEnsLp[1] + hr;
+			}
+			if (lofi) derezProcess(&L, &R, X[X_RATE], X[X_BITS]);
+			l[i] = L; r[i] = R;
+		}
+	}
+	tapeProcessBlock(l, r, n, X[X_TAPE]);
 	for (int i = 0; i < n; i++) {
 		float L = l[i], R = r[i];
-		// ---- COLOR: ensemble on the highs, DeRez, tape
-		if (ens) {
-			gEnsLp[0] += (L - gEnsLp[0]) * ensk; gEnsLp[1] += (R - gEnsLp[1]) * ensk;
-			float hl = L - gEnsLp[0], hr = R - gEnsLp[1];
-			ensProcess(&hl, &hr, X[X_ENS], 0.15f + X[X_EDEPTH] * 0.85f);
-			L = gEnsLp[0] + hl; R = gEnsLp[1] + hr;
-		}
-		if (lofi) derezProcess(&L, &R, X[X_RATE], X[X_BITS]);
-		tapeProcess(&L, &R, X[X_TAPE]);
-		// ---- master: DC blocker, glue compressor, soft clip
-		float yl = L - gDcX[0] + 0.9985f * gDcY[0]; gDcX[0] = L; gDcY[0] = yl;
-		float yr = R - gDcX[1] + 0.9985f * gDcY[1]; gDcX[1] = R; gDcY[1] = yr;
+		// ---- master: DC blocker, glue compressor, transparent soft-knee ceiling
+		float yl = L - gDcX[0] + 0.9985f * gDcY[0] + DENORM; gDcX[0] = L; gDcY[0] = yl;
+		float yr = R - gDcX[1] + 0.9985f * gDcY[1] + DENORM; gDcX[1] = R; gDcY[1] = yr;
 		float pk = fabsf_(yl) > fabsf_(yr) ? fabsf_(yl) : fabsf_(yr);
 		float g = pk > cthr ? cthr / pk + (1.f - cthr / pk) * cslope : 1.f;   // 2.5:1 over -6 dB (MFX COMP: lower, harder, louder)
 		g *= cmk;
@@ -1870,7 +2119,7 @@ static void fxMaster(float* l, float* r, int n) {
 		gSmVol += (tVol - gSmVol) * smk;
 		gMmG += (mmT - gMmG) * mmk; if (gMmG < 1e-5f && mmT == 0.f) gMmG = 0.f;
 		float tv = gSmVol * gPatVolSm * gMmG;
-		l[i] = mtanh(yl * gComp * 1.15f) * tv; r[i] = mtanh(yr * gComp * 1.15f) * tv;
+		l[i] = masterClip(yl * gComp) * tv; r[i] = masterClip(yr * gComp) * tv;
 		{ float a = fabsf_(l[i]), b = fabsf_(r[i]); if (a > gMeterL) gMeterL = a; if (b > gMeterR) gMeterR = b; }
 	}
 }
@@ -2144,7 +2393,7 @@ static void clickRun(float* l, float* r, int n, double c0, float sps16, int on) 
 static short gInQ[INQ]; static volatile int gInW, gInR;
 #define RECN 32768   // a second at 32 kHz
 static short gRecBuf[RECN]; static volatile int gRecN = -1, gRecTab;   // sampling into a USER table
-static int userFromPcm(int k, const short* pcm, int n, int sound); static volatile int gRecDone;
+static int userFromPcm(int k, const short* pcm, int n, int sound); static volatile int gRecDone, gRecPending;
 void engInput(const short* x, int n) { for (int i = 0; i < n; i++) { int w = (gInW + 1) % INQ; if (w == gInR) break; gInQ[gInW] = x[i]; gInW = w; } }
 int engInputOn(void) { return gSong.fx[FX_INLV] > 0.005f || gRecN >= 0 || engStructUsesInput(); }
 static float gInPk; volatile float gInMeter;
@@ -2152,7 +2401,10 @@ static void inputPull(int n) {
 	for (int i = 0; i < n; i++) {
 		float x = 0; if (gInR != gInW) { x = (float)gInQ[gInR] * (1.f / 32768.f); gInR = (gInR + 1) % INQ; }
 		gInBuf[i] = x;
-		if (gRecN >= 0) { gRecBuf[gRecN++] = (short)(x * 32767.f); if (gRecN >= RECN) { userFromPcm(gRecTab, gRecBuf, RECN, 1); gRecN = -1; gRecDone = 1; } }
+		if (gRecN >= 0) {
+			gRecBuf[gRecN++] = (short)(x * 32767.f);
+			if (gRecN >= RECN) { gRecN = -1; __sync_synchronize(); gRecPending = 1; }
+		}
 	}
 }
 static int anyKeyTrack(void) { for (int t = 0; t < NTRK; t++) if (gSong.p[t][P_SCK] > 0.01f) return 1; return 0; }
@@ -2174,14 +2426,15 @@ static volatile int gPanicReq;
 static void renderChunk(float* l, float* r, int n) {
 	if (gPanicReq) {
 		gPanicReq = 0;
-		mm_set(gV, 0, sizeof(gV));
-		fxInit();
 		for (int t = 0; t < NTRK; t++) {
+			gV[t][0].on = 0; gV[t][1].on = 0;
 			gAud[t] = 0;
 			gAudHold[t] = 0;
 			gNoteOff[t] = 0;
 			gPress[t] = 0;
 		}
+		gClkEnv = 0;
+		fxPanic();
 	}
 	mm_set(gBusL, 0, sizeof(float) * n); mm_set(gBusR, 0, sizeof(float) * n); mm_set(gSend, 0, sizeof(float) * n);
 	for (int b = 0; b < 2; b++) { mm_set(gBus2L[b], 0, sizeof(float) * n); mm_set(gBus2R[b], 0, sizeof(float) * n); }
@@ -2707,7 +2960,9 @@ int engResampleUserTable(int k) {
 	for (int i = 0; i < n; i++) {
 		int idx = start + i;
 		if (idx >= SNIPMAX) idx -= SNIPMAX;
-		int m = ((int)gSnipL[idx] + (int)gSnipR[idx]) / 2;
+		int m = (((int)gSnipL[idx] + (int)gSnipR[idx]) / 2) * 4;
+		if (m > 32767) m = 32767;
+		if (m < -32768) m = -32768;
 		int a = m < 0 ? -m : m;
 		if (a > pk) pk = a;
 		gWavPcm[i] = (short)m;
@@ -2753,8 +3008,17 @@ int engExportWav(int bars, int soloTrk, int (*writeFn)(const void*, int, void*),
 	if (wasPlay) { gPos16 = wasPos; gDoneTo = wasDone; gPlaying = 1; }
 	return ok;
 }
-void engSampleTable(int k) { if (k >= 0 && k < NUTAB) { gRecTab = k; __sync_synchronize(); gRecN = 0; } }
-int engSampleState(void) { if (gRecDone) { gRecDone = 0; return 100; } return gRecN < 0 ? -1 : gRecN * 100 / RECN; }
+void engSampleTable(int k) { if (k >= 0 && k < NUTAB) { gRecPending = 0; gRecDone = 0; gRecTab = k; __sync_synchronize(); gRecN = 0; } }
+int engSampleState(void) {
+	if (gRecPending) {
+		gRecPending = 0;
+		__sync_synchronize();
+		userFromPcm(gRecTab, gRecBuf, RECN, 1);   // build user table + FFT mipmaps on UI thread (never on audio thread)
+		return 100;
+	}
+	if (gRecDone) { gRecDone = 0; return 100; }
+	return gRecN < 0 ? -1 : gRecN * 100 / RECN;
+}
 void engInit(float sampleRate) {
 	SR = sampleRate;
 	for (int i = 0; i <= SINN; i++) gSin[i] = mm_sin(2.f * PI * (float)i / SINN);
