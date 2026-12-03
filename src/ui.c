@@ -1443,6 +1443,10 @@ static void sessNew(void) {
 	engTransport(0); histBegin(); engSongDefault(&gSong); engSongFix();
 	gEdit = -1; gStepPg = 0; gKitSel = 0; markTake(); gMarkFlash = 0; toast("NEW SESSION (FUNC: UNDO)", 0); gMenu = MN_OFF; gChanged = 1;
 }
+static void sessDemo(void) {
+	engTransport(0); histBegin(); engSongDemo(&gSong); engSongFix();
+	gEdit = -1; gStepPg = 0; gKitSel = -1; markTake(); gMarkFlash = 0; toast("DEMO: DUB BUTTER (X TO PLAY)", 0); gMenu = MN_OFF; gChanged = 1;
+}
 static void sessRename(void) {
 	char b[16]; mm_str(b, 16, gSong.title, 0, 0);
 	if (platTextInput("SESSION NAME", b, 15)) { for (int i = 0; b[i]; i++) if (b[i] >= 'a' && b[i] <= 'z') b[i] -= 32; mm_str(gSong.title, 16, b, 0, 0); gChanged = 1; toast("NAME: ", gSong.title[0] ? gSong.title : "UNTITLED"); }
@@ -1561,6 +1565,7 @@ static int menuHit(int x, int y) {
 		return -1;
 	}
 	if (y >= SCRH - 24 && x < 100) return -2;   // BACK
+	if (gMenu == MN_LOAD && y >= SCRH - 24 && x >= MB_X + 102 && x < MB_X + MB_W) return -8;   // DEMO SESSION
 	if (y < 24 || y >= 24 + LIST_N * 23 || x >= MB_X + MB_W) return -1;
 	int i = gMenuTop + (y - 24) / 23;
 	int lim = gMenu == MN_WAV ? gWavN : NSESS;
@@ -1604,6 +1609,7 @@ static int menuInput(const UiIn* in) {   // the menu takes all input while it's 
 			else libSaveItem(0);
 		}
 		else if (hit == -7 && gMenu == MN_LIB) libDeleteItem(gMenuSel);
+		else if (hit == -8 && gMenu == MN_LOAD) sessDemo();
 		else if (hit <= -10 && hit > -10 - NLIB && gMenu == MN_LIB) {
 			gLibKind = -10 - hit;
 			gMenuSel = 0; gMenuTop = 0;
@@ -1632,6 +1638,7 @@ static int menuInput(const UiIn* in) {   // the menu takes all input while it's 
 			libRebuildView();
 		}
 	}
+	if (gMenu == MN_LOAD && (d & K_X)) sessDemo();
 	if (d & K_DDOWN) menuMove(1);
 	if (d & K_DUP) menuMove(-1);
 	if (gMenu != MN_MAIN && gMenu != MN_LIB && gMenu != MN_LIBTAG && (d & (K_DLEFT | K_DRIGHT))) menuMove(d & K_DLEFT ? -LIST_N : LIST_N);
@@ -1817,6 +1824,12 @@ static void drawMenu(u32* bot) { (void)bot;
 	{ int ty = 24, th = LIST_N * 23 - 2, bh = th * LIST_N / NSESS, by = ty + (th - bh) * gMenuTop / (NSESS - LIST_N);   // where the list is
 	  rect(MB_X + MB_W - 3, ty, 3, th, 0x1E2532); rect(MB_X + MB_W - 3, by, 3, bh, C_AMBER); }
 	rect(MB_X, SCRH - 24, 96, 20, C_PANEL); frame(MB_X, SCRH - 24, 96, 20, C_LINE); text7C(MB_X + 48, SCRH - 18, "BACK (B)", C_TEXT);
+	if (gMenu == MN_LOAD) {
+		int dx = MB_X + 102, dw = MB_W - 102;
+		rect(dx, SCRH - 24, dw, 20, mix(C_PANEL, C_AMBER, 0.35f));
+		frame(dx, SCRH - 24, dw, 20, C_AMBER);
+		text7C(dx + dw / 2, SCRH - 18, "DEMO: DUB BUTTER (X)", C_WHITE);
+	}
 }
 
 #include "cockpit.inc"

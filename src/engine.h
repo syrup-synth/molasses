@@ -251,6 +251,7 @@ void engInit(float sampleRate);
 void engSongFix(void);                        // after loading a song into gSong: convert / fill it in
 int engSongValid(const void* buf, int len);   // 1 = a song (of any version) engSongFix can take
 void engSongDefault(Song* s);
+void engSongDemo(Song* s);
 void engKitPreset(Song* s, int t, int kind);
 void engRender(short* outLR, int frames);           // interleaved stereo 16-bit
 void engRenderF(float* l, float* r, int frames);    // float, non-interleaved (web, tests)

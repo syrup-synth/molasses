@@ -2875,6 +2875,146 @@ void engSongDefault(Song* s) {
 	put(p, 7, 10, 84); p->s[7][10].note = 65;
 }
 
+static void demoHit(Song* s, int pat, int trk, int st, int vel, int note, int slide, int ratchet, int chance, int nudge, int gate) {
+	Step* d = &s->pat[pat].s[trk][st];
+	d->on = 1; d->vel = (u8)vel; d->note = (u8)note; d->slide = (u8)slide;
+	d->ratchet = (u8)(ratchet > 0 ? ratchet : 1); d->chance = (u8)chance; d->nudge = (s8)nudge; d->gate = (u8)gate;
+}
+static void demoLock(Song* s, int pat, int trk, int step, int par, float v) {
+	if (s->nlocks[pat] >= NLOCK) return;
+	int iv = (int)(v * 255.f + 0.5f);
+	if (iv < 0) iv = 0;
+	if (iv > 255) iv = 255;
+	Lock* l = &s->locks[pat][s->nlocks[pat]++];
+	l->trk = (u8)trk; l->step = (u8)step; l->par = (u8)par; l->val = (u8)iv;
+}
+void engSongDemo(Song* s) {   // Built-in 96 BPM C-minor dub-electro 14-bar demo session ("DUB BUTTER")
+	engSongDefault(s);
+	for (int p = 0; p < NPAT; p++) {
+		s->nlocks[p] = 0; s->patMute[p] = 0;
+		for (int t = 0; t < NTRK; t++) for (int i = 0; i < NSTEP; i++) {
+			Step* d = &s->pat[p].s[t][i];
+			mm_set(d, 0, sizeof(*d)); d->vel = 100; d->ratchet = 1; d->chance = 100;
+		}
+	}
+	mm_str(s->title, 16, "DUB BUTTER", 0, 0);
+	s->slot = 0;
+	s->m[M_BPM] = (96.f - 40.f) / 200.f; s->m[M_SWING] = 0.24f;
+	s->m[M_DLY] = 0.34f; s->m[M_DTIME] = 0.40f; s->m[M_DFB] = 0.48f;
+	s->m[M_VERB] = 0.44f; s->m[M_VSIZE] = 0.56f; s->m[M_VOL] = 0.85f;
+	s->x[X_TAPE] = 0.26f; s->x[X_VTONE] = 0.62f; s->x[X_VDIFF] = 0.68f; s->x[X_DTONE] = 0.58f;
+	s->xyTarget[0] = XYT_SMART; s->xyTarget[1] = XYT_SMART;
+	s->opt[OPT_RVLC] = 32; s->opt[OPT_SCALE] = 2; s->opt[OPT_KEY] = 0; s->opt[OPT_OCT] = 4; s->opt[OPT_EFXRT] = EFXRT_PAR;
+	s->fxSet = 1;
+	s->fx[FX_E1T] = 19.f / (float)(NEFX - 1); s->fx[FX_E1A] = 0.46f; s->fx[FX_E1B] = 0.55f; s->fx[FX_E1C] = 0.30f;   // ROOM
+	s->fx[FX_E2T] = 15.f / (float)(NEFX - 1); s->fx[FX_E2A] = 0.38f; s->fx[FX_E2B] = 0.48f; s->fx[FX_E2C] = 0.36f;   // PING PONG
+	s->fx[FX_SCD] = 0.50f; s->fx[FX_SCR] = 0.36f; s->fx[FX_MFILT] = 0.50f; s->fx[FX_MRES] = 0.25f; s->fx[FX_MCOMP] = 0.28f;
+	// Track routing & 303+808 bass layer
+	s->p[0][P_LEVEL] = 0.88f; s->p[0][P_DRIVE] = 0.24f; s->p[0][P_BUS] = 0.f; s->p[0][P_SCK] = 0.55f; s->p[0][P_SCDUCK] = 0.f;
+	s->p[1][P_LEVEL] = 0.82f; s->p[1][P_SEND] = 0.22f; s->p[1][P_BUS] = 0.5f; s->p[1][P_SCDUCK] = 0.f;
+	s->p[2][P_LEVEL] = 0.72f; s->p[2][P_SEND] = 0.58f; s->p[2][P_BUS] = 0.5f; s->p[2][P_SCDUCK] = 0.f;
+	s->p[3][P_LEVEL] = 0.62f; s->p[3][P_PAN] = 0.44f; s->p[3][P_SEND] = 0.14f; s->p[3][P_SCDUCK] = 0.f;
+	s->p[4][P_LEVEL] = 0.56f; s->p[4][P_PAN] = 0.58f; s->p[4][P_SEND] = 0.28f; s->p[4][P_SCDUCK] = 0.f;
+	mm_str(s->name[5], 8, "303SUB", 0, 0);
+	s->p[5][P_LEVEL] = 0.76f; s->p[5][P_TUNE] = (36.f - 24.f) / 72.f; s->p[5][P_SEND] = 0.06f; s->p[5][P_SCDUCK] = 0.65f;
+	s->p[5][P_BASS] = 0.54f; s->p[5][P_BWAVE] = 0.50f; s->p[5][P_BCUT] = 0.34f; s->p[5][P_BRES] = 0.64f;
+	s->p[5][P_BENV] = 0.58f; s->p[5][P_BDEC] = 0.40f; s->p[5][P_BACC] = 0.62f; s->p[5][P_GLIDE] = 0.38f; s->p[5][P_GATE] = 0.45f;
+	s->p[6][P_LEVEL] = 0.58f; s->p[6][P_PAN] = 0.60f; s->p[6][P_SEND] = 0.42f; s->p[6][P_BUS] = 1.f; s->p[6][P_SCDUCK] = 0.45f;
+	s->p[7][P_LEVEL] = 0.56f; s->p[7][P_PAN] = 0.42f; s->p[7][P_SEND] = 0.62f; s->p[7][P_BUS] = 1.f; s->p[7][P_SCDUCK] = 0.85f; s->p[7][P_M3] = 0.54f;
+	static const int EUC5[5] = {0, 3, 6, 9, 12};
+	static const int PA[5] = {60, 63, 67, 70, 62}, PB[5] = {67, 70, 72, 74, 70}, PC[5] = {72, 75, 79, 70, 74};
+	// P1: INTRO
+	demoHit(s, 0, 0, 0, 108, 0, 0, 1, 100, 0, 0); demoLock(s, 0, 0, 0, P_FCUT, 0.38f);
+	demoHit(s, 0, 2, 12, 86, 0, 0, 1, 100, 0, 0);
+	for (int i = 0; i < 16; i += 2) demoHit(s, 0, 3, i, (i % 4 == 0) ? 90 : 58, 0, 0, 1, 100, 0, 0);
+	demoHit(s, 0, 4, 14, 72, 0, 0, 1, 100, 0, 0);
+	demoHit(s, 0, 5, 0, 96, 60, 0, 1, 100, 0, 12); demoLock(s, 0, 5, 0, P_BCUT, 0.22f);
+	demoHit(s, 0, 5, 10, 84, 65, 0, 1, 100, 0, 8); demoLock(s, 0, 5, 10, P_BCUT, 0.25f);
+	for (int k = 0; k < 5; k++) { demoHit(s, 0, 6, EUC5[k], 72 + (k & 1) * 14, PA[k], 0, 1, 100, 0, 0); demoLock(s, 0, 6, EUC5[k], P_M5, 0.45f + 0.06f * (float)k); }
+	demoHit(s, 0, 7, 0, 88, 60, 0, 1, 100, 0, 0); demoLock(s, 0, 7, 0, P_M3, 0.42f);
+	demoHit(s, 0, 7, 10, 76, 65, 0, 1, 100, 0, 0); demoLock(s, 0, 7, 10, P_M3, 0.48f);
+	// P2: GROOVE A
+	demoHit(s, 1, 0, 0, 124, 0, 0, 1, 100, 0, 0); demoHit(s, 1, 0, 7, 98, 0, 0, 1, 100, 0, 0); demoHit(s, 1, 0, 10, 118, 0, 0, 1, 100, 0, 0);
+	demoHit(s, 1, 1, 4, 118, 0, 0, 1, 100, 0, 0); demoHit(s, 1, 1, 12, 122, 0, 0, 1, 100, 0, 0); demoHit(s, 1, 1, 15, 62, 0, 0, 1, 75, 10, 0);
+	demoHit(s, 1, 2, 12, 104, 0, 0, 1, 100, 0, 0);
+	for (int i = 0; i < 16; i += 2) demoHit(s, 1, 3, i, (i % 4 == 0) ? 106 : 68, 0, 0, 1, 100, 0, 0);
+	demoHit(s, 1, 3, 6, 94, 0, 0, 3, 100, 0, 0); demoHit(s, 1, 3, 13, 56, 0, 0, 1, 80, 14, 0);
+	demoHit(s, 1, 4, 14, 90, 0, 0, 1, 100, 0, 0);
+	demoHit(s, 1, 5, 0, 112, 60, 0, 1, 100, 0, 10); demoLock(s, 1, 5, 0, P_BCUT, 0.34f);
+	demoHit(s, 1, 5, 7, 96, 63, 0, 1, 100, 0, 6); demoLock(s, 1, 5, 7, P_BCUT, 0.42f);
+	demoHit(s, 1, 5, 10, 118, 65, 0, 1, 100, 0, 8); demoLock(s, 1, 5, 10, P_BCUT, 0.54f);
+	demoHit(s, 1, 5, 14, 92, 63, 1, 1, 100, 0, 6); demoLock(s, 1, 5, 14, P_BCUT, 0.40f);
+	for (int k = 0; k < 5; k++) { demoHit(s, 1, 6, EUC5[k], 76 + (k & 1) * 16, PA[k], 0, 1, 100, 0, 0); demoLock(s, 1, 6, EUC5[k], P_M2, 0.20f + 0.14f * (float)k); }
+	demoHit(s, 1, 7, 0, 94, 60, 0, 1, 100, 0, 0); demoLock(s, 1, 7, 0, P_M3, 0.54f);
+	demoHit(s, 1, 7, 10, 84, 65, 0, 1, 100, 0, 0); demoLock(s, 1, 7, 10, P_M3, 0.62f);
+	// P3: GROOVE B (turnaround + bar-2 snare fill)
+	demoHit(s, 2, 0, 0, 124, 0, 0, 1, 100, 0, 0); demoHit(s, 2, 0, 7, 98, 0, 0, 1, 100, 0, 0);
+	demoHit(s, 2, 0, 10, 118, 0, 0, 1, 100, 0, 0); demoHit(s, 2, 0, 14, 86, 0, 0, 1, 101 + COND_2_2, 0, 0);
+	demoHit(s, 2, 1, 4, 118, 0, 0, 1, 100, 0, 0); demoHit(s, 2, 1, 12, 122, 0, 0, 1, 100, 0, 0);
+	demoHit(s, 2, 1, 14, 72, 0, 0, 1, 101 + COND_2_2, 0, 0); demoHit(s, 2, 1, 15, 96, 0, 0, 2, 101 + COND_2_2, 0, 0);
+	demoHit(s, 2, 2, 12, 106, 0, 0, 1, 100, 0, 0);
+	for (int i = 0; i < 16; i += 2) demoHit(s, 2, 3, i, (i % 4 == 0) ? 108 : 72, 0, 0, 1, 100, 0, 0);
+	demoHit(s, 2, 3, 2, 84, 0, 0, 2, 101 + COND_2_2, 0, 0); demoHit(s, 2, 3, 6, 94, 0, 0, 3, 100, 0, 0);
+	demoHit(s, 2, 4, 14, 94, 0, 0, 1, 100, 0, 0);
+	demoHit(s, 2, 5, 0, 114, 60, 0, 1, 100, 0, 10); demoLock(s, 2, 5, 0, P_BCUT, 0.36f);
+	demoHit(s, 2, 5, 7, 98, 63, 0, 1, 100, 0, 6); demoLock(s, 2, 5, 7, P_BCUT, 0.46f);
+	demoHit(s, 2, 5, 10, 120, 55, 0, 1, 100, 0, 8); demoLock(s, 2, 5, 10, P_BCUT, 0.58f);
+	demoHit(s, 2, 5, 14, 100, 58, 1, 1, 100, 0, 6); demoLock(s, 2, 5, 14, P_BCUT, 0.48f);
+	for (int k = 0; k < 5; k++) { demoHit(s, 2, 6, EUC5[k], 80 + (k & 1) * 14, PB[k], 0, 1, 100, 0, 0); demoLock(s, 2, 6, EUC5[k], P_M5, 0.58f + 0.06f * (float)k); }
+	demoHit(s, 2, 7, 0, 96, 60, 0, 1, 100, 0, 0); demoLock(s, 2, 7, 0, P_M3, 0.58f);
+	demoHit(s, 2, 7, 10, 90, 67, 0, 1, 100, 0, 0); demoLock(s, 2, 7, 10, P_M3, 0.68f);
+	// P4: ACID DROP
+	demoHit(s, 3, 0, 0, 127, 0, 0, 1, 100, 0, 0); demoHit(s, 3, 0, 6, 94, 0, 0, 1, 100, 0, 0);
+	demoHit(s, 3, 0, 10, 122, 0, 0, 1, 100, 0, 0); demoHit(s, 3, 0, 13, 88, 0, 0, 1, 100, 0, 0);
+	demoHit(s, 3, 1, 4, 124, 0, 0, 1, 100, 0, 0); demoHit(s, 3, 1, 12, 126, 0, 0, 1, 100, 0, 0); demoHit(s, 3, 1, 15, 74, 0, 0, 1, 100, 8, 0);
+	demoHit(s, 3, 2, 4, 88, 0, 0, 1, 100, 0, 0); demoHit(s, 3, 2, 12, 114, 0, 0, 1, 100, 0, 0);
+	for (int i = 0; i < 16; i++) demoHit(s, 3, 3, i, (i % 4 == 0) ? 112 : (i % 2 == 0) ? 78 : 50, 0, 0, 1, 100, 0, 0);
+	demoHit(s, 3, 3, 6, 102, 0, 0, 3, 100, 0, 0); demoHit(s, 3, 3, 14, 96, 0, 0, 2, 100, 0, 0);
+	demoHit(s, 3, 4, 8, 82, 0, 0, 1, 100, 0, 0); demoHit(s, 3, 4, 14, 98, 0, 0, 1, 100, 0, 0);
+	demoHit(s, 3, 5, 0, 124, 60, 0, 1, 100, 0, 6); demoLock(s, 3, 5, 0, P_BCUT, 0.44f);
+	demoHit(s, 3, 5, 3, 108, 72, 1, 1, 100, 0, 4); demoLock(s, 3, 5, 3, P_BCUT, 0.72f);
+	demoHit(s, 3, 5, 6, 102, 63, 0, 1, 100, 0, 6); demoLock(s, 3, 5, 6, P_BCUT, 0.56f);
+	demoHit(s, 3, 5, 10, 126, 65, 0, 1, 100, 0, 6); demoLock(s, 3, 5, 10, P_BCUT, 0.78f);
+	demoHit(s, 3, 5, 12, 112, 67, 1, 1, 100, 0, 4); demoLock(s, 3, 5, 12, P_BCUT, 0.68f);
+	demoHit(s, 3, 5, 14, 118, 63, 1, 1, 100, 0, 6); demoLock(s, 3, 5, 14, P_BCUT, 0.60f);
+	for (int k = 0; k < 5; k++) { demoHit(s, 3, 6, EUC5[k], 86 + (k & 1) * 14, PC[k], 0, 1, 100, 0, 0); demoLock(s, 3, 6, EUC5[k], P_M5, 0.74f); }
+	demoHit(s, 3, 7, 0, 102, 60, 0, 1, 100, 0, 0); demoLock(s, 3, 7, 0, P_M3, 0.72f);
+	demoHit(s, 3, 7, 6, 82, 63, 0, 1, 100, 0, 0); demoLock(s, 3, 7, 6, P_M3, 0.66f);
+	demoHit(s, 3, 7, 10, 96, 65, 0, 1, 100, 0, 0); demoLock(s, 3, 7, 10, P_M3, 0.76f);
+	// P5: DUB BREAKDOWN
+	demoHit(s, 4, 0, 0, 110, 0, 0, 1, 100, 0, 0); demoLock(s, 4, 0, 0, P_FCUT, 0.42f);
+	demoHit(s, 4, 2, 8, 116, 0, 0, 1, 100, 0, 0); demoLock(s, 4, 2, 8, P_SEND, 0.92f);
+	demoHit(s, 4, 3, 0, 82, 0, 0, 1, 100, 0, 0); demoHit(s, 4, 3, 4, 62, 0, 0, 1, 100, 0, 0);
+	demoHit(s, 4, 3, 8, 86, 0, 0, 1, 100, 0, 0); demoHit(s, 4, 3, 12, 70, 0, 0, 2, 100, 0, 0);
+	demoHit(s, 4, 4, 14, 78, 0, 0, 1, 100, 0, 0);
+	demoHit(s, 4, 5, 0, 104, 60, 0, 1, 100, 0, 16); demoLock(s, 4, 5, 0, P_BCUT, 0.24f);
+	demoHit(s, 4, 5, 8, 94, 56, 0, 1, 100, 0, 12); demoLock(s, 4, 5, 8, P_BCUT, 0.28f);
+	demoHit(s, 4, 6, 3, 88, 67, 0, 1, 100, 0, 0); demoLock(s, 4, 6, 3, P_SEND, 0.78f);
+	demoHit(s, 4, 6, 9, 82, 70, 0, 1, 100, 0, 0); demoLock(s, 4, 6, 9, P_SEND, 0.82f);
+	demoHit(s, 4, 6, 13, 76, 63, 0, 1, 100, 0, 0); demoLock(s, 4, 6, 13, P_M5, 0.50f);
+	demoHit(s, 4, 7, 0, 96, 60, 0, 1, 100, 0, 0); demoLock(s, 4, 7, 0, P_M3, 0.48f); demoLock(s, 4, 7, 0, P_SEND, 0.85f);
+	demoHit(s, 4, 7, 8, 92, 65, 0, 1, 100, 0, 0); demoLock(s, 4, 7, 8, P_M3, 0.64f); demoLock(s, 4, 7, 8, P_SEND, 0.88f);
+	// P6: CLIMAX + TURNAROUND FILL
+	demoHit(s, 5, 0, 0, 126, 0, 0, 1, 100, 0, 0); demoHit(s, 5, 0, 7, 100, 0, 0, 1, 100, 0, 0); demoHit(s, 5, 0, 10, 120, 0, 0, 1, 100, 0, 0);
+	demoHit(s, 5, 1, 4, 120, 0, 0, 1, 100, 0, 0); demoHit(s, 5, 1, 12, 122, 0, 0, 1, 100, 0, 0);
+	demoHit(s, 5, 1, 13, 76, 0, 0, 1, 101 + COND_2_2, 0, 0); demoHit(s, 5, 1, 14, 96, 0, 0, 2, 101 + COND_2_2, 0, 0);
+	demoHit(s, 5, 1, 15, 120, 0, 0, 3, 101 + COND_2_2, 0, 0);
+	demoHit(s, 5, 2, 12, 112, 0, 0, 1, 100, 0, 0);
+	for (int i = 0; i < 16; i += 2) demoHit(s, 5, 3, i, (i % 4 == 0) ? 110 : 74, 0, 0, 1, 100, 0, 0);
+	demoHit(s, 5, 3, 6, 98, 0, 0, 3, 100, 0, 0); demoHit(s, 5, 4, 10, 88, 0, 0, 1, 100, 0, 0);
+	demoHit(s, 5, 5, 0, 118, 60, 0, 1, 100, 0, 8); demoLock(s, 5, 5, 0, P_BCUT, 0.48f);
+	demoHit(s, 5, 5, 7, 106, 63, 0, 1, 100, 0, 6); demoLock(s, 5, 5, 7, P_BCUT, 0.56f);
+	demoHit(s, 5, 5, 10, 122, 65, 0, 1, 100, 0, 6); demoLock(s, 5, 5, 10, P_BCUT, 0.64f);
+	demoHit(s, 5, 5, 14, 114, 67, 1, 1, 100, 0, 4); demoLock(s, 5, 5, 14, P_BCUT, 0.72f);
+	for (int k = 0; k < 5; k++) { demoHit(s, 5, 6, EUC5[k], 84 + (k & 1) * 14, PC[k], 0, 1, 100, 0, 0); demoLock(s, 5, 6, EUC5[k], P_M5, 0.68f); }
+	demoHit(s, 5, 7, 0, 98, 60, 0, 1, 100, 0, 0); demoLock(s, 5, 7, 0, P_M3, 0.68f);
+	demoHit(s, 5, 7, 10, 94, 67, 0, 1, 100, 0, 0); demoLock(s, 5, 7, 10, P_M3, 0.74f);
+	// Song Mode arrangement: 7 sections x 2 bars = 14 bars
+	static const u8 CP[7] = {0, 1, 2, 3, 4, 1, 5};
+	s->chainN = 7; s->chainLoop = 1; s->songOn = 1; s->curPat = 0;
+	for (int i = 0; i < 7; i++) { s->chainPat[i] = CP[i]; s->chainRep[i] = 1; }
+}
+
 static void patWiden6(Pattern* d, const Pattern6* o) {   // a MOL6 pattern: 32 steps without a note
 	mm_set(d, 0, sizeof(*d));
 	for (int t = 0; t < NTRK; t++) for (int i = 0; i < NSTEP; i++) {

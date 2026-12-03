@@ -237,5 +237,21 @@ int main(void) {
 	tap(236, 222); check(gFakeLibN[LIB_EFX] == 0, "SD Library: DEL removes on 2nd tap");
 	unsigned char junk[64]; memset(junk, 0xAB, sizeof(junk));
 	check(!engLibApply(LIB_PATCH, 0, junk, sizeof(junk)) && !engLibApply(LIB_KIT, 0, junk, sizeof(junk)) && !engLibApply(LIB_PAT, 0, junk, sizeof(junk)) && !engLibApply(LIB_EFX, 0, junk, sizeof(junk)), "SD Library: rejects invalid files cleanly");
+	// Built-in Demo Session ("DUB BUTTER") from LOAD menu
+	press(K_B);                                // close SD LIBRARY menu first
+	openMenu(); tap(ITEM(4));                  // LOAD A SESSION
+	tap(180, 226);                             // tap "DEMO: DUB BUTTER (X)" button
+	float demoPk = 0.f; int demoClip = 0;
+	engTransport(1);
+	for (int k = 0; k < 20; k++) {
+		engRenderF(L, R, 2048);
+		for (int i = 0; i < 2048; i++) {
+			float a = fabsf(L[i]) > fabsf(R[i]) ? fabsf(L[i]) : fabsf(R[i]);
+			if (a > demoPk) demoPk = a;
+			if (a >= 0.999f) demoClip++;
+		}
+	}
+	engTransport(0);
+	check(!strcmp(gSong.title, "DUB BUTTER") && gSong.songOn && gSong.chainN == 7 && demoPk > 0.15f && demoClip == 0, "Built-in DEMO session (DUB BUTTER) loads & renders cleanly");
 	return fails != 0;
 }
