@@ -293,6 +293,7 @@ void engAudition(int t, float vel);
 void engAuditionNote(int t, float vel, int note, int slide);   // play a note (0 = the track's pitch); slide = legato into it
 void engNoteOff(int t);   // let go of the track's live note (the 303 layer holds while a pad is held)
 void engTransport(int play);                         // 1 = play from the top, 0 = stop
+void engPanic(void);                                 // silence all voices, latches, snip/stutter, and FX tails
 void engPatternQueue(int p);
 void engFmtParam(int idx, float v, char* out, int n);
 void engFmtMaster(int idx, float v, char* out, int n);

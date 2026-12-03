@@ -691,7 +691,7 @@ static void drawKits(void) {
 		int i = gKitPg * 21 + k; if (i > NKIT) break;
 		int x = (k % 7) * 45 + 3, y = KB_Y + (k / 7) * 19, on = i == gKitSel;
 		rect(x, y, 43, 17, on ? mix(C_BG, C_AMBER, 0.45f) : C_PANEL); frame(x, y, 43, 17, on ? C_AMBER : C_LINE);
-		textFitC(x + 22, y + 5, 39, i ? KIT_NAMES[i - 1] : "BUTTER", on ? C_WHITE : C_TEXT);
+		textFitC(x + 21, y + 5, 41, i ? KIT_NAMES[i - 1] : "BUTTER", on ? C_WHITE : C_TEXT);
 	}
 	text7(4, BB_Y - 10, "BEATS: TAP TO LOAD", C_DIM);
 	if (nbp > 1) { char pg[8] = {'<', ' ', (char)('1' + gBeatPg), '/', (char)('0' + nbp), ' ', '>', 0};

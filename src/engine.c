@@ -2001,7 +2001,19 @@ static void inputRun(int n, int ducked) {
 	}
 	gInMeter = gInPk;
 }
+static volatile int gPanicReq;
 static void renderChunk(float* l, float* r, int n) {
+	if (gPanicReq) {
+		gPanicReq = 0;
+		mm_set(gV, 0, sizeof(gV));
+		fxInit();
+		for (int t = 0; t < NTRK; t++) {
+			gAud[t] = 0;
+			gAudHold[t] = 0;
+			gNoteOff[t] = 0;
+			gPress[t] = 0;
+		}
+	}
 	mm_set(gBusL, 0, sizeof(float) * n); mm_set(gBusR, 0, sizeof(float) * n); mm_set(gSend, 0, sizeof(float) * n);
 	for (int b = 0; b < 2; b++) { mm_set(gBus2L[b], 0, sizeof(float) * n); mm_set(gBus2R[b], 0, sizeof(float) * n); }
 	mm_set(gKeyBuf, 0, sizeof(float) * n);
@@ -2158,6 +2170,26 @@ void engTransport(int play) {
 	if (play) { gPos16 = 0; gDoneTo = 0; gRunSeed++; if (gQueuedPat >= 0) { gSong.curPat = gQueuedPat; gQueuedPat = -1; } songStart(); gPlaying = 1; }
 	else gPlaying = 0;
 }
+void engPanic(void) {
+	gCountReq = -1;
+	gPlaying = 0;
+	gSnipOn = 0;
+	gStutLen = 0;
+	gRptMask = 0;
+	gFill = 0;
+	gPerfFilt = 0;
+	gVari = 1.f;
+	for (int t = 0; t < NTRK; t++) {
+		gAud[t] = 0;
+		gAudHold[t] = 0;
+		gNoteOff[t] = 1;
+		gPress[t] = 0;
+		gStutStep[t] = -1;
+	}
+	__sync_synchronize();
+	gPanicReq = 1;
+	__sync_synchronize();
+}
 void engPatternQueue(int p) { if (p < 0 || p >= NPAT) return; if (gPlaying) gQueuedPat = p; else gSong.curPat = p; }
 
 // ---------------------------------------------------------------- kit and default song
@@ -2173,7 +2205,7 @@ static const float KIT[8][NP5] = {
 	/* PERC  */ {0.28f, 0.50f, 0.80f, 0.25f, 0.45f, 0.75f, 0.75f, 0.55f,  0.55f, 0.15f, 0.15f, 0.50f, 0.30f, 0.30f, 0.30f, 0.20f,  0.00f, 0.10f, 0.50f, 0.00f, 0.0000f, 0.00f, 1.00f, 0.00f,  0.70f, 0.68f, 0.45f, 0.00f, 0.60f, 15.f / 31, 0.50f, 0.60f},
 	/* ZAP   */ {0.71f, 0.60f, 0.90f, 0.55f, 0.50f, 0.80f, 0.50f, 0.80f,  0.45f, 0.85f, 0.55f, 0.70f, 0.50f, 0.50f, 0.00f, 0.40f,  0.00f, 0.10f, 0.50f, 0.00f, 0.0000f, 0.00f, 0.75f, 0.30f,  0.75f, 0.50f, 0.50f, 0.00f, 0.60f, 15.f / 31, 0.50f, 0.70f},
 };
-static const char* KITN[8] = {"KICK", "SNARE", "CLAP", "CHAT", "OHAT", "TOM", "PERC", "ZAP"};
+static const char* KITN[8] = {"KICK", "SNARE", "CLAP", "CHAT", "OHAT", "SUB8", "PLUCK", "CHORD"};
 
 static void colorDefault(float* x, float* dtype) {   // the COLOR page as a MOL3 song had it: everything off, the old tones
 	for (int i = 0; i < NX; i++) x[i] = 0;
@@ -2221,12 +2253,71 @@ static void drumRowDefault(float* p, int t) {   // DRUM layer off, the kit's dru
 	p[P_PENV] = 0.5f; p[P_PDEC] = 0.5402f; p[P_SDEC] = 0.5f; p[P_STONE] = 0.5f; p[P_SDRV] = 0;
 	bassRowDefault(p); seqRowDefault(p);
 }
+static void setMac(float* q, int st, const float m[8], float adec) {
+	q[P_STRUCT] = (float)st / (float)(NSTRUCT - 1);
+	for (int k = 0; k < 8; k++) q[P_M1 + k] = m[k];
+	q[P_ADEC] = adec;
+}
 void engKitPreset(Song* s, int t, int kind) {
 	for (int k = 0; k < NP5; k++) s->p[t][k] = KIT[kind][k];
 	drumRowDefault(s->p[t], kind);
-	{ static const int R5[5] = {9, 8, 7, 6, 5}; float* q = s->p[t];   // this table keeps the old LEN (of 32) and RATE (of 5)
+	float* q = s->p[t];
+	{ static const int R5[5] = {9, 8, 7, 6, 5};   // this table keeps the old LEN (of 32) and RATE (of 5)
 	  q[P_LEN] = (float)pstep(q[P_LEN], NSTEP7) / (float)(NSTEP - 1); q[P_RATE] = (float)R5[pstep(q[P_RATE], 5)] / (float)(NRATE - 1);
 	  q[P_TABLE] = (float)pstep(q[P_TABLE], NTAB8) / (float)(NTAB - 1); }
+	// Butter default kit: modern dual-WT, Tick shapes, Sound Structures, WT FREE & 4D vel/pressure mods
+	switch (kind & 7) {
+	case 0:   // KICK: layered punch + OSC 2 FM harmonics + PULSE tick + LPF env + V.THRS drive
+		q[P_O2] = 0.28f; q[P_O2TAB] = 52.f / (NTAB - 1); q[P_O2POS] = 0.35f; q[P_O2DEC] = 0.22f; q[P_O2SMODE] = 14.f / 15.f;
+		q[P_TICK] = 0.28f; q[P_TTYPE] = 1.f / 4.f; q[P_TTONE] = 0.45f; q[P_TDEC] = 0.18f;
+		q[P_FTYPE] = 1.f / 7.f; q[P_FCUT] = 0.68f; q[P_FRES] = 0.22f; q[P_FENV] = 0.72f; q[P_FDEC] = 0.24f;
+		q[P_VTHRS] = 0.45f; q[P_V1D] = 15.f / 65.f; q[P_V1A] = 0.76f;
+		break;
+	case 1:   // SNARE: layered body + OSC 2 FD DUAL crack + PINK noise + BURST tick + PEQ presence + 4D mods
+		q[P_NTYPE] = 1.f / 4.f;
+		q[P_O2] = 0.40f; q[P_O2TAB] = 19.f / (NTAB - 1); q[P_O2POS] = 0.35f; q[P_O2SEMI] = (24.f + 7.f) / 48.f; q[P_O2DEC] = 0.22f;
+		q[P_TICK] = 0.34f; q[P_TTYPE] = 3.f / 4.f; q[P_TTONE] = 0.62f; q[P_TDEC] = 0.16f;
+		q[P_FTYPE] = 6.f / 7.f; q[P_FCUT] = 0.65f; q[P_FRES] = 0.30f; q[P_FGAIN] = 0.72f; q[P_FENV] = 0.68f; q[P_FDEC] = 0.25f;
+		q[P_V1D] = 6.f / 65.f; q[P_V1A] = 0.74f; q[P_P1D] = 11.f / 65.f; q[P_P1A] = 0.76f; q[P_ASPD] = 0.25f;
+		break;
+	case 2: { // CLAP: stereo CLAP BURST + V.THRS spread
+		static const float m[8] = {0.50f, 0.25f, 0.58f, 0.48f, 0.42f, 0.44f, 0.14f, 0.64f};
+		setMac(q, S_CLAP, m, 0.66f);
+		q[P_TUNE] = (48.f - 24.f) / 72.f; q[P_LEVEL] = 0.78f;
+		q[P_VTHRS] = 0.40f; q[P_V1D] = 26.f / 65.f; q[P_V1A] = 0.75f;
+		break; }
+	case 3: { // CHAT: FM HAT w/ FREE scan + subtle DRIFT + vel->HPF
+		static const float m[8] = {0.64f, 0.72f, 0.14f, 0.78f, 0.34f, 0.10f, 0.42f, 0.60f};
+		setMac(q, S_FMHAT, m, 0.50f);
+		q[P_TUNE] = (64.f - 24.f) / 72.f; q[P_LEVEL] = 0.62f; q[P_WTFREE] = 1.f; q[P_DRIFT] = 0.10f;
+		q[P_V1D] = 22.f / 65.f; q[P_V1A] = 0.70f;
+		break; }
+	case 4: { // OHAT: 6-square CYMBAL 6 w/ FREE scan + choke A + pressure->sizzle
+		static const float m[8] = {0.70f, 0.64f, 0.76f, 0.36f, 0.28f, 0.46f, 0.34f, 0.14f};
+		setMac(q, S_CYMB6, m, 0.62f);
+		q[P_TUNE] = (64.f - 24.f) / 72.f; q[P_LEVEL] = 0.58f; q[P_WTFREE] = 1.f;
+		q[P_P1D] = 25.f / 65.f; q[P_P1A] = 0.80f; q[P_ASPD] = 0.30f;
+		break; }
+	case 5: { // SUB8: gliding 808 SUB + vel->sat + pressure->LPF cut
+		static const float m[8] = {0.42f, 0.25f, 0.30f, 0.16f, 0.22f, 0.40f, 0.56f, 0.20f};
+		setMac(q, S_808, m, 0.48f);
+		q[P_TUNE] = (36.f - 24.f) / 72.f; q[P_LEVEL] = 0.76f; q[P_SEND] = 0.06f; q[P_ACURV] = 0.40f; q[P_ACLIP] = 0.22f;
+		q[P_V1D] = 21.f / 65.f; q[P_V1A] = 0.76f; q[P_P1D] = 25.f / 65.f; q[P_P1A] = 0.82f; q[P_ASPD] = 0.35f;
+		break; }
+	case 6: { // PLUCK: WT PLUCK (HARMONIC) w/ FREE scan + DRIFT + vel->cut + pressure->scan
+		static const float m[8] = {0.32f, 0.30f, 0.52f, 0.28f, 0.66f, 0.56f, 0.45f, 0.35f};
+		setMac(q, S_WPLUCK, m, 0.50f);
+		q[P_TABLE] = 3.f / (NTAB - 1); q[P_TUNE] = (60.f - 24.f) / 72.f; q[P_LEVEL] = 0.64f; q[P_WTFREE] = 1.f; q[P_DRIFT] = 0.12f;
+		q[P_V1D] = 23.f / 65.f; q[P_V1A] = 0.74f; q[P_P1D] = 20.f / 65.f; q[P_P1A] = 0.82f; q[P_ASPD] = 0.28f;
+		break; }
+	case 7: { // CHORD: warm Min7 POLY CHORD (MO TRI-SIN) + delayed 2nd mod target + pressure->cutoff
+		static const float m[8] = {0.42f, 0.38f, 0.62f, 0.20f, 0.04f, 0.38f, 0.28f, 0.52f};
+		setMac(q, S_CHORD, m, 0.54f);
+		q[P_TABLE] = 43.f / (NTAB - 1); q[P_TUNE] = (48.f - 24.f) / 72.f; q[P_LEVEL] = 0.58f; q[P_SEND] = 0.52f;
+		q[P_MDEL] = 0.22f; q[P_MDEST2] = 2.f / (float)NMDEST; q[P_MAMT2] = 0.72f; q[P_MDEC] = 0.48f;
+		q[P_V1D] = 21.f / 65.f; q[P_V1A] = 0.72f; q[P_P1D] = 21.f / 65.f; q[P_P1A] = 0.86f; q[P_ASPD] = 0.40f;
+		break; }
+	}
 	mm_str(s->name[t], 8, KITN[kind], 0, 0);
 }
 
@@ -2236,21 +2327,28 @@ void engSongDefault(Song* s) {
 	mm_set(s, 0, sizeof(*s)); s->magic = SONG_MAGIC;
 	for (int t = 0; t < NTRK; t++) engKitPreset(s, t, t);
 	for (int p = 0; p < NPAT; p++) for (int t = 0; t < NTRK; t++) for (int i = 0; i < NSTEP; i++) { Step* st = &s->pat[p].s[t][i]; st->vel = 100; st->ratchet = 1; st->chance = 100; }
-	s->m[M_BPM] = (92.f - 40.f) / 200.f; s->m[M_SWING] = 0.18f; s->m[M_DLY] = 0.32f; s->m[M_DTIME] = 0.4f; s->m[M_DFB] = 0.45f;
-	s->m[M_VERB] = 0.5f; s->m[M_VSIZE] = 0.55f; s->m[M_VOL] = 0.85f;
-	engColorDefault(s); optDefault(s); fxDefault(s); s->x[X_TAPE] = 0.2f; s->xyTarget[0] = XYT_POS; s->xyTarget[1] = XYT_TUNE; s->tc = TC_16; s->tcStrength = 100;
-	// pattern 1: a starting groove, so PLAY makes a beat
+	s->m[M_BPM] = (92.f - 40.f) / 200.f; s->m[M_SWING] = 0.20f; s->m[M_DLY] = 0.30f; s->m[M_DTIME] = 0.4f; s->m[M_DFB] = 0.42f;
+	s->m[M_VERB] = 0.48f; s->m[M_VSIZE] = 0.52f; s->m[M_VOL] = 0.85f;
+	engColorDefault(s); optDefault(s); fxDefault(s); s->opt[OPT_RVLC] = 25;
+	s->x[X_TAPE] = 0.22f; s->xyTarget[0] = XYT_POS; s->xyTarget[1] = XYT_TUNE; s->tc = TC_16; s->tcStrength = 100;
+	// pattern 1: Butter starting groove with sliding 808 sub, evolving hats, polymetric pluck & poly chords
 	Pattern* p = &s->pat[0];
-	put(p, 0, 0, 120); put(p, 0, 7, 90); put(p, 0, 10, 110);
-	put(p, 1, 4, 115); put(p, 1, 12, 118); put(p, 1, 15, 60);
-	put(p, 2, 12, 100);
-	for (int i = 0; i < 16; i += 2) put(p, 3, i, i % 4 ? 70 : 105);
-	put(p, 3, 13, 55); p->s[3][13].nudge = 12;
+	put(p, 0, 0, 122); put(p, 0, 7, 92); put(p, 0, 10, 114);
+	put(p, 1, 4, 118); put(p, 1, 12, 120); put(p, 1, 15, 58);
+	put(p, 2, 12, 102);
+	for (int i = 0; i < 16; i += 2) put(p, 3, i, i % 4 ? 72 : 106);
+	put(p, 3, 6, 92); p->s[3][6].ratchet = 3;
+	put(p, 3, 13, 56); p->s[3][13].nudge = 12;
 	put(p, 4, 14, 90);
-	put(p, 5, 11, 85);
-	put(p, 6, 3, 80); put(p, 6, 9, 70); p->s[6][9].lock[L_POS] = 230;
-	put(p, 6, 6, 60); p->s[6][6].chance = 50;
-	put(p, 3, 6, 90); p->s[3][6].ratchet = 3;
+	put(p, 5, 0, 105); p->s[5][0].note = 60;
+	put(p, 5, 7, 94); p->s[5][7].note = 63;
+	put(p, 5, 10, 108); p->s[5][10].note = 65;
+	put(p, 5, 14, 92); p->s[5][14].note = 63; p->s[5][14].slide = 1;
+	put(p, 6, 3, 82); put(p, 6, 6, 64); p->s[6][6].chance = 50;
+	put(p, 6, 9, 76); p->s[6][9].lock[L_POS] = 230;
+	put(p, 6, 11, 80); p->s[6][11].note = 67;
+	put(p, 7, 0, 92); p->s[7][0].note = 60;
+	put(p, 7, 10, 84); p->s[7][10].note = 65;
 }
 
 static void patWiden6(Pattern* d, const Pattern6* o) {   // a MOL6 pattern: 32 steps without a note

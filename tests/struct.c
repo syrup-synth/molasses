@@ -7,7 +7,7 @@ static float L[80000], R[80000];
 static int bad;
 extern long gHitLog[256]; extern float gHitVel[256]; extern int gHitN;
 static void check(int ok, const char* what) { printf("%-52s %s\n", what, ok ? "ok" : "FAIL"); bad += !ok; }
-static void clean808(void) { engStructPick(0, 2); float* q = gSong.p[0]; q[P_M1] = 1.f; q[P_M1 + 2] = 0; q[P_M1 + 3] = 0; q[P_M1 + 5] = 0; q[P_M1 + 6] = 1.f; q[P_TABLE] = 0; q[P_POS] = 0; }
+static void clean808(void) { engStructPick(0, 2); float* q = gSong.p[0]; q[P_M1] = 1.f; q[P_M1 + 2] = 0; q[P_M1 + 3] = 0; q[P_M1 + 5] = 0; q[P_M1 + 6] = 1.f; q[P_TABLE] = 0; q[P_POS] = 0; q[P_TICK] = 0; q[P_DRIVE] = 0; q[P_FTYPE] = 0; q[P_V1D] = 0; q[P_VTHRS] = 0; }
 static void fresh(void) { gSong.magic = 0; engInit(32728); gSong.m[M_DLY] = 0; gSong.m[M_VERB] = 0; gSong.m[M_VOL] = 1; }
 static float peak(int a, int b) { float p = 0; for (int i = a; i < b; i++) { float x = fabsf(L[i]); if (x > p) p = x; } return p; }
 static int allFinite(int n) { for (int i = 0; i < n; i++) if (!isfinite(L[i]) || !isfinite(R[i])) return 0; return 1; }
