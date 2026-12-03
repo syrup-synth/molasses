@@ -771,6 +771,7 @@ typedef struct {
 	// MOLA: live mod offsets (mod envelope + pressure), the Sound Structure, its ADR amp envelope, glide
 	int trk, pDst[2]; float pAmt[2], lo[NLT];
 	float panB, levB, drvB, scanB, scan2B, mT, mB, mL;
+	float levL, panL, sndL, sendB, dgl, dgr, dsend;   // MIX: the track's fader / pan / send when the note began; ramps toward the live values
 	int stt; float mac[8], macB[8], stF, sk[24], sph[8], sinc[8], se[8], sc[8], sz[8], sprev[2];
 	int sbLeft, sbCnt; unsigned sbAt; float sbGap, sbRnd;
 	float aE, aInc, aDecC, aSh, aShP, aCurv, clip, relT; int aSt;
@@ -950,7 +951,7 @@ static inline float syRun(Voice* v) {   // one output sample: the synth read at 
 static inline void syCtrl(Voice* v) {   // the read rate: TUNE, plus P.ENV falling away over P.DEC (real time)
 	Syr* s = &v->sy; float semi = s->tune;
 	if (s->penv != 0) semi += s->penv * sexp(-((float)v->t / SR) / s->ptau);
-	float vp = (gSong.opt[OPT_VARIP] & 1) ? clampf(gVari, 0.5f, 2.f) : 1.f;
+	float vp = 1.f;   // TAPE VariSpeed bends the whole output (tapeOut), not the voices
 	s->inc = mm_exp2(semi * (1.f / 12.f)) * vp * (SYR_SR / SR);
 }
 
@@ -980,7 +981,7 @@ static void bassCtrl(Voice* v) {   // control rate: glide, the filter's cutoff f
 	b->g = 1.f - sexp(-2.f * PI * hz / SR);
 	float hn = b->g / (2.f - b->g); b->hn2 = hn * hn; b->hn = hn;
 	b->f = 2.f * mm_sin(PI * hz / SR * 0.5f); b->q = 1.9f - b->res * 1.85f;
-	float vp = (gSong.opt[OPT_VARIP] & 1) ? clampf(gVari, 0.5f, 2.f) : 1.f;
+	float vp = 1.f;   // TAPE VariSpeed bends the whole output (tapeOut), not the voices
 	float bhz = b->hz * vp;
 	b->inc[0] = bhz * 1.0032f / SR; b->inc[1] = bhz * 0.9968f / SR; b->inc[2] = bhz / SR;   // two voices, 11 cents apart
 }
@@ -1091,7 +1092,7 @@ static void voiceCtrl(Voice* v) {
 		}
 	}
 	if (v->glOff != 0) { v->glOff *= v->glC; if (v->glOff < 0.01f && v->glOff > -0.01f) v->glOff = 0; }
-	float vp = (gSong.opt[OPT_VARIP] & 1) ? clampf(gVari, 0.5f, 2.f) : 1.f;
+	float vp = 1.f;   // TAPE VariSpeed bends the whole output (tapeOut), not the voices
 	float f = v->base * vp * mm_exp2((v->drop * v->ep + lo[0] * 48.f + v->glOff) * (1.f / 12.f));
 	if (f > SR * 0.45f) f = SR * 0.45f;
 	v->incB = f / SR; v->incW = f * v->woct / SR;
@@ -1106,7 +1107,14 @@ static void voiceCtrl(Voice* v) {
 	v->mT = clampf(1.f + lo[13] * 2.f, 0, 3); v->mB = clampf(1.f + lo[17], 0, 2); v->mL = clampf(1.f + lo[15], 0, 2);
 	if (lo[6] != 0) { float fc = v->ncolor * mm_exp2(lo[6] * 4.f); if (fc > SR * 0.3f) fc = SR * 0.3f; v->nf = 2.f * sinT(fc / (4.f * SR)); }
 	if (lo[14] != 0) { v->drv = clampf(v->drvB + lo[14], 0, 1); v->drvG = 1.f + v->drv * v->drv * 14.f; }
-	if (lo[16] != 0) { float pan = clampf(v->panB + lo[16], 0, 1); v->gl = v->levB * sinT(0.25f * (1.f - pan)) * 1.414f; v->gr = v->levB * sinT(0.25f * pan) * 1.414f; }
+	{   // MIX: a fader / pan / send moved while the note sounds takes over (a step's lock holds until then); glide, no steps
+		const float* LP = gSong.p[v->trk];
+		if (LP[P_LEVEL] != v->levL) { v->levL = LP[P_LEVEL]; v->levB = v->levL * v->levL * 1.3f; }
+		if (LP[P_PAN] != v->panL) { v->panL = LP[P_PAN]; v->panB = v->panL; }
+		if (LP[P_SEND] != v->sndL) { v->sndL = LP[P_SEND]; v->sendB = v->sndL * v->sndL; }
+		float pan = clampf(v->panB + lo[16], 0, 1), tl = v->levB * sinT(0.25f * (1.f - pan)) * 1.414f, tr = v->levB * sinT(0.25f * pan) * 1.414f;
+		v->dgl = (tl - v->gl) * (1.f / CTRL); v->dgr = (tr - v->gr) * (1.f / CTRL); v->dsend = (v->sendB - v->send) * (1.f / CTRL);
+	}
 	if (v->ftype) {   // the filter: cutoff from its knob, its envelope, key tracking and the mod envelope (in octaves)
 		float fe = envStep(&v->fe, &v->fStage, v->fAtkInc, v->fDecC);
 		float fc = 20.f * mm_exp2(v->fcut * 9.966f + fe * v->fenvAmt + v->fkey * v->keyNote * (1.f / 12.f) + lo[5] * 8.f);
@@ -1227,7 +1235,8 @@ static void voiceStart(int t, float vel, const Step* st, int si) {
 	}
 	{   // MOLA: the live-mod bases, pressure's live targets, the Sound Structure and its AMP envelope
 		v->trk = t; v->mT = v->mB = v->mL = 1.f; v->mLoop = pstep(P[P_MLOOP], 2);
-		v->panB = P[P_PAN]; v->levB = P[P_LEVEL] * P[P_LEVEL] * 1.3f; v->drvB = v->drv; v->scanB = v->scan; v->scan2B = v->scan2;
+		v->panB = P[P_PAN]; v->levB = P[P_LEVEL] * P[P_LEVEL] * 1.3f;
+		v->levL = gSong.p[t][P_LEVEL]; v->panL = gSong.p[t][P_PAN]; v->sndL = gSong.p[t][P_SEND]; v->sendB = v->send; v->dgl = v->dgr = v->dsend = 0; v->drvB = v->drv; v->scanB = v->scan; v->scan2B = v->scan2;
 		for (int k = 0; k < 2; k++) { int d = pstep(P[k ? P_P2D : P_P1D], NMT); v->pDst[k] = d >= 1 && d <= NLT ? d - 1 : -1; v->pAmt[k] = (P[k ? P_P2A : P_P1A] - 0.5f) * 2.f; }
 		v->relT = 0.03f * mm_exp2(P[P_AREL] * 7.4f) * relM; v->clip = P[P_ACLIP];
 		v->stt = pstep(P[P_STRUCT], NSTRUCT);
@@ -1406,6 +1415,7 @@ static void voiceRun(Voice* v, int off, int n) {
 		float yl = y, yr = y; if (v->stt) { float sd = v->sSide * v->vel * v->fade * v->mL; yl += sd; yr -= sd; }   // a structure's stereo (SPREAD, PAN ..)
 		if (gCurBus) { gBus2L[gCurBus - 1][i] += yl * v->gl; gBus2R[gCurBus - 1][i] += yr * v->gr; } else { gBusL[i] += yl * v->gl; gBusR[i] += yr * v->gr; }
 		if (!(gSong.opt[OPT_EFXRT] == EFXRT_SPLIT && gCurBus == 2) && gMuteBus != 3 && gMuteBus != 4) gSend[i] += y * v->send;
+		v->gl += v->dgl; v->gr += v->dgr; v->send += v->dsend;
 		v->t++;
 	}
 	float lvl = v->stt ? (v->aSt ? v->aE : 1.f) + v->aT * v->lT : v->aW * v->lW + v->aB * v->lB + v->aN * v->lN + v->aC * v->lC + v->aO2 * v->lO2 + v->aT * v->lT;
@@ -1650,15 +1660,31 @@ void engFmtFx(int i, float v, char* o) {
 }
 // the master filter (MFX): one knob, low-pass to the left of centre, high-pass to the right
 static float gMfIc[2][2];
+static float gSmDly = -1, gSmFbk, gSmVerb, gSmVol;   // the master levels, glided (~20 ms) so live moves never zipper
+static float gMfC = 0.f, gMfRes = -1.f;   // the master filter's smoothed control (-0.5 LP .. 0 off .. +0.5 HP) and resonance
 static void mfxFilter(float* L, float* R, int n) {
 	float v = gSong.fx[FX_MFILT]; { float pf = gPerfFilt; if (pf > 0.06f || pf < -0.06f) v = pf > 0 ? 0.52f + (pf - 0.06f) / 0.94f * 0.4f : 0.48f + (pf + 0.06f) / 0.94f * 0.42f; }   // the circle pad wins while it's pushed
-	if (v > 0.48f && v < 0.52f) return;
-	int hp = v > 0.5f; float fc = hp ? 20.f * mm_exp2((v - 0.52f) / 0.48f * 9.f) : 20000.f * mm_exp2(-(0.48f - v) / 0.48f * 9.f);
-	if (fc > SR * 0.45f) fc = SR * 0.45f;
-	float g = tanTurns(fc / (2.f * SR)), k = 2.f - 1.9f * gSong.fx[FX_MRES], a1 = 1.f / (1.f + g * (g + k)), a2 = g * a1, a3 = g * a2;
-	for (int c = 0; c < 2; c++) { float* X = c ? R : L; float* ic = gMfIc[c];
-		for (int i = 0; i < n; i++) { float x = X[i], v3 = x - ic[1], v1 = a1 * ic[0] + a2 * v3, v2 = ic[1] + a2 * ic[0] + a3 * v3; ic[0] = 2.f * v1 - ic[0]; ic[1] = 2.f * v2 - ic[1];
-			X[i] = hp ? x - k * v1 - v2 : v2; } }
+	float tc = v - 0.5f, tres = gSong.fx[FX_MRES];
+	if (gMfRes < 0) gMfRes = tres;
+	if (tc > -0.02f && tc < 0.02f && gMfC > -0.0005f && gMfC < 0.0005f) { gMfC = 0; gMfIc[0][0] = gMfIc[0][1] = gMfIc[1][0] = gMfIc[1][1] = 0; return; }   // off, and settled
+	// glide the control (~25 ms) so a sweep never steps; through the centre it fades to dry, so LP <-> HP never clicks
+	float sk = 1.f - mm_exp2(-1.4427f / (0.025f * SR));
+	float g = 0, k = 2, a1 = 1, a2 = 0, a3 = 0, wet = 0; int hp = 0;
+	for (int i = 0; i < n; i++) {
+		if ((i & 7) == 0) {   // the coefficients, every 8 samples
+			for (int s8 = 0; s8 < 8; s8++) { gMfC += (tc - gMfC) * sk; gMfRes += (tres - gMfRes) * sk; }
+			float c = gMfC; hp = c > 0; float a = c < 0 ? -c : c;
+			wet = a >= 0.02f ? 1.f : a * 50.f;
+			float vv = c + 0.5f;
+			float fc = hp ? 20.f * mm_exp2((vv - 0.52f) / 0.48f * 9.f) : 20000.f * mm_exp2(-(0.48f - vv) / 0.48f * 9.f);
+			if (a < 0.02f) fc = hp ? 20.f : 20000.f;
+			if (fc > SR * 0.45f) fc = SR * 0.45f;
+			g = tanTurns(fc / (2.f * SR)); k = 2.f - 1.9f * gMfRes; a1 = 1.f / (1.f + g * (g + k)); a2 = g * a1; a3 = g * a2;
+		}
+		for (int c = 0; c < 2; c++) { float* X = c ? R : L; float* ic = gMfIc[c];
+			float x = X[i], v3 = x - ic[1], v1 = a1 * ic[0] + a2 * v3, v2 = ic[1] + a2 * ic[0] + a3 * v3; ic[0] = 2.f * v1 - ic[0]; ic[1] = 2.f * v2 - ic[1];
+			float y = hp ? x - k * v1 - v2 : v2; X[i] = x + (y - x) * wet; }
+	}
 }
 // the sidechain compressor: tracks with an SC key duck everything else
 static float gScEnv;
@@ -1687,7 +1713,7 @@ static void fxInit(void) {
 	mm_set(gSnipL, 0, sizeof(gSnipL)); mm_set(gSnipR, 0, sizeof(gSnipR)); gSnipW = gSnipCapW = gSnipPos = gSnipWas = 0; gSnipEnv = 0;
 	mrvInit(SR); ensInit(SR);
 	gComp = 1.f; gDuck = 0; gDcX[0] = gDcX[1] = gDcY[0] = gDcY[1] = 0; gEnsLp[0] = gEnsLp[1] = 0; gDlLp[0] = gDlLp[1] = gDlHp[0] = gDlHp[1] = 0; gRevHp = 0; gRevOutG = 1.f; gPatVolSm = 1.f;
-	mm_set(gEfx, 0, sizeof(gEfx)); gMfIc[0][0] = gMfIc[0][1] = gMfIc[1][0] = gMfIc[1][1] = 0; gScEnv = 0;
+	mm_set(gEfx, 0, sizeof(gEfx)); gMfIc[0][0] = gMfIc[0][1] = gMfIc[1][0] = gMfIc[1][1] = 0; gMfC = 0; gMfRes = -1.f; gSmDly = -1; gScEnv = 0;
 }
 
 static void snipRun(float* l, float* r, int n, float sps16) {
@@ -1756,8 +1782,12 @@ static void snipRun(float* l, float* r, int n, float sps16) {
 	}
 }
 
+// SPACE: the tape delay, the reverb and their returns (ducked under the dry mix). Then Snip Loop and the click, then fxMaster.
 static void fxRun(float* l, float* r, int n, float sps) {
-	float dly = gSong.m[M_DLY], fbk = gSong.m[M_DFB] * 1.05f, verb = gSong.m[M_VERB], size = gSong.m[M_VSIZE];
+	if (gSmDly < 0) { gSmDly = gSong.m[M_DLY]; gSmFbk = gSong.m[M_DFB] * 1.05f; gSmVerb = gSong.m[M_VERB]; }
+	float tDly = gSong.m[M_DLY], tFbk = gSong.m[M_DFB] * 1.05f, tVerb = gSong.m[M_VERB], size = gSong.m[M_VSIZE];
+	float smk = 1.f - mm_exp2(-1.4427f / (0.02f * SR));
+	float dly = gSmDly, fbk = gSmFbk, verb = gSmVerb;
 	float want = (float)DTIME_S[pstep(gSong.m[M_DTIME], 6)] * sps;
 	if (want > DLMAX - 8) want = DLMAX - 8;
 	if (want < 4) want = 4;
@@ -1768,19 +1798,15 @@ static void fxRun(float* l, float* r, int n, float sps) {
 	if (pre > 4799) pre = 4799;
 	float rvlc = (float)gSong.opt[OPT_RVLC] / 100.f;
 	float rvk = rvlc > 0.01f ? hzK(40.f * mm_exp2(rvlc * 5.f)) : 0.f;   // reverb LO CUT: 40 Hz .. 1.28 kHz
-	float vol = gSong.m[M_VOL];
-	float patVolTgt = engPatVol(gSong.curPat);
 	float glide = 1.f - mm_exp2(-1.f / (0.06f * SR));   // TIME glides over ~60 ms
 	float lpk = 1.f - mm_exp2(-6.283f * (1500.f * mm_exp2(X[X_DTONE] * 2.6f)) / SR * 1.4427f), hpk = 1.f - mm_exp2(-6.283f * 140.f / SR * 1.4427f);
-	float ensk = 1.f - mm_exp2(-6.283f * 220.f / SR * 1.4427f);   // the ensemble skips everything under ~220 Hz (kicks stay put)
-	float rel = mm_exp2(-1.4427f / (0.12f * SR)), att = mm_exp2(-1.4427f / (0.004f * SR)), crel = mm_exp2(-1.4427f / (0.15f * SR)), catt = mm_exp2(-1.4427f / (0.003f * SR));
+	float rel = mm_exp2(-1.4427f / (0.12f * SR)), att = mm_exp2(-1.4427f / (0.004f * SR));
 	gWow += (float)n * 0.5f / SR;
 	if (gWow > 1.f) gWow -= 1.f;
 	float wow = mm_sin(gWow * 6.2832f) * 0.0012f;
-	int ens = X[X_ENS] > 0.005f, lofi = X[X_BITS] > 0.005f || X[X_RATE] > 0.005f;
-	float cv = gSong.fx[FX_MCOMP], cthr = 0.5f * mm_exp2(-cv * 4.f), cslope = 0.4f * (1.f - cv * 0.75f), cmk = 1.f + cv * 1.5f;
 	for (int i = 0; i < n; i++) {
 		float in = gSend[i];
+		dly += (tDly - dly) * smk; fbk += (tFbk - fbk) * smk; verb += (tVerb - verb) * smk;
 		// ---- tape delay
 		gDlT += (want * (1.f + wow) - gDlT) * glide;
 		float rp = (float)gDlW - gDlT; while (rp < 0) rp += DLMAX;
@@ -1808,7 +1834,21 @@ static void fxRun(float* l, float* r, int n, float sps) {
 		float dry = fabsf_(l[i]) + fabsf_(r[i]);
 		gDuck = dry > gDuck ? dry + (gDuck - dry) * att : dry + (gDuck - dry) * rel;
 		float dk = 1.f / (1.f + gDuck * 0.6f);
-		float L = l[i] + (dL * dly + oL * 1.4f * verb) * dk, R = r[i] + (dR * dly + oR * 1.4f * verb) * dk;
+		l[i] += (dL * dly + oL * 1.4f * verb) * dk; r[i] += (dR * dly + oR * 1.4f * verb) * dk;
+	}
+	gSmDly = dly; gSmFbk = fbk; gSmVerb = verb;
+}
+// MASTER: COLOR (ensemble, DeRez, tape), DC blocker, glue compressor, soft clip, volume. Last in the chain.
+static void fxMaster(float* l, float* r, int n) {
+	const float* X = gSong.x;
+	float crel = mm_exp2(-1.4427f / (0.15f * SR)), catt = mm_exp2(-1.4427f / (0.003f * SR));
+	float ensk = 1.f - mm_exp2(-6.283f * 220.f / SR * 1.4427f);   // the ensemble skips everything under ~220 Hz (kicks stay put)
+	int ens = X[X_ENS] > 0.005f, lofi = X[X_BITS] > 0.005f || X[X_RATE] > 0.005f;
+	float cv = gSong.fx[FX_MCOMP], cthr = 0.5f * mm_exp2(-cv * 4.f), cslope = 0.4f * (1.f - cv * 0.75f), cmk = 1.f + cv * 1.5f;
+	float tVol = gSong.m[M_VOL], smk = 1.f - mm_exp2(-1.4427f / (0.02f * SR)); if (gSmVol <= 0) gSmVol = tVol;
+	float patVolTgt = engPatVol(gSong.curPat);
+	for (int i = 0; i < n; i++) {
+		float L = l[i], R = r[i];
 		// ---- COLOR: ensemble on the highs, DeRez, tape
 		if (ens) {
 			gEnsLp[0] += (L - gEnsLp[0]) * ensk; gEnsLp[1] += (R - gEnsLp[1]) * ensk;
@@ -1826,7 +1866,8 @@ static void fxRun(float* l, float* r, int n, float sps) {
 		g *= cmk;
 		gComp = g < gComp ? g + (gComp - g) * catt : g + (gComp - g) * crel;
 		gPatVolSm += (patVolTgt - gPatVolSm) * 0.005f;
-		float tv = vol * gPatVolSm;
+		gSmVol += (tVol - gSmVol) * smk;
+		float tv = gSmVol * gPatVolSm;
 		l[i] = mtanh(yl * gComp * 1.15f) * tv; r[i] = mtanh(yr * gComp * 1.15f) * tv;
 		{ float a = fabsf_(l[i]), b = fabsf_(r[i]); if (a > gMeterL) gMeterL = a; if (b > gMeterR) gMeterR = b; }
 	}
@@ -1835,7 +1876,7 @@ static void fxRun(float* l, float* r, int n, float sps) {
 // ---------------------------------------------------------------- clock and sequencer
 typedef struct { int off, t, si; float vel; const Step* st; double at; } Ev;
 
-static float stepsPerSample(void) { float v = gVari; v = v < 0.5f ? 0.5f : v > 2.f ? 2.f : v; return engBpm() * v * 4.f / 60.f / SR; }
+static float stepsPerSample(void) { float v = (gSong.opt[OPT_VARIP] & 1) ? 1.f : gVari; v = v < 0.5f ? 0.5f : v > 2.f ? 2.f : v; return engBpm() * v * 4.f / 60.f / SR; }   // TAPE: tapeOut speeds the clock
 
 // does step j of track t play this time round? probability, or a trig condition (Elektron's set)
 volatile int gSongIdx, gSongRep, gPerfRand, gMuteBus; volatile float gStutLen, gVari = 1.f, gPerfRel = 0.5f, gPerfLen = 1.f;
@@ -2235,13 +2276,18 @@ static void renderChunk(float* l, float* r, int n) {
 		int t1 = pstep(gSong.fx[FX_E1T], NEFX), t2 = pstep(gSong.fx[FX_E2T], NEFX);
 		if (gMuteBus == 1 || gMuteBus == 4) { mm_set(gBus2L[0], 0, (unsigned)n * sizeof(float)); mm_set(gBus2R[0], 0, (unsigned)n * sizeof(float)); }
 		if (gMuteBus == 2 || gMuteBus == 4) { mm_set(gBus2L[1], 0, (unsigned)n * sizeof(float)); mm_set(gBus2R[1], 0, (unsigned)n * sizeof(float)); }
-		if (t1) efxRun(&gEfx[0], t1, gSong.fx[FX_E1A], gSong.fx[FX_E1B], gSong.fx[FX_E1C], gBus2L[0], gBus2R[0], n, sps16);
+		static float ek[6]; static int ekOn;   // the insert knobs, glided (~30 ms) so a live twist never zippers
+		{ const float tg[6] = {gSong.fx[FX_E1A], gSong.fx[FX_E1B], gSong.fx[FX_E1C], gSong.fx[FX_E2A], gSong.fx[FX_E2B], gSong.fx[FX_E2C]};
+			float kk = 1.f - mm_exp2(-1.4427f * (float)n / (0.03f * SR));
+			for (int q = 0; q < 6; q++) ek[q] = ekOn ? ek[q] + (tg[q] - ek[q]) * kk : tg[q];
+			ekOn = 1; }
+		if (t1) efxRun(&gEfx[0], t1, ek[0], ek[1], ek[2], gBus2L[0], gBus2R[0], n, sps16);
 		if (rt == EFXRT_SER || rt == EFXRT_SER_M) {   // series: INS 1 feeds INS 2
 			for (int i = 0; i < n; i++) { gBus2L[1][i] += gBus2L[0][i]; gBus2R[1][i] += gBus2R[0][i]; }
-			if (t2) efxRun(&gEfx[1], t2, gSong.fx[FX_E2A], gSong.fx[FX_E2B], gSong.fx[FX_E2C], gBus2L[1], gBus2R[1], n, sps16);
+			if (t2) efxRun(&gEfx[1], t2, ek[3], ek[4], ek[5], gBus2L[1], gBus2R[1], n, sps16);
 			for (int i = 0; i < n; i++) { l[i] = gBusL[i] + gBus2L[1][i]; r[i] = gBusR[i] + gBus2R[1][i]; }
 		} else {   // parallel: INS 1 | INS 2
-			if (t2) efxRun(&gEfx[1], t2, gSong.fx[FX_E2A], gSong.fx[FX_E2B], gSong.fx[FX_E2C], gBus2L[1], gBus2R[1], n, sps16);
+			if (t2) efxRun(&gEfx[1], t2, ek[3], ek[4], ek[5], gBus2L[1], gBus2R[1], n, sps16);
 			for (int i = 0; i < n; i++) { l[i] = gBusL[i] + gBus2L[0][i] + gBus2L[1][i]; r[i] = gBusR[i] + gBus2R[0][i] + gBus2R[1][i]; }
 		}
 		int revPreMfx = rt == EFXRT_PAR || rt == EFXRT_SER;
@@ -2249,19 +2295,57 @@ static void renderChunk(float* l, float* r, int n) {
 		fxRun(l, r, n, 1.f / sps16);
 		if (revPreMfx) mfxFilter(l, r, n);
 	}
-	snipRun(l, r, n, sps16);
+	snipRun(l, r, n, sps16);   // Snip Loop and the click go in before the master's compressor and soft clip, so they can't clip the output
 	clickRun(l, r, n, ck0, sps16, clickOn);
+	fxMaster(l, r, n);
 	{ static int dec; for (int i = 0; i < n; i++) if (++dec >= 4) { dec = 0; gScope[gScopeW & 255] = (l[i] + r[i]) * 0.5f; gScopeW++; } }
 	gClock += (unsigned long long)n;
 }
 
-void engRenderF(float* l, float* r, int frames) {
-	while (frames > 0) { int n = frames < CHUNK ? frames : CHUNK; renderChunk(l, r, n); l += n; r += n; frames -= n; }
+// TAPE VariSpeed: the whole engine runs faster or slower and its output is resampled (cubic Hermite), so every voice,
+// the delay, the reverb, Snip Loop and the clock bend together, like a tape machine. At 1x (or in TEMPO mode) the
+// output passes straight through, sample for sample. Rendering at 2x costs twice the CPU while it's held there.
+static float gTqL[CHUNK * 2 + 8], gTqR[CHUNK * 2 + 8];   // rendered, not yet played; gTqL[0] is the sample before the read point
+static int gTqN; static double gTqPos; static float gTpRate = 1.f, gTpLastL, gTpLastR;
+static void tapeOut(float* l, float* r, int frames) {
+	float tgt = (gSong.opt[OPT_VARIP] & 1) ? clampf(gVari, 0.5f, 2.f) : 1.f;
+	float k = 1.f - mm_exp2(-1.4427f / (0.03f * SR));
+	int o = 0;
+	while (o < frames) {
+		if (gTqN == 0) {
+			if (gTpRate == 1.f && tgt == 1.f) {   // straight through
+				int n = frames - o < CHUNK ? frames - o : CHUNK; renderChunk(l + o, r + o, n);
+				gTpLastL = l[o + n - 1]; gTpLastR = r[o + n - 1]; o += n; continue;
+			}
+			gTqL[0] = gTpLastL; gTqR[0] = gTpLastR; gTqN = 1; gTqPos = 1.0;   // start resampling from the last sample heard
+		}
+		int i0 = (int)gTqPos;
+		if (gTpRate == 1.f && tgt == 1.f && gTqPos == (double)i0) {   // back at 1x on a whole sample: play out what's left, then straight through
+			while (o < frames && i0 < gTqN) { l[o] = gTqL[i0]; r[o] = gTqR[i0]; gTpLastL = l[o]; gTpLastR = r[o]; o++; i0++; }
+			gTqPos = (double)i0; if (i0 >= gTqN) gTqN = 0;
+			continue;
+		}
+		if (i0 + 2 >= gTqN) {   // need more: drop what's behind, render a chunk on
+			int d = i0 - 1; if (d > 0) { for (int q = 0; q + d < gTqN; q++) { gTqL[q] = gTqL[q + d]; gTqR[q] = gTqR[q + d]; } gTqN -= d; gTqPos -= d; }
+			renderChunk(gTqL + gTqN, gTqR + gTqN, CHUNK); gTqN += CHUNK;
+			continue;
+		}
+		float f = (float)(gTqPos - i0);
+		const float* Q[2] = {gTqL, gTqR}; float* D[2] = {l, r};
+		for (int c = 0; c < 2; c++) { const float* q = Q[c]; float x0 = q[i0 - 1], x1 = q[i0], x2 = q[i0 + 1], x3 = q[i0 + 2];
+			float c1 = 0.5f * (x2 - x0), c2 = x0 - 2.5f * x1 + 2.f * x2 - 0.5f * x3, c3 = 0.5f * (x3 - x0) + 1.5f * (x1 - x2);
+			D[c][o] = ((c3 * f + c2) * f + c1) * f + x1; }
+		gTpLastL = l[o]; gTpLastR = r[o]; o++;
+		gTpRate += (tgt - gTpRate) * k;
+		gTqPos += gTpRate;
+		if (tgt == 1.f && gTpRate > 0.9999f && gTpRate < 1.0001f) { gTpRate = 1.f; gTqPos = (double)(long)(gTqPos + 0.5); }   // settle onto whole samples
+	}
 }
+void engRenderF(float* l, float* r, int frames) { tapeOut(l, r, frames); }
 void engRender(short* out, int frames) {
 	float l[CHUNK], r[CHUNK];
 	while (frames > 0) {
-		int n = frames < CHUNK ? frames : CHUNK; renderChunk(l, r, n);
+		int n = frames < CHUNK ? frames : CHUNK; tapeOut(l, r, n);
 		for (int i = 0; i < n; i++) { float a = l[i] * 32767.f, b = r[i] * 32767.f; out[2 * i] = (short)(a > 32767 ? 32767 : a < -32768 ? -32768 : a); out[2 * i + 1] = (short)(b > 32767 ? 32767 : b < -32768 ? -32768 : b); }
 		out += 2 * n; frames -= n;
 	}

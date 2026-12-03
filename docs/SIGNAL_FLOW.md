@@ -39,7 +39,12 @@ Here is the end-to-end signal routing workflow for the **CY-3DS** synthesizer, b
 [SIDECHAIN COMPRESSOR] ◄──────────────────────────────────────────────┘
    │
    ▼
-[MASTER FILTER] ──► [MASTER COMP/LIMITER] ──► [SNIP LOOP BUFFER] ──► [VARISPEED RESAMPLER] ──► [3DS STEREO OUT]
+[MASTER FILTER] ──► [DELAY + REVERB RETURNS] ──► [SNIP LOOP BUFFER] ──► [CLICK] ──► [COLOR] ──► [MASTER COMP + SOFT CLIP + VOL] ──► [TAPE VARISPEED RESAMPLER] ──► [3DS STEREO OUT]
+
+(The master filter sits after the delay/reverb in the PARALLEL and SERIES routings. TAPE VariSpeed resamples the whole
+output, so voices, delay, reverb, Snip Loop and the clock bend together; TEMPO VariSpeed only moves the clock.
+Voice order as built: sources -> FILTER -> DRIVE -> CRUSH -> AMP CLIP. MIX fader, pan and send follow notes that are
+already sounding, glided over 16 samples; master levels, insert knobs and the master filter glide too.)
 
 ```
 

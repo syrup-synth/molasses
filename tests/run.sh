@@ -32,6 +32,7 @@ build perf tests/perf.c $ENG;              check "song + perf ok"       sh -c "'
 build seq -DMOL_TEST tests/seq.c $ENG;     check "sequencer ok"         sh -c "'$out/seq' > '$out/seq.txt'"
 build p1 tests/p1.c $ENG;                  check "phase 1 sound ok"     sh -c "'$out/p1' > '$out/p1.txt'"
 build efx tests/efx.c $ENG;                check "effects ok"           sh -c "'$out/efx' > '$out/efx.txt'"
+build tape tests/tape.c $ENG;              check "tape varispeed, live faders, master filter ok" sh -c "'$out/tape' > '$out/tape.txt'"
 build struct -DMOL_TEST tests/struct.c $ENG; check "structures, mods, 22 effects, input ok" sh -c "'$out/struct' > '$out/struct.txt'"
 build sess tests/sess.c $UI $ENG;          check "sessions ok"          sh -c "'$out/sess' > '$out/sess.txt'"
 build migrate tests/migrate.c $ENG; "$out/migrate"

@@ -183,7 +183,8 @@ enum { EFXRT_PAR, EFXRT_SER, EFXRT_SER_M, EFXRT_PAR_M, EFXRT_SPLIT, NEFXRT };
 // OPT_COUNT: count-in bars before recording (0..2).
 // OPT_EFXRT: 5 EFX bus routings (0=PAR, 1=SER, 2=SER-M, 3=PAR-M, 4=SPLIT). OPT_RVLC: reverb lo-cut 0..100 (0=OFF).
 // OPT_MUTE: bit 0 = PTN (0) vs SND (1) mute; bit 1 (& 2) = Reverb Mute PRE (0, tails ring) vs POST (1, cuts wet return).
-// OPT_VARIP: 0 = TEMPO (VariSpeed bends tempo only), 1 = TAPE (VariSpeed links pitch + tempo ±1 octave).
+// OPT_VARIP: 0 = TEMPO (VariSpeed bends tempo only), 1 = TAPE (the whole output resampled: pitch, tempo, delay, reverb
+// and Snip Loop bend together, ±1 octave; at 2x the engine renders twice as much, so CPU doubles while it's held there).
 #define SONG_SIZE_MOL6A ((int)__builtin_offsetof(Song6, opt))   // a MOL6 save from before the options
 #define SONG_SIZE_MOL6 ((int)sizeof(Song6))
 #define SONG_SIZE_MOL8 ((int)__builtin_offsetof(Song8, dir7))   // the least a MOL8 save holds
