@@ -91,7 +91,7 @@ int main(void) {
 	openMenu(); tap(ITEM(3)); slotPick(9); openMenu(); tap(ITEM(4)); slotPick(12); check(gSong.slot == 9 && storeLen[9], "SAVE AS slot 9; LOAD an empty slot: nothing");
 	press(K_B);   // back to the main menu
 	tap(ITEM(6)); slotPick(9); check(storeLen[9] != 0, "DELETE asks first"); slotPick(9); check(storeLen[9] == 0, "DELETE");
-	press(K_B); press(K_B); press(K_START); check(gPlaying, "closed: START plays");
+	press(K_B); press(K_B); press(K_X); check(gPlaying, "closed: X plays");
 	// the side arrows on the main menu: DOWN twice and OK = SAVE (to its slot); holding DOWN repeats
 	openMenu(); tap(DNB); tap(DNB); storeLen[3] = 0; int sl = gSong.slot; tap(OKB); check(storeLen[sl] != 0 || sl == 0, "side DOWN DOWN OK = SAVE");
 	press(K_B); press(K_B); openMenu(); in.touch = 1; in.tx = 296; in.ty = 180; step(60); in.touch = 0; step(1); press(K_B);
