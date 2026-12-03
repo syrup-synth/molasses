@@ -69,6 +69,19 @@ int main(int argc, char** argv) {
 	if (!strcmp(sc, "mod")) {
 		JUMP(1, 1);   // FX/M > V/PRS
 		dragXY(34 + 71 + 20, 80, 34 + 71 + 58, 80); step(6);
+		// Verify 3DS accelerometer tilt modulation modes (PRESS, MFILT, XY)
+		gTiltAmt = 1.f;
+		gTiltMode = 1; for (int k = 0; k < 20; k++) uiTilt(0.8f, 0.f);
+		float pTilt = gPress[0];
+		gTiltMode = 2; for (int k = 0; k < 20; k++) uiTilt(0.f, 0.8f);
+		float fTilt = gPerfFilt;
+		gTiltMode = 3; for (int k = 0; k < 20; k++) uiTilt(0.6f, -0.5f);
+		float xTilt = gXYx, yTilt = gXYy;
+		gTiltMode = 0; uiTilt(0.f, 0.f); gPress[0] = 0.f; gPerfFilt = 0.f; gXYx = 0.f; gXYy = 0.f;
+		if (pTilt < 0.5f || fTilt < 0.5f || xTilt < 0.3f || yTilt > -0.25f) {
+			fprintf(stderr, "uiTilt failed (p=%.2f f=%.2f x=%.2f y=%.2f)\n", pTilt, fTilt, xTilt, yTilt);
+			return 1;
+		}
 	}
 	if (!strcmp(sc, "amp")) {
 		JUMP(0, 4);   // SND > AMP (WYSIWYG ADR Canvas)
@@ -173,7 +186,15 @@ int main(int argc, char** argv) {
 		tap(100, 80, 2); tap(100, 150, 2);
 		if (engBpm() != b0) { fprintf(stderr, "beat changed bpm %.0f -> %.0f\n", b0, engBpm()); return 1; }
 	}
-	if (!strcmp(sc, "song")) { JUMP(2, 4); }
+	if (!strcmp(sc, "song")) {
+		JUMP(2, 4);
+		float v0 = engPatVol(gSong.curPat);
+		dragXY(200, 74, 120, 74); step(4);
+		if (fabsf(engPatVol(gSong.curPat) - v0) < 0.1f) {
+			fprintf(stderr, "SEQ > SONG PAT VOL drag did not move (%.2f -> %.2f)\n", v0, engPatVol(gSong.curPat));
+			return 1;
+		}
+	}
 	if (!strcmp(sc, "xy")) { JUMP(3, 2); dragXY(150, 120, 240, 80); }
 	if (!strcmp(sc, "link")) { gLinkAvail = 1; browse(4); }
 	if (!strcmp(sc, "menu")) { browse(5); step(10); }

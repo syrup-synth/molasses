@@ -40,7 +40,12 @@ int main(void) {
 	float lvlKick = gSong.p[0][P_LEVEL]; gSong.p[0][P_LEVEL] = 0.0001f; play(n); float hatDucked = rms((int)(sps * 4), (int)(sps * 4.5f)); gSong.p[0][P_LEVEL] = lvlKick;
 	printf("  hats on the kick: %.4f alone, %.4f ducked\n", hatAlone, hatDucked);
 	check(hatDucked < hatAlone * 0.6f, "sidechain ducks the rest");
-	gSong.p[0][P_SCK] = 0;
+	// per-track sidechain ducking receive (P_SCDUCK): 0% makes track 3 immune while kick still keys
+	gSong.p[3][P_SCDUCK] = 0.f; gSong.p[0][P_LEVEL] = 0.0001f; play(n);
+	float hatImmune = rms((int)(sps * 4), (int)(sps * 4.5f));
+	gSong.p[0][P_LEVEL] = lvlKick; gSong.p[3][P_SCDUCK] = 1.f; gSong.p[0][P_SCK] = 0;
+	printf("  hats SC.RCV=0: %.4f (alone %.4f, ducked %.4f)\n", hatImmune, hatAlone, hatDucked);
+	check(hatImmune > hatAlone * 0.9f && hatImmune > hatDucked * 1.5f, "per-track SC.RCV=0 bypasses sidechain ducking");
 	// the master filter
 	gSong.fx[FX_MFILT] = 0.15f; play(n); float lp = bright(0, n); gSong.fx[FX_MFILT] = 0.85f; play(n); float hp = bright(0, n); gSong.fx[FX_MFILT] = 0.5f; play(n); float off = bright(0, n);
 	printf("  master filter brightness: LP %.3f, open %.3f, HP %.3f\n", lp, off, hp);

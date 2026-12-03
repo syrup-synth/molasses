@@ -221,12 +221,13 @@ static void inPoll(void) {
 static void tapPoll(float dt) {
 	int inWant = engInputOn(); if (inWant && gTapCur == 2) tapSwitch(0);   // the input has the mic: TAP by mic waits
 	if (!inWant) inSwitch(0);
-	tapSwitch(inWant && gTapSrc == 2 ? 0 : gTapSrc ? gTapSrc : gMutate ? 1 : 0);   // MUTATE needs the shake sensor too
+	tapSwitch(inWant && gTapSrc == 2 ? 0 : gTapSrc ? gTapSrc : (gMutate || gTiltMode) ? 1 : 0);   // MUTATE / TILT need the accel sensor
 	if (inWant) { inSwitch(1); inPoll(); }
 	if (gTapHold > 0) { gTapHold -= dt; }
 	float sens = gTapSens;   // 0.25 .. 1
 	if (gTapCur == 1) {   // the change in acceleration between frames: a knock spikes it
 		accelVector a; hidAccelRead(&a);
+		if (gTiltMode) uiTilt((float)a.x / 512.f, (float)a.y / 512.f);
 		float d = (float)(abs(a.x - gAccPrev.x) + abs(a.y - gAccPrev.y) + abs(a.z - gAccPrev.z)); gAccPrev = a;
 		float thr = 18.f + (1.f - sens) * 220.f;   // the more sensitive, the smaller the knock that counts
 		// a knock is one spike; a shake keeps going: past ~0.3 s of it, MUTATE (and no hits while it lasts)

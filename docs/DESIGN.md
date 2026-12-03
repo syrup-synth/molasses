@@ -7,7 +7,7 @@ Matt's feature list for a 3DS drum and groove synth: CyDrums' best ideas, plus f
 - ⬜ = not started
 - ↔ = Butter does it differently, and why
 
-Last checked: 2 Dec 2026 (the cockpit and MOLA engine).
+Last checked: 3 Dec 2026 (4x5 2D window UI & MOLA engine).
 
 Also in docs/: UI.md (the screen spec), SIGNAL_FLOW.md, PAGES.md, STRUCTURES.md and concept.png.
 
@@ -21,7 +21,7 @@ Also in docs/: UI.md (the screen spec), SIGNAL_FLOW.md, PAGES.md, STRUCTURES.md 
 | Scan direction (fwd, rev, ping-pong, one-shot, loop) | ✅ | FWD / REV are one-shot, SAW / RAMP loop, TRI is ping-pong. Also SINE, RANDOM, SMOOTH, STEP 2–8 and BOUNCE. |
 | User wavetables | ✅ | 4 USER tables, saved with the session. `OSC > USER` samples mic/line-in; `OSC > RESMP` resamples 1 s of live output; `OSC > SD WT` (and `SELECT > WAV & SD`) picks `.wav` files (8/16/24-bit PCM or 32-bit float, mono/stereo) from `sdmc:/3ds/butter/wavetables/`. |
 | Tick oscillator, 1–20 ms | ✅ | TICK, T.TONE and T.DEC on the O2 page. |
-| Tick shapes (pulse, saw, burst, HF click) | ✅ | T.TYPE on OSC > TICK (SINE, PULSE, H.SAW, BURST, CLICK), matching TICK RIM. Expanding to CyDrums' full 10 shapes (RECT, F.SAW, CHEB, GAUS, RAPID, p.170) is ⬜. |
+| Tick shapes (pulse, saw, burst, HF click) | ✅ | T.TYPE on SND > OSC > N/T: all 10 shapes (`SINE`, `PULSE`, `H.SAW`, `BURST`, `CLICK`, `SNAP`, `METAL`, `WOOD`, `ZAP`, `CRACK`). |
 | Wavetable scan Retrigger ON/OFF | ✅ | `MOD > 4D+ > SCAN.R`: `RETR` (retriggers per hit) or `FREE` (free-running scan clock across hits so hats/perc evolve continuously). |
 | Noise colours (white, pink, brown, band-pass / resonant) | ✅ | N.TYPE: WHITE PINK BROWN PURPLE RES. MODE adds LP / BP / HP, GB chip noise, 808 metal and bell. |
 | 16–22 Sound Structures with 6–8 macros | ✅ | STR-01 to STR-22 follow docs/STRUCTURES.md, plus 8 extras. Each has 8 named macros and a signal-flow diagram. |
@@ -39,7 +39,7 @@ Also in docs/: UI.md (the screen spec), SIGNAL_FLOW.md, PAGES.md, STRUCTURES.md 
 | Pressure → 2 targets | ✅ | `MOD > PRESS` + Aftertouch slew (`MOD > 4D+ > A.SPD`, p.63 — 10 ms–1.2 s smoothing to eliminate resistive touchscreen jitter). |
 | Loopable mod envelope / LFO | ✅ | `MOD > M.ENV` (`ONE` / `LOOP`, `M.DEC`, `M.DST`, `M.AMT`) + `MOD > M.ENV+` (`M.ATK`, `M.DEL` delay up to 2 s, and 2nd target `M.DST2` / `M.AMT2`). |
 | 40+ targets | ✅ | 65 targets. |
-| Gyro / accelerometer → pressure or macro | ⬜ | Shake-to-mutate already uses the accelerometer. TILT as a pressure source is planned. |
+| Gyro / accelerometer → pressure or macro | ✅ | `FXM > V/PRS > 4D+` (`TILT`: `OFF` / `PRESS` / `MFILT` / `XY`, plus `T.AMT` depth) feeds smoothed 3DS accelerometer tilt into track pressure, master filter, or 2D XY pad (alongside shake-to-mutate). |
 
 ## 3. Track architecture and mixing
 
@@ -52,7 +52,7 @@ Also in docs/: UI.md (the screen spec), SIGNAL_FLOW.md, PAGES.md, STRUCTURES.md 
 | Scale quantization for melodic tracks | ✅ | `NOTES` mode and `CFG > VOICE` now include 32 scales (all 12 originals + Raga 1–3, Arabic, Spanish, Gypsy, Min Gypsy, Egyptian, Hawaiian, Pelog, Hirajoshi, In-Sen, Iwato, Kumoi, Miyako, Ryukyu, Chinese, Whole Tone, Dim WH, 5th Int.). |
 | 2 insert FX buses, 16–20 effects | ✅ | 22 effects + all 5 CyDrums EFX bus routing topologies on `EFX > ROUTE` (`PAR`, `SER` with `INS 1 -> INS 2`, `SER-M`, `PAR-M`, `SPLIT` with `INS 2` dry of reverb) synced to the top-screen diagram. |
 | Global reverb send | ✅ | SEND to the Rings reverb and tape delay, Reverb `LO CUT` (`FXM > INSFX > RT/IN > RV.LO`, 40 Hz–1.28 kHz), and Reverb `PRE/POST` mute (`RV.MT`: `PRE` lets existing tails ring when `MUTE BUS` cuts `SEND`; `POST` kills wet return immediately). |
-| Sidechain compressor | ✅ | SC key tracks duck everything else. Per-target ducking (any track → any track) is ⬜. |
+| Sidechain compressor | ✅ | SC key tracks duck other tracks scaled by each track's `SC.RCV` (`SND > AMP > DYN`, `0%..100%`) so individual tracks can receive full, partial, or zero sidechain ducking. |
 | Mic / line-in through inserts, reverb and sidechain | ✅ | EFX > EXT: level, bus (DRY / E1 / E2, 12-bit), send. Headset mic works on the jack. |
 | Master filter | ✅ | MF page. |
 | Master compressor / limiter | ✅ | MIX > MASTER > COMP: GLUE up to hard. |
@@ -60,7 +60,7 @@ Also in docs/: UI.md (the screen spec), SIGNAL_FLOW.md, PAGES.md, STRUCTURES.md 
 | Snip Loop (beat repeat) | ✅ | True 1-bar stereo audio-buffer Snip Loop (`EFX > SNIP` + hold `X` from any tab): captures live post-FX audio (reverb, inserts, 303), repeats `1/1`–`1/128` with click-free wrap crossfade, `DEPTH` slice gate, and `BAL` (`D63..CTR..W63`); hold `X` + D-pad shifts slice length live. (`SONG` page keeps sequencer `STUTTER`.) |
 | Performance macros (Release All, Length All, Mute Bus) | ✅ | `MIX > PERF`: `REL.ALL` (25%–400% live decay/release scale), `LEN.ALL` (1%–100% live track length shrink), `MUTE.B` (`OFF`/`IN 1`/`IN 2`/`SEND`/`ALL` cuts FX input while tails ring out), and `VARI.P` (`TEMPO`/`TAPE`). |
 | Global Mute & audition-while-muted mode | ✅ | Tap = per-pattern mute (`MUTE`), Hold or `L + tap` = Global Mute (`GLOB`, amber — persists across pattern switches), `Y + tap` = `SOLO`. `MIX > TEMPO > M.MODE` switches `PTN` (pads still play while muted) vs `SND` (all sound silent). |
-| Per-pattern volume | ⬜ | Level-match patterns in `SONG` mode (p.20). |
+| Per-pattern volume | ✅ | Draggable `P# VOL` bar in `SEQ > SONG` (`0%..133%`, 100% unity notch at 75%), click-free smoothed per pattern (`P1..P8`) for level-matching in Song mode. |
 
 ## 4. Step sequencer and generative tools
 
@@ -102,7 +102,7 @@ Also in docs/: UI.md (the screen spec), SIGNAL_FLOW.md, PAGES.md, STRUCTURES.md 
 | WAV export / stems / resample to wavetable | ✅ | `SELECT > WAV EXPORT & SD TABLES` exports 2-bar/4-bar stereo 16-bit WAV mixes and solo track stems to `sdmc:/3ds/butter/exports/`; `OSC > RESMP` resamples live output directly into `USER 1–4`. |
 | Wireless MIDI | ✅ | RTP-MIDI and UDP over Wi-Fi, IR adapter, Web MIDI, clock in and out, SYRUP LINK. |
 | Single-channel drum map (ch 10) | ✅ | GM notes, or C1 ROW (C1–G1 = tracks 1–8). |
-| Per-track MIDI channels (ch 1–8) & editable note map | 🔨 | `LINK > NOTES > CH 1-8` maps MIDI channels 1–8 chromatically to tracks 1–8 (MIDI IN pitch + per-track pressure/aftertouch, MIDI OUT per-track channels + step notes). Custom per-track MIDI note map (p.151) is ⬜. |
+| Per-track MIDI channels (ch 1–8) & editable note map | ✅ | `PRF > CFG > MIDI` (`NOTES`: `GM`, `C1 ROW`, or `CH 1-8` chromatic per-track channels + aftertouch) plus `M.NOTE` (`AUTO` or custom `C-1..G9` per-track MIDI IN/OUT note override). |
 
 ---
 

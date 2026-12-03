@@ -173,11 +173,11 @@ static const UiSub SUB_AMP[] = {
 		{0, DOM_TRK, P_LEVEL, UI_FADER}, {0, DOM_TRK, P_PAN, UI_HBAR},
 		{0, DOM_TRK, P_SEND, UI_FADER}, {0, DOM_TRK, P_BUS, UI_BTN}
 	}},
-	{"DYN", "CLIP, SIDECHAIN KEY, CHOKE, VELOCITY", VW_SLOTS, 8, {
+	{"DYN", "CLIP, SIDECHAIN KEY/RCV, CHOKE, VELOCITY", VW_SLOTS, 8, {
 		{0, DOM_TRK, P_ACLIP, UI_FADER}, {"SC KEY", DOM_TRK, P_SCK, UI_FADER},
-		{0, DOM_TRK, P_CHOKE, UI_BTN}, {0, DOM_TRK, P_VEL, UI_FADER},
-		{0, DOM_TRK, P_VTHRS, UI_FADER}, {0, DOM_TRK, P_ASPD, UI_FADER},
-		{0, DOM_TRK, P_XY, UI_FADER}, {"SCAN.R", DOM_TRK, P_WTFREE, UI_BTN}
+		{"SC.RCV", DOM_TRK, P_SCDUCK, UI_FADER}, {0, DOM_TRK, P_CHOKE, UI_BTN},
+		{0, DOM_TRK, P_VEL, UI_FADER}, {0, DOM_TRK, P_VTHRS, UI_FADER},
+		{0, DOM_TRK, P_ASPD, UI_FADER}, {"SCAN.R", DOM_TRK, P_WTFREE, UI_BTN}
 	}}
 };
 
@@ -197,10 +197,11 @@ static const UiSub SUB_VPRS[] = {
 		{0, DOM_TRK, P_P1D, UI_BTN}, {0, DOM_TRK, P_P1A, UI_HBAR},
 		{0, DOM_TRK, P_P2D, UI_BTN}, {0, DOM_TRK, P_P2A, UI_HBAR}
 	}},
-	{"4D+", "VEL THRESHOLD, PRESSURE SLEW, XY, WT FREE", VW_SLOTS, 4, {
+	{"4D+", "VEL THRESH, SLEW, XY, WT FREE, 3DS TILT", VW_SLOTS, 6, {
 		{0, DOM_TRK, P_VTHRS, UI_FADER}, {0, DOM_TRK, P_ASPD, UI_FADER},
 		{0, DOM_TRK, P_XY, UI_FADER}, {"SCAN.R", DOM_TRK, P_WTFREE, UI_BTN},
-		{0, DOM_NONE, 0, 0}, {0, DOM_NONE, 0, 0}, {0, DOM_NONE, 0, 0}, {0, DOM_NONE, 0, 0}
+		{"TILT", DOM_PERF, 7, UI_BTN}, {"T.AMT", DOM_PERF, 8, UI_FADER},
+		{0, DOM_NONE, 0, 0}, {0, DOM_NONE, 0, 0}
 	}}
 };
 static const UiSub SUB_INSFX[] = {
@@ -301,11 +302,11 @@ static const UiSub SUB_CFG[] = {
 		{"CLICK", DOM_OPT, OPT_CLICK, UI_BTN}, {"COUNT", DOM_OPT, OPT_COUNT, UI_BTN},
 		{"M.MODE", DOM_OPT, OPT_MUTE, UI_BTN}, {"TC", DOM_TC, 0, UI_BTN}
 	}},
-	{"MIDI", "SYRUP LINK & MIDI IN/OUT/CLOCK", VW_SLOTS, 8, {
+	{"MIDI", "SYRUP LINK, MIDI IN/OUT/CLOCK & NOTE MAP", VW_SLOTS, 8, {
 		{0, DOM_LINK, 0, UI_BTN}, {0, DOM_LINK, 1, UI_HBAR},
 		{0, DOM_LINK, 2, UI_BTN}, {0, DOM_LINK, 3, UI_BTN},
 		{0, DOM_LINK, 4, UI_BTN}, {0, DOM_LINK, 5, UI_BTN},
-		{0, DOM_LINK, 6, UI_BTN}, {"TC STR", DOM_TC, 1, UI_FADER}
+		{0, DOM_LINK, 6, UI_BTN}, {"M.NOTE", DOM_TRK, P_MNOTE, UI_HBAR}
 	}}
 };
 
@@ -598,7 +599,9 @@ static Slot wMakeSlot(const UiSlot* us, int slotIdx) {
 		else if (i == 3) { gWin.optBuf[bi] = (float)(gSnipDiv % NSNIP) / (float)(NSNIP - 1); s.name = "LENGTH"; s.help = "SNIP LOOP LENGTH: 1/1..1/128 (SEL+X)"; s.steps = NSNIP; }
 		else if (i == 4) { gWin.optBuf[bi] = (float)(gSnipOn != 0); s.name = "LOOP"; s.help = "SNIP LOOP: CAPTURE & REPEAT AUDIO (OR SEL+X)"; s.steps = 2; }
 		else if (i == 5) { gWin.optBuf[bi] = gSnipDepth; s.name = "DEPTH"; s.help = "SNIP DEPTH: GATE INSIDE EACH SLICE"; }
-		else { gWin.optBuf[bi] = gSnipBal; s.name = "BAL"; s.help = "SNIP BALANCE: DRY (D63) TO WET (W63)"; }
+		else if (i == 6) { gWin.optBuf[bi] = gSnipBal; s.name = "BAL"; s.help = "SNIP BALANCE: DRY (D63) TO WET (W63)"; }
+		else if (i == 7) { gWin.optBuf[bi] = (float)(gTiltMode % 4) / 3.f; s.name = "TILT"; s.help = "3DS TILT MOD: OFF, PRESS, M.FILT, OR XY PAD"; s.steps = 4; }
+		else { gWin.optBuf[bi] = gTiltAmt; s.name = "T.AMT"; s.help = "3DS TILT MODULATION DEPTH"; }
 		return s;
 	case DOM_STEP:
 		if (gEdit < 0) openStep(gWin.stepPage * 16);
@@ -645,7 +648,13 @@ static void cSlotSet(const Slot* s, float v) {
 		else if (s->idx == 3) gSnipDiv = (int)(v * (float)(NSNIP - 1) + 0.5f) % NSNIP;
 		else if (s->idx == 4) { gWin.snipLatch = v >= 0.5f ? 1 : 0; gSnipOn = gWin.snipLatch; }
 		else if (s->idx == 5) gSnipDepth = v;
-		else gSnipBal = v;
+		else if (s->idx == 6) gSnipBal = v;
+		else if (s->idx == 7) {
+			gTiltMode = (int)(v * 3.f + 0.5f) % 4;
+			if (!gTiltMode) { gPerfFilt = 0; gXYx = 0; gXYy = 0; }
+		} else {
+			gTiltAmt = v;
+		}
 		__sync_synchronize();
 		return;
 	}
@@ -735,6 +744,12 @@ static void cFmt(const Slot* s, char* o) {
 		if (s->idx == 3) { mm_str(o, 12, SNIP_NAMES[gSnipDiv % NSNIP], 0, 0); return; }
 		if (s->idx == 4) { mm_str(o, 12, gSnipOn ? "ON" : "OFF", 0, 0); return; }
 		if (s->idx == 5) { int k = mm_itoa((int)(gSnipDepth * 100.f + 0.5f), o); o[k++] = '%'; o[k] = 0; return; }
+		if (s->idx == 7) {
+			static const char* TM[4] = {"OFF", "PRESS", "MFILT", "XY"};
+			mm_str(o, 12, TM[gTiltMode % 4], 0, 0);
+			return;
+		}
+		if (s->idx == 8) { int k = mm_itoa((int)(gTiltAmt * 100.f + 0.5f), o); o[k++] = '%'; o[k] = 0; return; }
 		int bi = (int)((gSnipBal - 0.5f) * 126.f + (gSnipBal >= 0.5f ? 0.5f : -0.5f));
 		if (bi == 0) { mm_str(o, 12, "CTR", 0, 0); return; }
 		o[0] = bi > 0 ? 'W' : 'D';
@@ -1373,42 +1388,60 @@ static void drawViewSong(int by, int bh) {
 		char pn[4] = {'P', (char)('1' + p), 0};
 		text7C(x + pw / 2, y + 10, pn, cur ? C_DARK : C_WHITE);
 	}
+	// Per-pattern volume bar (y = by + 44..61): drag left/right to level-match P1-P8 (unity 100% at 75%)
+	{
+		int vx = VP_X + 4, vy = by + 44, vw = VP_W - 8, vh = 17;
+		float pv = (S->p[S->curPat][P_EXINIT] > 0.5f) ? S->p[S->curPat][P_PATVOL] : 0.75f;
+		rrect(vx, vy, vw, vh, 0x0B0E13);
+		rframe(vx, vy, vw, vh, gTouchKind == 65 ? C_WHITE : C_LINE);
+		int ux = vx + (int)(0.75f * (float)(vw - 2));
+		int fw = (int)(pv * (float)(vw - 2));
+		if (fw > 0) rect(vx + 1, vy + 2, fw, vh - 4, mix(C_PANEL, C_AMBER, 0.55f));
+		rect(ux, vy + 1, 1, vh - 2, C_WHITE);
+		char vl[24], pn[4], vn[8];
+		mm_itoa(S->curPat + 1, pn);
+		mm_itoa((int)(pv / 0.75f * 100.f + 0.5f), vn);
+		mm_str(vl, 24, "P", pn, " VOL ");
+		int k = slen(vl);
+		mm_str(vl + k, 24 - k, vn, "%", 0);
+		text7(vx + 6, vy + 5, vl, C_WHITE);
+	}
 	static const char* CB[5] = {"SONG", "LOOP", "+ADD", "-POP", "CLR"};
-	int cy = by + 48, cw = (VP_W - 8) / 5;
+	int cy = by + 64, cw = (VP_W - 8) / 5;
 	for (int b = 0; b < 5; b++) {
 		int x = VP_X + 4 + b * cw;
 		int on = (b == 0 && S->songOn) || (b == 1 && S->chainLoop);
-		rrect(x + 1, cy, cw - 2, 20, on ? mix(C_PANEL, C_AMBER, 0.5f) : C_PANEL);
-		rframe(x + 1, cy, cw - 2, 20, on ? C_AMBER : C_LINE);
-		text7C(x + cw / 2, cy + 6, CB[b], on ? C_WHITE : C_TEXT);
+		rrect(x + 1, cy, cw - 2, 18, on ? mix(C_PANEL, C_AMBER, 0.5f) : C_PANEL);
+		rframe(x + 1, cy, cw - 2, 18, on ? C_AMBER : C_LINE);
+		text7C(x + cw / 2, cy + 5, CB[b], on ? C_WHITE : C_TEXT);
 	}
-	int gy = by + 74, gw = (VP_W - 8) / 8;
+	int gy = by + 86, gw = (VP_W - 8) / 8;
 	for (int i = 0; i < 16; i++) {
-		int x = VP_X + 4 + (i % 8) * gw, y = gy + (i / 8) * 34;
+		int x = VP_X + 4 + (i % 8) * gw, y = gy + (i / 8) * 30;
 		int here = S->songOn && gPlaying && i == gSongIdx;
 		if (i >= S->chainN) {
-			rrect(x + 1, y, gw - 2, 30, 0x10141C);
-			if (i == S->chainN) text7C(x + gw / 2, y + 11, "+", C_DIM);
+			rrect(x + 1, y, gw - 2, 27, 0x10141C);
+			if (i == S->chainN) text7C(x + gw / 2, y + 9, "+", C_DIM);
 			continue;
 		}
-		rrect(x + 1, y, gw - 2, 30, here ? mix(C_PANEL, C_AMBER, 0.45f) : C_PANEL);
-		rframe(x + 1, y, gw - 2, 30, here ? C_WHITE : C_LINE);
+		rrect(x + 1, y, gw - 2, 27, here ? mix(C_PANEL, C_AMBER, 0.45f) : C_PANEL);
+		rframe(x + 1, y, gw - 2, 27, here ? C_WHITE : C_LINE);
 		char p[4] = {'P', (char)('1' + S->chainPat[i] % NPAT), 0};
 		char b2[6]; b2[0] = 'x'; mm_itoa(S->chainRep[i] + 1, b2 + 1);
-		text7C(x + gw / 2, y + 4, p, C_WHITE);
-		text7C(x + gw / 2, y + 17, b2, C_DIM);
+		text7C(x + gw / 2, y + 3, p, C_WHITE);
+		text7C(x + gw / 2, y + 15, b2, C_DIM);
 	}
 	// bottom quick perf buttons: STUTTER 1/4..1/32, RANDOM, FULL SONG
 	static const char* PB[5] = {"1/4", "1/8", "1/16", "1/32", "RND"};
 	static const float SL[4] = {4.f, 2.f, 1.f, 0.5f};
-	int py = by + 148;
+	int py = by + 150;
 	for (int b = 0; b < 5; b++) {
 		int x = VP_X + 4 + b * cw;
 		int on = b < 4 ? (gStutLen == SL[b]) : gPerfRand;
-		rrect(x + 1, py, cw - 2, 34, on ? 0xC8462A : mix(C_PANEL, 0xC8462A, 0.16f));
-		rframe(x + 1, py, cw - 2, 34, on ? 0xFF6A40 : C_LINE);
-		text7C(x + cw / 2, py + 7, b < 4 ? "STUT" : "HOLD", on ? C_WHITE : C_DIM);
-		text7C(x + cw / 2, py + 19, PB[b], C_WHITE);
+		rrect(x + 1, py, cw - 2, 32, on ? 0xC8462A : mix(C_PANEL, 0xC8462A, 0.16f));
+		rframe(x + 1, py, cw - 2, 32, on ? 0xFF6A40 : C_LINE);
+		text7C(x + cw / 2, py + 6, b < 4 ? "STUT" : "HOLD", on ? C_WHITE : C_DIM);
+		text7C(x + cw / 2, py + 18, PB[b], C_WHITE);
 	}
 	rrect(VP_X + 4, by + 188, VP_W - 8, 22, C_ELEV);
 	rframe(VP_X + 4, by + 188, VP_W - 8, 22, C_AMBER);
@@ -2158,22 +2191,29 @@ static void cTouchDown(int x, int y) {
 			}
 			return;
 		}
-		if (y >= by + 48 && y < by + 70) {
+		if (y >= by + 44 && y < by + 63) {
+			float v = (float)(x - (VP_X + 5)) / (float)(VP_W - 10);
+			engSetPatVol(gSong.curPat, v);
+			gChanged = 1;
+			gTouchKind = 65;
+			return;
+		}
+		if (y >= by + 64 && y < by + 84) {
 			int b = (x - (VP_X + 4)) / cw;
 			if (b >= 0 && b < 5) songTouch(20, b, 0, x);
 			return;
 		}
-		if (y >= by + 74 && y < by + 144) {
+		if (y >= by + 86 && y < by + 148) {
 			int col = (x - (VP_X + 4)) / pw;
-			int row = (y - (by + 74)) / 34;
+			int row = (y - (by + 86)) / 30;
 			if (col >= 0 && col < 8 && row >= 0 && row < 2) {
 				int e = row * 8 + col;
-				int half = ((y - (by + 74)) % 34) >= 16;
+				int half = ((y - (by + 86)) % 30) >= 14;
 				songTouch(21, e * 2 + half, 0, x);
 			}
 			return;
 		}
-		if (y >= by + 148 && y < by + 184) {
+		if (y >= by + 150 && y < by + 184) {
 			int b = (x - (VP_X + 4)) / cw;
 			if (b >= 0 && b < 5) { gTouchKind = 61; gTouchIdx = b; songTouch(23, b, 1, x); }
 			return;
@@ -2495,6 +2535,12 @@ static void cTouchHeld(int x, int y, float dt) {
 		gTouchLastY = y;
 		float nv = gSong.p[gTouchIdx][P_SEND] + (float)d / 64.f;
 		gSong.p[gTouchIdx][P_SEND] = nv < 0 ? 0 : nv > 1 ? 1 : nv;
+		gChanged = 1;
+		return;
+	}
+	if (gTouchKind == 65) {
+		float v = (float)(x - (VP_X + 5)) / (float)(VP_W - 10);
+		engSetPatVol(gSong.curPat, v);
 		gChanged = 1;
 		return;
 	}
@@ -2940,13 +2986,17 @@ static int cockpitUpdate(const UiIn* in) {
 			static int pushed;
 			if (cx != 0 || pushed) gVari = cx >= 0 ? 1.f + cx : 1.f + cx * 0.5f;
 			pushed = (cx != 0);
-			gPerfFilt = cy;
+			if (cy != 0 || gTiltMode != 2) gPerfFilt = cy;
 		}
 	}
 
-	gXYx = 0;
-	gXYy = 0;
-	if (gXYTouch) { gXYx = gXYtx; gXYy = gXYty; }
+	if (gXYTouch) {
+		gXYx = gXYtx;
+		gXYy = gXYty;
+	} else if (gTiltMode != 3) {
+		gXYx = 0;
+		gXYy = 0;
+	}
 
 	// ---- C-stick: adjust focused slot
 	if (gWin.focusSlot >= 0 && gCock && (in->sy > 0.25f || in->sy < -0.25f)) {

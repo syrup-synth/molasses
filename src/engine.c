@@ -155,7 +155,11 @@ const ParamInfo PINFO[NP] = {
 	{"Q-TIZE", "QUANTIZE: pulls recorded nudge toward the grid live (non-destructive)", 0},
 	{"TRANSP", "TRANSPOSE: shifts sequenced notes -24..+24 semitones", 49},
 	{"BUS", "OUTPUT: DIRECT, or through EFX 1 / EFX 2", 3}, {"SC", "SIDECHAIN KEY: this track ducks everything else", 0},
-	{"", "", 0}, {"", "", 0}, {"", "", 0}, {"", "", 0}, {"", "", 0}, {"", "", 0},
+	{"", "", 0},
+	{"SC.RCV", "SIDECHAIN DUCK RECEIVE: 0% = immune, 100% = full duck", 0},
+	{"P.VOL", "PATTERN VOLUME: level-match patterns in SONG mode", 0},
+	{"M.NOTE", "CUSTOM MIDI NOTE: AUTO (GM/C1) or C-1..G9", 129},
+	{"", "", 0}, {"", "", 0},
 	{"OSC 2", "OSC 2: level of the second wavetable oscillator", 0},
 	{"TABLE", "OSC 2 WAVETABLE: 68 (CRUSH FOLD SHAPER DUTY MORPH FORMULA GLITCH, USER 1-4)", NTAB},
 	{"POS", "OSC 2 POSITION in its table", 0},
@@ -401,6 +405,9 @@ void engFmtParam(int idx, float v, char* o, int n) {
 	case P_DICE: { int k = mm_itoa(25 + (int)(v * 75.f + 0.5f), o); o[k++] = '%'; o[k] = 0; return; }
 	case P_BUS: { static const char* B[3] = {"DRY", "EFX 1", "EFX 2"}; mm_str(o, n, B[pstep(v, 3)], 0, 0); return; }
 	case P_SCK: if (v < 0.01f) { mm_str(o, n, "OFF", 0, 0); return; } fmtPct(v, o); return;
+	case P_SCDUCK: fmtPct(v, o); return;
+	case P_PATVOL: { int pc = (int)(v / 0.75f * 100.f + 0.5f); int k = mm_itoa(pc, o); o[k++] = '%'; o[k] = 0; return; }
+	case P_MNOTE: { int m = pstep(v, 129); if (!m) { mm_str(o, n, "AUTO", 0, 0); return; } engNoteName(m - 1, o); return; }
 	case P_GATE: { int g = pstep(v, 33); if (!g) { mm_str(o, n, "AUTO", 0, 0); return; } fmtGate(g, o); return; }
 	case P_SYR: if (v < 0.01f) { mm_str(o, n, "OFF", 0, 0); return; } fmtPct(v, o); return;
 	case P_SKIT: mm_str(o, n, SKIT_NAMES[pstep(v, NSKIT)], 0, 0); return;
@@ -440,6 +447,21 @@ int engPlayLen(int t) {
 	if (n < 1) n = 1;
 	if (n > len) n = len;
 	return n;
+}
+float engPatVol(int pat) {
+	if (pat < 0 || pat >= NPAT) return 1.f;
+	if (gSong.p[pat][P_EXINIT] < 0.5f) return 1.f;
+	return gSong.p[pat][P_PATVOL] * (1.f / 0.75f);
+}
+void engSetPatVol(int pat, float v) {
+	if (pat < 0 || pat >= NPAT) return;
+	v = clampf(v, 0.f, 1.f);
+	if (gSong.p[pat][P_EXINIT] < 0.5f) {
+		gSong.p[pat][P_SCDUCK] = 1.f;
+		gSong.p[pat][P_EXINIT] = 1.f;
+	}
+	gSong.p[pat][P_PATVOL] = v;
+	__sync_synchronize();
 }
 unsigned long long engSampleClock(void) { return gClock; }
 
@@ -525,9 +547,12 @@ static u8 swapBit(u8 m, int a, int b) {
 int engTrackSwap(int tA, int tB) {
 	if (tA < 0 || tA >= NTRK || tB < 0 || tB >= NTRK || tA == tB) return 0;
 	float tp[NP];
+	float pvA = gSong.p[tA][P_PATVOL], pvB = gSong.p[tB][P_PATVOL];
 	mm_cpy(tp, gSong.p[tA], sizeof(tp));
 	mm_cpy(gSong.p[tA], gSong.p[tB], sizeof(tp));
 	mm_cpy(gSong.p[tB], tp, sizeof(tp));
+	gSong.p[tA][P_PATVOL] = pvA;
+	gSong.p[tB][P_PATVOL] = pvB;
 	char tn[8];
 	mm_cpy(tn, gSong.name[tA], 8);
 	mm_cpy(gSong.name[tA], gSong.name[tB], 8);
@@ -1249,7 +1274,7 @@ static void voiceStart(int t, float vel, const Step* st, int si) {
 static float gBusL[CHUNK], gBusR[CHUNK], gSend[CHUNK];
 static float gBus2L[2][CHUNK], gBus2R[2][CHUNK];   // what the tracks send to EFX 1 / 2
 static float gDuckG[CHUNK], gKeyBuf[CHUNK];         // the sidechain: its gain, and what the key tracks play
-static int gCurBus, gCurDuck; static float gCurKey;   // the track being run: its BUS, ducked or not, its SC key
+static int gCurBus, gCurDuck; static float gCurKey, gCurDuckAmt = 1.f;   // the track being run: its BUS, ducked or not, its SC key & receive amount
 
 static float gPkT;   // the loudest sample of the voice being run (for its track's meter)
 static void voiceRun(Voice* v, int off, int n) {
@@ -1376,7 +1401,7 @@ static void voiceRun(Voice* v, int off, int n) {
 		if (v->offAt && v->t == v->offAt && !v->dying) { v->dying = 1; v->fadeC = coef60(v->relT, 1); v->bs.gate = 1; }   // GATE: the note lets go (AMP: A.REL)
 		if (v->dying) { v->fade *= v->fadeC; }
 		if (gCurKey > 0) gKeyBuf[i] += fabsf_(y) * gCurKey;   // a sidechain key
-		if (gCurDuck) y *= gDuckG[i];                         // ducked by the keys
+		if (gCurDuck && gCurDuckAmt > 0.005f) y *= 1.f + (gDuckG[i] - 1.f) * gCurDuckAmt;   // ducked by the keys (scaled by track SC.RCV)
 		{ float a = y * v->gl, b = y * v->gr; a = a < 0 ? -a : a; b = b < 0 ? -b : b; if (a > gPkT) gPkT = a; if (b > gPkT) gPkT = b; }
 		float yl = y, yr = y; if (v->stt) { float sd = v->sSide * v->vel * v->fade * v->mL; yl += sd; yr -= sd; }   // a structure's stereo (SPREAD, PAN ..)
 		if (gCurBus) { gBus2L[gCurBus - 1][i] += yl * v->gl; gBus2R[gCurBus - 1][i] += yr * v->gr; } else { gBusL[i] += yl * v->gl; gBusR[i] += yr * v->gr; }
@@ -1646,7 +1671,7 @@ static float gScEnv;
 #define DLMAX 106000
 static float gDlL[DLMAX], gDlR[DLMAX]; static int gDlW; static float gDlT = -1, gDlLp[2], gDlHp[2], gWow;
 static float gPreBuf[4800]; static int gPreW;   // reverb pre-delay (up to ~0.1 s at 48 kHz)
-static float gDuck, gComp = 1.f, gDcX[2], gDcY[2], gEnsLp[2], gRevHp, gRevOutG = 1.f;
+static float gDuck, gComp = 1.f, gDcX[2], gDcY[2], gEnsLp[2], gRevHp, gRevOutG = 1.f, gPatVolSm = 1.f;
 
 #define SNIPMAX 196608   // 1-bar stereo s16 audio ring (~6.0 s at 32.728 kHz, ~768 KB for Old 2DS)
 static short gSnipL[SNIPMAX], gSnipR[SNIPMAX];
@@ -1661,7 +1686,7 @@ static void fxInit(void) {
 	mm_set(gPreBuf, 0, sizeof(gPreBuf)); gPreW = 0;
 	mm_set(gSnipL, 0, sizeof(gSnipL)); mm_set(gSnipR, 0, sizeof(gSnipR)); gSnipW = gSnipCapW = gSnipPos = gSnipWas = 0; gSnipEnv = 0;
 	mrvInit(SR); ensInit(SR);
-	gComp = 1.f; gDuck = 0; gDcX[0] = gDcX[1] = gDcY[0] = gDcY[1] = 0; gEnsLp[0] = gEnsLp[1] = 0; gDlLp[0] = gDlLp[1] = gDlHp[0] = gDlHp[1] = 0; gRevHp = 0; gRevOutG = 1.f;
+	gComp = 1.f; gDuck = 0; gDcX[0] = gDcX[1] = gDcY[0] = gDcY[1] = 0; gEnsLp[0] = gEnsLp[1] = 0; gDlLp[0] = gDlLp[1] = gDlHp[0] = gDlHp[1] = 0; gRevHp = 0; gRevOutG = 1.f; gPatVolSm = 1.f;
 	mm_set(gEfx, 0, sizeof(gEfx)); gMfIc[0][0] = gMfIc[0][1] = gMfIc[1][0] = gMfIc[1][1] = 0; gScEnv = 0;
 }
 
@@ -1744,6 +1769,7 @@ static void fxRun(float* l, float* r, int n, float sps) {
 	float rvlc = (float)gSong.opt[OPT_RVLC] / 100.f;
 	float rvk = rvlc > 0.01f ? hzK(40.f * mm_exp2(rvlc * 5.f)) : 0.f;   // reverb LO CUT: 40 Hz .. 1.28 kHz
 	float vol = gSong.m[M_VOL];
+	float patVolTgt = engPatVol(gSong.curPat);
 	float glide = 1.f - mm_exp2(-1.f / (0.06f * SR));   // TIME glides over ~60 ms
 	float lpk = 1.f - mm_exp2(-6.283f * (1500.f * mm_exp2(X[X_DTONE] * 2.6f)) / SR * 1.4427f), hpk = 1.f - mm_exp2(-6.283f * 140.f / SR * 1.4427f);
 	float ensk = 1.f - mm_exp2(-6.283f * 220.f / SR * 1.4427f);   // the ensemble skips everything under ~220 Hz (kicks stay put)
@@ -1799,7 +1825,9 @@ static void fxRun(float* l, float* r, int n, float sps) {
 		float g = pk > cthr ? cthr / pk + (1.f - cthr / pk) * cslope : 1.f;   // 2.5:1 over -6 dB (MFX COMP: lower, harder, louder)
 		g *= cmk;
 		gComp = g < gComp ? g + (gComp - g) * catt : g + (gComp - g) * crel;
-		l[i] = mtanh(yl * gComp * 1.15f) * vol; r[i] = mtanh(yr * gComp * 1.15f) * vol;
+		gPatVolSm += (patVolTgt - gPatVolSm) * 0.005f;
+		float tv = vol * gPatVolSm;
+		l[i] = mtanh(yl * gComp * 1.15f) * tv; r[i] = mtanh(yr * gComp * 1.15f) * tv;
 		{ float a = fabsf_(l[i]), b = fabsf_(r[i]); if (a > gMeterL) gMeterL = a; if (b > gMeterR) gMeterR = b; }
 	}
 }
@@ -1928,6 +1956,10 @@ int engMidiOut(u8* st, u8* a, u8* b, unsigned long long* at) {
 }
 static void moPush(unsigned long long at, u8 st, u8 a, u8 b) { int n = (gMoqW + 1) % MIQ; if (n == gMoqR) return; gMoq[gMoqW].at = at; gMoq[gMoqW].st = st; gMoq[gMoqW].a = a; gMoq[gMoqW].b = b; __sync_synchronize(); gMoqW = n; gMidiAct |= 2; }
 int engMidiTrackOf(int nt) {
+	for (int t = 0; t < NTRK; t++) {
+		int cm = pstep(gSong.p[t][P_MNOTE], 129);
+		if (cm > 0 && cm - 1 == nt) return t;
+	}
 	if (gSong.opt[OPT_MAP] == 1) return nt >= 36 && nt < 36 + NTRK ? nt - 36 : -1;
 	switch (nt) {
 	case 35: case 36: return 0;
@@ -1941,7 +1973,11 @@ int engMidiTrackOf(int nt) {
 	}
 	return -1;
 }
-static u8 outNote(int t) { return gSong.opt[OPT_MAP] == 1 ? (u8)(36 + t) : GM_NOTE[t]; }
+static u8 outNote(int t) {
+	int cm = pstep(gSong.p[t][P_MNOTE], 129);
+	if (cm > 0) return (u8)(cm - 1);
+	return gSong.opt[OPT_MAP] == 1 ? (u8)(36 + t) : GM_NOTE[t];
+}
 static unsigned long long gMoOff[NTRK];   // each track's note-off is due here (0 = none)
 static u8 gMoNote[NTRK], gMoCh[NTRK];
 static void midiOutHit(int t, float vel, int off, const Step* st) {   // a sequencer hit to MIDI OUT
@@ -2166,7 +2202,9 @@ static void renderChunk(float* l, float* r, int n) {
 				for (int t = 0; t < NTRK; t++) {
 					float key = gSong.p[t][P_SCK]; int isKey = key > 0.01f; if (isKey) anyKey = 1;
 					if ((pass == 0) != isKey) continue;
-					gCurBus = pstep(gSong.p[t][P_BUS], 3); gCurKey = isKey ? key : 0; int duck = gCurDuck; if (pass == 0) gCurDuck = 0;
+					gCurBus = pstep(gSong.p[t][P_BUS], 3); gCurKey = isKey ? key : 0; int duck = gCurDuck;
+					gCurDuckAmt = (gSong.p[t][P_EXINIT] > 0.5f) ? gSong.p[t][P_SCDUCK] : 1.f;
+					if (pass == 0) gCurDuck = 0;
 					gPkT = 0; for (int k = 0; k < 2; k++) if (gV[t][k].on) voiceRun(&gV[t][k], at, upto - at); if (gPkT > gMeter[t]) gMeter[t] = gPkT;
 					gCurDuck = duck;
 				}
@@ -2337,6 +2375,10 @@ static void seqRowDefault(float* p) {   // forward, random in single steps, the 
 	p[P_DIR] = 0; p[P_RNDSTP] = 0; p[P_TSWING] = 0; p[P_DICE] = 1.f; p[P_GATE] = 0; p[P_SEQ5] = 0; p[P_QTIZE] = 0; p[P_TRANSP] = 0.5f;
 	p1RowDefault(p);
 	p[P_TRINIT] = 1.f;
+	p[P_SCDUCK] = 1.f;
+	p[P_PATVOL] = 0.75f;
+	p[P_MNOTE] = 0.f;
+	p[P_EXINIT] = 1.f;
 }
 static void drumRowDefault(float* p, int t) {   // DRUM layer off, the kit's drum for this track, the SOUND knobs centred
 	p[P_SYR] = 0; p[P_SKIT] = 0; p[P_SSND] = (float)ROLE_SND[t & 7] / (NSSND - 1);
@@ -2691,6 +2733,13 @@ void engSongFix(void) {   // a song just loaded: bring an older one up to date, 
 		const Lock* L = gSong.locks[pt]; int n = gSong.nlocks[pt] < NLOCK ? gSong.nlocks[pt] : NLOCK, k = 0;
 		for (int i = 0; i < n; i++) if (L[i].trk < NTRK && L[i].step < NSTEP && L[i].par < NP) gSong.locks[pt][k++] = L[i];
 		gSong.nlocks[pt] = (u8)k;
+	}
+	for (int t = 0; t < NTRK; t++) {
+		if (gSong.p[t][P_EXINIT] < 0.5f) {
+			gSong.p[t][P_SCDUCK] = 1.f;
+			gSong.p[t][P_PATVOL] = 0.75f;
+			gSong.p[t][P_EXINIT] = 1.f;
+		}
 	}
 	for (int k = 0; k < NUTAB; k++) userTableLoad(k);
 }

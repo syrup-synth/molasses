@@ -651,12 +651,14 @@ static void drawTop(u32* top) {
 // ---------------------------------------------------------------- kits and beats (KITS page)
 static int gKitSel = 0, gBeatSel = -1;
 static void markTake(void); static float gMarkFlash;
-static void kitLoad(int k) {   // the sounds change; the steps, lengths and rates stay
+static void kitLoad(int k) {   // the sounds change; the steps, lengths, rates and pattern volumes stay
 	for (int t = 0; t < NTRK; t++) {
-		float len = gSong.p[t][P_LEN], rate = gSong.p[t][P_RATE], seq[16]; mm_cpy(seq, &gSong.p[t][P_DIR], sizeof(seq));   // (and the SEQ settings, BUS, SC)
+		float len = gSong.p[t][P_LEN], rate = gSong.p[t][P_RATE], pv = gSong.p[t][P_PATVOL], exi = gSong.p[t][P_EXINIT], seq[16];
+		mm_cpy(seq, &gSong.p[t][P_DIR], sizeof(seq));   // (and the SEQ settings, BUS, SC, SC.RCV, M.NOTE)
 		if (k == 0) engKitPreset(&gSong, t, t);
 		else { for (int i = 0; i < NP; i++) gSong.p[t][i] = KIT_P[k - 1][t][i]; mm_str(gSong.name[t], 8, KIT_TRACK[k - 1][t], 0, 0); }
 		gSong.p[t][P_LEN] = len; gSong.p[t][P_RATE] = rate; mm_cpy(&gSong.p[t][P_DIR], seq, sizeof(seq));
+		if (exi > 0.5f) { gSong.p[t][P_PATVOL] = pv; gSong.p[t][P_EXINIT] = 1.f; }
 	}
 	gKitSel = k; toast("KIT: ", k ? KIT_NAMES[k - 1] : "BUTTER"); gChanged = 1; markTake(); gMarkFlash = 0;
 }
@@ -852,6 +854,36 @@ static void liveHit(int t, float vel, int par, float val) {
 	if (gRpt && p >= 0) { float g = gSong.tc != TC_OFF ? TC_GRID[gSong.tc] : 1.f; gRptG16 = g; gRptVel[t] = vel; gRptFrom[t] = engPos16() + g * 0.5; gRptMask |= 1u << t; }
 }
 static void liveRelease(int t) { gRptMask &= ~(1u << t); gOvrPar[t] = -1; }
+int gTiltMode; float gTiltAmt = 0.75f;
+static float gTiltX, gTiltY;
+void uiTilt(float x, float y) {
+	if (x < -1.f) x = -1.f;
+	if (x > 1.f) x = 1.f;
+	if (y < -1.f) y = -1.f;
+	if (y > 1.f) y = 1.f;
+	gTiltX += (x - gTiltX) * 0.25f;
+	gTiltY += (y - gTiltY) * 0.25f;
+	if (!gTiltMode) return;
+	float ax = gTiltX < 0 ? -gTiltX : gTiltX;
+	float ay = gTiltY < 0 ? -gTiltY : gTiltY;
+	float mag = ax > ay ? ax : ay;
+	if (gTiltMode == 1) {   // PRESS: tilt magnitude drives active track pressure
+		float pr = (mag - 0.12f) / 0.88f;
+		if (pr < 0.f) pr = 0.f;
+		pr *= gTiltAmt;
+		if (pr > 1.f) pr = 1.f;
+		gPress[gTrk] = pr;
+	} else if (gTiltMode == 2) {   // MFILT: forward/back tilt sweeps master filter
+		float mf = gTiltY * gTiltAmt;
+		if (mf < -1.f) mf = -1.f;
+		if (mf > 1.f) mf = 1.f;
+		gPerfFilt = mf;
+	} else if (gTiltMode == 3) {   // XY: 2D console tilt steers XY pad
+		float xx = gTiltX * gTiltAmt, yy = gTiltY * gTiltAmt;
+		gXYx = xx < -1.f ? -1.f : xx > 1.f ? 1.f : xx;
+		gXYy = yy < -1.f ? -1.f : yy > 1.f ? 1.f : yy;
+	}
+}
 void uiTapHit(float vel) {   // the platform heard a tap (shake sensor or mic)
 	if (!gTapSrc) return;
 	histBegin();

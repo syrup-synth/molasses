@@ -35,6 +35,8 @@ void uiTapHit(float vel);
 // carries engMidiIn / engMidiOut; gMidiMsg and gMidiAddr say how it went
 extern int gMidiPort, gMidiPortN; extern const char* gMidiPortNames[4]; extern const char* gMidiMsg; extern char gMidiAddr[40];
 void uiShake(float amount);   // MUTATE on: a sustained shake (0..1) mutates the selected track
+extern int gTiltMode; extern float gTiltAmt;   // 3DS tilt mod: 0=OFF, 1=PRESS (active track), 2=MFILT, 3=XY
+void uiTilt(float x, float y);                 // normalized -1..+1 accelerometer/gyro tilt from 3DS hardware
 void uiNotice(const char* line1, const char* line2);   // a message that stays on the top screen
 // SESSIONS (the START menu): the platform keeps NSESS slots of whole songs. Each has a weak default here (none).
 int platSessRead(int slot, void* buf, int max);         // slot 1..NSESS into buf: the bytes read (0 = empty)

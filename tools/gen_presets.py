@@ -11,6 +11,7 @@ P = dict(TABLE=0, POS=1, SCAN=2, STIME=3, FM=4, WAVE=5, WOCT=6, WDEC=7, TUNE=8, 
          SYR=32, SKIT=33, SSND=34, PENV=35, PDEC=36, SDEC=37, STONE=38, SDRV=39,
          BASS=40, BWAVE=41, BCUT=42, BRES=43, BENV=44, BDEC=45, BACC=46, GLIDE=47,
          DIR=48, RNDSTP=49, TSWING=50, DICE=51, GATE=52, DRIFT=53, QTIZE=54, TRANSP=55, BUS=56, SCK=57, TRINIT=58,
+         SCDUCK=59, PATVOL=60, MNOTE=61, EXINIT=63,
          O2=64, O2TAB=65, O2POS=66, O2SEMI=67, O2FINE=68, O2SCAN=69, O2STIME=70, O2SMODE=71,
          O1SMODE=72, O2DEC=73, O2FM=74, NTYPE=75, TICK=76, TTONE=77, TDEC=78, TTYPE=79,
          FTYPE=80, FCUT=81, FRES=82, FGAIN=83, FENV=84, FATK=85, FDEC=86, FKEY=87,
@@ -51,6 +52,7 @@ def voice(name, table="BASIC", pos=0.0, scan=0.0, sweep=0.03, fm=0.0, wave=0.0, 
     p[P["LEVEL"]] = level; p[P["PAN"]] = cl(0.5 + pan / 2); p[P["SEND"]] = send; p[P["CHOKE"]] = choke / 3
     p[P["VEL"]] = vel; p[P["LEN"]] = 15 / 127; p[P["RATE"]] = 7 / 11; p[P["XY"]] = xy   # 16 steps of 1/16
     p[P["DICE"]] = 1.0; p[P["DRIFT"]] = drift; p[P["TRANSP"]] = 0.5; p[P["TRINIT"]] = 1.0
+    p[P["SCDUCK"]] = 1.0; p[P["PATVOL"]] = 0.75; p[P["MNOTE"]] = 0.0; p[P["EXINIT"]] = 1.0
     # Phase 1 defaults: OSC 2 off, filter OFF, mod envelope at 0
     for k, v in dict(O2SEMI=0.5, O2FINE=0.5, O2SCAN=0.5, O2STIME=0.5, O2DEC=0.5, TTONE=0.6, TDEC=0.4, FCUT=0.8, FRES=0.2, FGAIN=0.5, FENV=0.5, FDEC=0.4, MAMT=0.5, MDEC=0.4, MAMT2=0.5).items(): p[P[k]] = v
     # MOLA: the Sound Structure (macros raw 0..1; adec in seconds), AMP, velocity / pressure mods

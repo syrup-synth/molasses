@@ -105,5 +105,22 @@ int main(void) {
 	gVari = 1.f; gSong.opt[OPT_VARIP] = 0;
 	printf("  VARI TAPE pitch zc: 1x=%d, 2x=%d\n", z1, z2);
 	check(z1 > 10 && z2 > z1 * 1.8f && z2 < z1 * 2.2f, "pitch-linked VARI SPEED (TAPE mode)");
+	// Per-pattern volume (P_PATVOL): 0.75 = 100% (gain 1.0), 0.375 = 50% (gain 0.5), 0.0 = 0%; preserved across engTrackSwap
+	check(fabsf(engPatVol(0) - 1.0f) < 0.01f, "per-pattern volume defaults to 100% (gain 1.0)");
+	engSetPatVol(0, 0.75f); engSetPatVol(1, 0.375f); engSetPatVol(2, 0.f);
+	gSong.curPat = 0; run(4096); engAudition(0, 1.f); engRenderF(L, R, 2048);
+	float pv0 = 0;
+	for (int i = 0; i < 2048; i++) { float v = fabsf(L[i]); if (v > pv0) pv0 = v; }
+	gSong.curPat = 1; run(16384); engAudition(0, 1.f); engRenderF(L, R, 2048);
+	float pv1 = 0;
+	for (int i = 0; i < 2048; i++) { float v = fabsf(L[i]); if (v > pv1) pv1 = v; }
+	gSong.curPat = 2; run(16384); engAudition(0, 1.f); engRenderF(L, R, 2048);
+	float pv2 = 0;
+	for (int i = 0; i < 2048; i++) { float v = fabsf(L[i]); if (v > pv2) pv2 = v; }
+	printf("  PAT VOL peak: P1(100%%)=%.3f, P2(50%%)=%.3f, P3(0%%)=%.5f\n", pv0, pv1, pv2);
+	check(pv0 > 0.1f && pv1 > pv0 * 0.35f && pv1 < pv0 * 0.65f && pv2 < 0.001f, "per-pattern volume scales master output");
+	engTrackSwap(0, 1);
+	check(fabsf(engPatVol(0) - 1.0f) < 0.01f && fabsf(engPatVol(1) - 0.5f) < 0.01f, "engTrackSwap preserves per-pattern volumes");
+	engSetPatVol(0, 0.75f); engSetPatVol(1, 0.75f); engSetPatVol(2, 0.75f); gSong.curPat = 0;
 	return fails != 0;
 }

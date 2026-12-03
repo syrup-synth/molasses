@@ -54,6 +54,10 @@ enum {
 #define P_QTIZE P_SEQ6   // SEQ: non-destructive quantize 0..100% (scales recorded nudge live)
 #define P_TRANSP P_SEQ7  // SEQ: track transpose -24..+24 semitones (0.5 = 0 st)
 #define P_TRINIT P_SEQ10 // sentinel (1.0 once P_TRANSP is initialized; 0 in older saves = 0 st)
+#define P_SCDUCK P_SEQ11 // AMP/SC: per-track sidechain ducking receive 0..1 (1.0 = full duck, 0 = immune)
+#define P_PATVOL P_SEQ12 // SONG: per-pattern volume (stored in gSong.p[pat][P_PATVOL], 0.75 = 100%, 0..133%)
+#define P_MNOTE  P_SEQ13 // MIDI: custom per-track MIDI note (0 = AUTO GM/C1, 1..128 = note 0..127)
+#define P_EXINIT P_SEQ15 // sentinel (1.0 once P_SCDUCK / P_PATVOL are initialized; 0 in older saves = defaults)
 #define P_TTYPE P_OSC7   // OSC: tick shape (SINE, PULSE, H.SAW, BURST, CLICK)
 #define P_MDEL P_FLT5    // MOD: mod envelope delay before attack (0 = off, up to 2 s)
 #define P_MDEST2 P_FLT6  // MOD: mod envelope 2nd target (0 = OFF, 1..NMDEST = live targets)
@@ -300,6 +304,8 @@ void engFmtMaster(int idx, float v, char* out, int n);
 float engBpm(void);
 int engTrackLen(int t);
 int engPlayLen(int t);   // live playback length (engTrackLen scaled by gPerfLen)
+float engPatVol(int pat);             // per-pattern gain multiplier (0.0 .. 1.333, default 1.0)
+void engSetPatVol(int pat, float v);  // set raw 0..1 per-pattern volume (0.75 = 1.0x)
 unsigned long long engSampleClock(void);
 void engSetBpm(int bpm);                             // 40..240
 int engStepNow(void);                                // the transport's 16th count mod 256, or -1 when stopped

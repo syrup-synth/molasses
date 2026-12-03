@@ -67,5 +67,23 @@ int main(void) {
 		if (a == 0x87 && b == 67) off7++;
 	}
 	check(got0 == 1 && got7 == 1 && off0 == 1 && off7 == 1, "CH 1-8 MIDI OUT: per-track channels + chromatic notes");
+	// Editable per-track MIDI note map (P_MNOTE): override track 0 to note 60 (C4), verify IN & OUT, then reset to AUTO
+	engTransport(0); engRenderF(L, R, 64);
+	while (engMidiOut(&a, &b, &c, &t)) {}
+	gSong.opt[OPT_MAP] = 0; gSong.opt[OPT_MIN] = 9; gSong.opt[OPT_MOUT] = 9;
+	gSong.p[0][P_MNOTE] = 61.f / 128.f;   // cm=61 -> MIDI note 60 (C4)
+	int tIn = engMidiTrackOf(60);
+	for (int p = 0; p < NPAT; p++) mm_set(&gSong.pat[p], 0, sizeof(Pattern));
+	gSong.pat[0].s[0][0].on = 1; gSong.pat[0].s[0][0].vel = 110; gSong.pat[0].s[0][0].ratchet = 1; gSong.pat[0].s[0][0].chance = 100;
+	engTransport(1); engRenderF(L, R, (int)(sps * 4));
+	int got60 = 0, got36 = 0;
+	while (engMidiOut(&a, &b, &c, &t)) {
+		if (a == 0x99 && b == 60) got60++;
+		if (a == 0x99 && b == 36) got36++;
+	}
+	gSong.p[0][P_MNOTE] = 0.f;   // AUTO restores GM note 36
+	int tAuto = engMidiTrackOf(36);
+	printf("  P_MNOTE override: trackOf(60)=%d out60=%d out36=%d autoTrackOf(36)=%d\n", tIn, got60, got36, tAuto);
+	check(tIn == 0 && got60 == 1 && got36 == 0 && tAuto == 0, "editable per-track MIDI note map (P_MNOTE IN & OUT)");
 	return fails != 0;
 }
