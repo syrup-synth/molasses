@@ -14,12 +14,18 @@ Replaced the earlier 8-tab dial-only prototype below with a clean, zero-collisio
   * 4 stacked Row tabs (`42 px` each): **`SND`** | **`FXM`** | **`SEQ`** | **`PRF`**
   * Active Track quick-pill (`y=169..191`, coloured in `TCOL[gTrk]`): tap cycles `T1–T8` + auditions
   * Pinned **`REC`** button (`y=194..238`): 0.35 s hold-to-arm progress guard (instant tap to disarm)
-* **Top Quick-Jump Rail (`x=34..319`, `y=0..21`):** 5 symmetrical `57 px` tabs per row with sub-page indicator dots + explicit sub-page pill bar (`y=22..37`) when a section has >1 sub-page.
-* **Active Viewport (`x=34..319`, `y=22..239`):** 3 simple primitives (`UI_FADER`, `UI_HBAR` with auto bipolar center tick, `UI_BTN`) + direct WYSIWYG canvases (no freeform stylus panning so drags never collide):
+* **Top Quick-Jump Rail (`x=34..319`, `y=0..21`):** 5 symmetrical `57 px` tabs per row with sub-page indicator dots.
+* **Page slider (`y=220..239`):** along the bottom of the viewport when a section has >1 page. Tap a page, or slide along it.
+* **Steel-blue navigation frame:** the left rail, the tabs and the page slider are steel blue (`C_NAV`, `C_NAVB`, `C_NAVL`, `C_NAVT`), so they read as navigation, apart from the controls inside.
+* **Active Viewport (`x=34..319`, `y=22..219`, or to `239` with one page):** one kind of knob, three kinds of choice, plus canvases where a page needs one:
+  * **Knobs** (`UI_FADER` and `UI_HBAR` slots): a ring sized to its square (up to 60 px across), the value inside it, a white notch as the pointer. Centre-zero settings fill outward from 12 o'clock. Drag up / down anywhere on the square; or focus it and use L + Circle Pad (C-stick on New 3DS).
+  * **Choices** (`UI_BTN` slots, `chKind()`): **2 values** = tap to toggle; **3-6 values** = up / down arrows with the value between them (short cells: down on the left, up on the right); **7+ values** = a caret, and a tap opens the **picker**: every value in a paged grid (D-pad moves, A picks, L / R pages, B closes).
+  * **FLT** and **AMP** are knob pages; their curves are on the top screen. FLT has `CUT` and `RES` knobs and a second page, `DRV` (`DRIVE`, `D.KIND`).
+  * Faders stay where faders fit: the MIX strips, the STRUC macros `M1-M8`, the master fader.
 
 | Row | Col 0 | Col 1 | Col 2 | Col 3 | Col 4 |
 | --- | --- | --- | --- | --- | --- |
-| **`SND`** | **`STRUC`** (4 mode btns + 8 vertical macros `M1–M8`) | **`OSC`** (`O1`, `O2`, `N/T` 10 tick shapes, `USR` mic/resample/SD `.wav`) | **`LAYR`** (`LYR`, `LYR+`, `DRM`, `303`) | **`FLT`** (2D WYSIWYG Cut/Res curve, 8 types) | **`AMP`** (WYSIWYG draggable A/D/R curve + `DYN` incl. `SC.RCV`) |
+| **`SND`** | **`STRUC`** (4 mode btns + 8 vertical macros `M1–M8`) | **`OSC`** (`O1`, `O2`, `N/T` 10 tick shapes, `USR` mic/resample/SD `.wav`) | **`LAYR`** (`LYR`, `LYR+`, `DRM`, `303`) | **`FLT`** (`CUT`, `RES`, 8 types, env, `KEY` knobs + `DRV` page) | **`AMP`** (`ADR` knobs + `DYN` incl. `SC.RCV`) |
 | **`FXM`** | **`M-ENV`** (2 targets + `M.DEL`) | **`V/PRS`** (`4D` + `4D+` incl. `V.THRS`, `A.SPD`, 3DS `TILT` & `T.AMT`) | **`INSFX`** (`INS` 1/2 + `RT/IN` 5 bus routings, `RV.LO`, `RV.MT`, Ext In, SC) | **`MSTR`** (`MSTR` + `DLY`) | **`COLOR`** (Ensemble, Tape, Lo-Fi, Verb/Delay tone, Drive kind) |
 | **`SEQ`** | **`STEPS`** (2×8 velocity-bar pads, 8 pages = 128 steps) | **`LOCKS`** (`STEP` inspector + `BARS` 2×8 lock-bar view) | **`GROOV`** (`GROOV` + `EDIT`: `LEN x2`, `/2`, `CPY PG`, `SWP TK`, `CLR LCK`, `RIFF`) | **`TRKS`** (2×4 `TCOL` cards: meters, Pattern/Global Mute, Solo, `L+tap` Swap) | **`SONG`** (P1–P8 launcher + draggable `P# VOL` bar + chain + stutter) |
 | **`PRF`** | **`MIX`** (8 full-height vertical faders + `PAN/S`) | **`4D`** (8 tall velocity+pressure pads, D-Pad roll, `L` HOLD latch) | **`XY/SN`** (2D XY pad + Audio Snip Loop / Live Perf macros) | **`BRWS`** (2×4 launcher: Kits, Song, Pads, XY, Link, Sessions, **SD Library**, WAV Export) | **`CFG`** (`SETUP` + `MIDI` incl. `CH 1-8` & per-track `M.NOTE`) |

@@ -47,12 +47,14 @@ Picking a structure sets its macros to how it was designed. The structure's amp 
 Butter uses a **Symmetrical 4×5 2D Slideable Window** (`src/cockpit.inc`) designed for zero-collision resistive touch and Syrup-aligned muscle memory:
 
 - **Left vertical rail (`x=0..33`)**: 4 stacked row tabs (**SND**, **FXM**, **SEQ**, **PRF**), an active track quick-pill (`T1`–`T8` in track colour — tap to cycle + audition), and a pinned **REC** button (0.35 s hold-to-arm progress bar so stray taps never arm; instant tap to disarm).
-- **Top horizontal rail (`y=0..21`)**: 5 symmetrical tabs per row (`57 px` wide) with sub-page indicator dots + an explicit sub-page pill bar on multi-page sections:
-  - **SND**: `STRUC` (4 mode buttons + 8 vertical macro faders `M1–M8`), `OSC` (`O1`, `O2`, `N/T` with 10 tick shapes, `USR` mic/resample/SD `.wav`), `LAYR` (`LYR`, `LYR+`, `DRM`, `303`), `FLT` (2D WYSIWYG Cut/Res curve across all 8 filter types), `AMP` (WYSIWYG draggable A/D/R curve + `DYN` with per-track `SC.RCV`).
+- **Top horizontal rail (`y=0..21`)**: 5 symmetrical tabs per row (`57 px` wide) with sub-page indicator dots; multi-page sections get a **page slider along the bottom** (tap or slide). The rail, tabs and slider are steel blue, a frame round the controls.
+- **Controls**: ring knobs with the value inside (drag up / down); choices are a tap toggle (2 values), up / down arrows (3-6) or a picker of every value (7+; D-pad, A, L / R, B). FLT and AMP are knob pages, with their curves on the top screen.
+- Sections:
+  - **SND**: `STRUC` (4 mode buttons + 8 vertical macro faders `M1–M8`), `OSC` (`O1`, `O2`, `N/T` with 10 tick shapes, `USR` mic/resample/SD `.wav`), `LAYR` (`LYR`, `LYR+`, `DRM`, `303`), `FLT` (`CUT`, `RES`, type, env and `KEY` knobs + a `DRV` page; the curve is on the top screen), `AMP` (`ADR` knobs + `DYN` with per-track `SC.RCV`; the curve is on the top screen).
   - **FXM**: `M-ENV` (2 targets + `M.DEL`), `V/PRS` (`4D` + `4D+` with `V.THRS`, `A.SPD`, 3DS `TILT` & `T.AMT`), `INSFX` (Inserts 1/2 + `RT/IN` 5 bus routings, Reverb `LO CUT` & `PRE/POST` mute, Ext In, SC), `MSTR` (Master/Delay/Reverb/Comp), `COLOR`.
   - **SEQ**: `STEPS` (2×8 velocity-bar step pads, 8 pages for 128 steps, `< PG >`/`LEN`/`RATE`/`QTIZE`), `LOCKS` (`STEP` inspector + `BARS` 2×8 lock-bar overview), `GROOV` (`GROOV` + `EDIT`: `LEN x2`, `LEN /2`, `CPY PG`, `SWP TK`, `CLR LCK`, `RIFF`), `TRKS` (2×4 track cards with live meters, Pattern/Global Mute, Solo, `L+tap` Swap), `SONG` (P1–P8 launcher + draggable `P# VOL` bar + chain + stutter).
   - **PRF**: `MIX` (8 full-height vertical faders + `PAN/S`), `4D` (8 full-height velocity+pressure pads, D-Pad rolls, `L` HOLD latch), `XY/SN` (2D XY pad + Audio Snip Loop / Live Perf `REL.ALL`/`LEN.ALL`/`MUTE.B`/`VARI.P`), `BRWS` (direct launcher incl. **SD Library**, WAV Export & Sessions), `CFG` (`SETUP` + `MIDI` with `CH 1-8` & custom per-track `M.NOTE`).
-- **3 clean control primitives**: Vertical Faders, Horizontal Bars (auto-centered for bipolar params), and Buttons, plus WYSIWYG canvases — no freeform viewport drag so dragging a fader or canvas never collides with navigation.
+- **One knob, three kinds of choice**: ring knobs (centre-zero ones fill from 12 o'clock), toggles, up / down arrows and the picker; faders stay on MIX, the STRUC macros and the master. No freeform viewport drag, so turning a knob never collides with navigation.
 
 | Button | Does | With a modifier |
 | --- | --- | --- |
