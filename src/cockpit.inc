@@ -366,6 +366,16 @@ typedef struct {
 	int   padY0[NTRK];
 	float optBuf[8];
 	float acc[8];
+	// Option Picker Window (opens when tapping any multi-option cycling button)
+	int    pickOpen;                // 0 = closed, 1 = UiSlot picker, 2 = custom (LEN/RATE/QTIZE/XY_X/XY_Y)
+	UiSlot pickUs;
+	int    pickSlotIdx;
+	int    pickCustom;
+	int    pickLock;                // 1 = apply as step P-lock on gEdit
+	int    pickN;
+	int    pickCur;
+	int    pickSel;
+	int    pickPage;
 } Window2DState;
 
 static Window2DState gWin;
@@ -408,6 +418,7 @@ static void winJump(int col, int row) {
 	gWin.focusSlot = -1;
 	gWin.dragSlot = -1;
 	gWin.funcOpen = 0;
+	gWin.pickOpen = 0;
 	gCock = 1;
 	gBrowse = 0;
 }
@@ -459,6 +470,7 @@ static void cockReset(void) {
 	gWin.dragSlot = -1;
 	gWin.focusSlot = -1;
 	gWin.funcOpen = 0;
+	gWin.pickOpen = 0;
 	gFill = 0;
 	gStutLen = 0;
 	gSnipOn = gWin.snipLatch;
@@ -974,6 +986,12 @@ static void drawCtrlCell(int x, int y, int w, int h, const UiSlot* us, int slotI
 		rrect(x + 4, by, w - 8, bh, active ? mix(C_PANEL, col, 0.35f) : C_ELEV);
 		rframe(x + 4, by, w - 8, bh, active ? col : C_LINE);
 		textFitC(x + w / 2, by + bh / 2 - 4, w - 12, val, C_WHITE);
+		if (s.steps >= 3) {
+			int dx = x + w - 12, dy = by + bh - 6;
+			rect(dx, dy, 5, 1, C_DIM);
+			rect(dx + 1, dy + 1, 3, 1, C_DIM);
+			pset(dx + 2, dy + 2, C_DIM);
+		}
 		return;
 	}
 
@@ -1640,6 +1658,238 @@ static void drawBrowse(void) {
 	text7C(BR_X + BR_W / 2, BR_Y + BR_H - 10, "A: OPEN  B: CLOSE  HOLD SEL: SAVE", C_DIM);
 }
 
+// ---- Option Picker Window (opens for any cycling button with >= 3 options)
+#define PK_X 12
+#define PK_Y 10
+#define PK_W 296
+#define PK_H 220
+#define PK_GX 16
+#define PK_GY 34
+#define PK_GW 288
+#define PK_GH 164
+
+static void pickLayout(int n, int* cols, int* rows, int* perPage) {
+	if (n <= 4) { *cols = 2; *rows = 2; }
+	else if (n <= 6) { *cols = 2; *rows = 3; }
+	else if (n <= 8) { *cols = 2; *rows = 4; }
+	else if (n <= 12) { *cols = 3; *rows = 4; }
+	else { *cols = 4; *rows = 4; }
+	*perPage = (*cols) * (*rows);
+}
+
+static void pickTitle(char* o, int max) {
+	if (gWin.pickOpen == 2) {
+		static const char* const CT[5] = {"LENGTH", "RATE", "QUANTIZE", "XY X TARGET", "XY Y TARGET"};
+		mm_str(o, max, CT[gWin.pickCustom % 5], 0, 0);
+		return;
+	}
+	Slot s = wMakeSlot(&gWin.pickUs, gWin.pickSlotIdx);
+	mm_str(o, max, s.name && s.name[0] ? s.name : "SELECT", gWin.pickLock ? " (LOCK)" : 0, 0);
+}
+
+static void pickFmtItem(int k, char* o) {
+	o[0] = 0;
+	if (gWin.pickOpen == 2) {
+		if (gWin.pickCustom == 0) {
+			static const char* const LN[5] = {"8 STEPS", "16 STEPS", "32 STEPS", "64 STEPS", "128 STEPS"};
+			mm_str(o, 12, LN[k % 5], 0, 0);
+		} else if (gWin.pickCustom == 1) {
+			engFmtParam(P_RATE, (float)k / (float)(NRATE - 1), o, 12);
+		} else if (gWin.pickCustom == 2) {
+			static const char* const QN[3] = {"OFF (0%)", "50%", "100%"};
+			mm_str(o, 12, QN[k % 3], 0, 0);
+		} else {
+			mm_str(o, 12, XYT_NAMES[k % NXYT], 0, 0);
+		}
+		return;
+	}
+	Slot s = wMakeSlot(&gWin.pickUs, gWin.pickSlotIdx);
+	if (s.kind == 31) {
+		static const char* const KN[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+		static const char* const CKN[3] = {"OFF", "REC", "ON"};
+		static const char* const CTN[3] = {"OFF", "1 BAR", "2 BAR"};
+		if (s.idx == OPT_EFXRT) { mm_str(o, 12, EFXRT_NAMES[k % NEFXRT], 0, 0); return; }
+		if (s.idx == OPT_SCALE) { mm_str(o, 12, SCALE_NAMES[k % NSCALE], 0, 0); return; }
+		if (s.idx == OPT_KEY) { mm_str(o, 12, KN[k % 12], 0, 0); return; }
+		if (s.idx == OPT_OCT) {
+			int oc = (k % 10) - 5, p = 0;
+			if (oc > 0) o[p++] = '+';
+			mm_itoa(oc, o + p);
+			return;
+		}
+		if (s.idx == OPT_CLICK) { mm_str(o, 12, CKN[k % 3], 0, 0); return; }
+		mm_str(o, 12, CTN[k % 3], 0, 0);
+		return;
+	}
+	if (s.kind == 32) {
+		if (s.idx == 2) {
+			static const char* const MB[5] = {"OFF", "IN 1", "IN 2", "SEND", "ALL"};
+			mm_str(o, 12, MB[k % 5], 0, 0);
+			return;
+		}
+		if (s.idx == 3) { mm_str(o, 12, SNIP_NAMES[k % NSNIP], 0, 0); return; }
+		if (s.idx == 7) {
+			static const char* const TM[4] = {"OFF", "PRESS", "MFILT", "XY"};
+			mm_str(o, 12, TM[k % 4], 0, 0);
+			return;
+		}
+	}
+	if (s.kind == 33) { mm_str(o, 12, TC_NAMES[k % NTC], 0, 0); return; }
+	if (s.kind == 5) {
+		if (s.idx == 0) { mm_str(o, 12, LINK_N[k % 5], 0, 0); return; }
+		if (s.idx == 2) { mm_str(o, 12, k < gMidiPortN ? gMidiPortNames[k] : "OFF", 0, 0); return; }
+		if (s.idx == 3) {
+			if (k > 16) mm_str(o, 12, "OFF", 0, 0);
+			else if (k == 16) mm_str(o, 12, "OMNI", 0, 0);
+			else mm_itoa(k + 1, o);
+			return;
+		}
+		if (s.idx == 4) {
+			if (k > 15) mm_str(o, 12, "OFF", 0, 0);
+			else mm_itoa(k + 1, o);
+			return;
+		}
+		if (s.idx == 5) { mm_str(o, 12, MAP_N[k % 3], 0, 0); return; }
+		mm_str(o, 12, CLK_N[k % 3], 0, 0);
+		return;
+	}
+	if (s.kind == 2) {
+		if (s.idx == 2) { int p = mm_itoa(k + 1, o); o[p++] = 'X'; o[p] = 0; return; }
+		if (s.idx == 4) { mm_str(o, 12, k == 0 ? "OFF" : COND_NAMES[(k - 1) % NCOND], 0, 0); return; }
+	}
+	float fv = gWin.pickN > 1 ? (float)k / (float)(gWin.pickN - 1) : 0.f;
+	Slot tmp = s;
+	tmp.v = &fv;
+	slotFmt(&tmp, o);
+}
+
+static void pickOpenSlot(const UiSlot* us, int slotIdx, const Slot* s, int n) {
+	int cur = s->v ? pstep(*s->v, n) : 0;
+	int cols, rows, pp;
+	pickLayout(n, &cols, &rows, &pp);
+	gWin.pickOpen = 1;
+	gWin.pickUs = *us;
+	gWin.pickSlotIdx = slotIdx;
+	gWin.pickLock = (s->kind == 9);
+	gWin.pickN = n;
+	gWin.pickCur = cur;
+	gWin.pickSel = cur;
+	gWin.pickPage = cur / pp;
+	gWin.funcOpen = 0;
+}
+
+static void pickOpenCustom(int customId, int n, int cur) {
+	int cols, rows, pp;
+	pickLayout(n, &cols, &rows, &pp);
+	if (cur < 0) cur = 0;
+	if (cur >= n) cur = n - 1;
+	gWin.pickOpen = 2;
+	gWin.pickCustom = customId;
+	gWin.pickLock = 0;
+	gWin.pickN = n;
+	gWin.pickCur = cur;
+	gWin.pickSel = cur;
+	gWin.pickPage = cur / pp;
+	gWin.funcOpen = 0;
+}
+
+static void pickApply(int k) {
+	if (k < 0 || k >= gWin.pickN) { gWin.pickOpen = 0; return; }
+	char nm[20], vl[16];
+	pickTitle(nm, 20);
+	pickFmtItem(k, vl);
+	if (gWin.pickOpen == 2) {
+		if (gWin.pickCustom == 0) {
+			static const int LS[5] = {8, 16, 32, 64, 128};
+			gSong.p[gTrk][P_LEN] = (float)(LS[k % 5] - 1) / (float)(NSTEP - 1);
+		} else if (gWin.pickCustom == 1) {
+			gSong.p[gTrk][P_RATE] = (float)k / (float)(NRATE - 1);
+		} else if (gWin.pickCustom == 2) {
+			static const float QV[3] = {0.f, 0.5f, 1.f};
+			gSong.p[gTrk][P_QTIZE] = QV[k % 3];
+		} else if (gWin.pickCustom == 3) {
+			gSong.xyTarget[0] = (u8)(k % NXYT);
+		} else {
+			gSong.xyTarget[1] = (u8)(k % NXYT);
+		}
+		gChanged = 1;
+	} else {
+		float fv = gWin.pickN > 1 ? (float)k / (float)(gWin.pickN - 1) : 0.f;
+		if (gWin.pickLock && gEdit >= 0 && gWin.pickUs.dom == DOM_TRK) {
+			engLockSet(gSong.curPat, gTrk, gEdit, gWin.pickUs.id, fv);
+			__sync_synchronize();
+			gChanged = 1;
+		} else {
+			Slot s = wMakeSlot(&gWin.pickUs, gWin.pickSlotIdx);
+			if (s.v) cSlotSet(&s, fv);
+		}
+		gWin.helpT = 2.5f;
+	}
+	gWin.pickOpen = 0;
+	{
+		char msg[36];
+		mm_str(msg, 36, nm, ": ", vl);
+		toast(msg, 0);
+	}
+}
+
+static void drawPickModal(void) {
+	dimRect(0, 0, BOTW, SCRH);
+	rrect(PK_X, PK_Y, PK_W, PK_H, 0x131822);
+	rframe(PK_X, PK_Y, PK_W, PK_H, C_AMBER);
+	rframe(PK_X + 1, PK_Y + 1, PK_W - 2, PK_H - 2, C_AMBER);
+	rect(PK_X + 2, PK_Y + 2, PK_W - 4, 20, C_ELEV);
+	int cols, rows, pp;
+	pickLayout(gWin.pickN, &cols, &rows, &pp);
+	int pages = (gWin.pickN + pp - 1) / pp;
+	if (gWin.pickPage >= pages) gWin.pickPage = pages - 1;
+	if (gWin.pickPage < 0) gWin.pickPage = 0;
+	char ttl[24];
+	pickTitle(ttl, 24);
+	text7(PK_X + 8, PK_Y + 8, ttl, C_AMBER);
+	if (pages > 1) {
+		char pg[16], a[4], b[4];
+		mm_itoa(gWin.pickPage + 1, a);
+		mm_itoa(pages, b);
+		mm_str(pg, 16, "PG ", a, "/");
+		int k = slen(pg);
+		mm_str(pg + k, 16 - k, b, 0, 0);
+		text7(PK_X + PK_W - 8 - slen(pg) * 7, PK_Y + 8, pg, C_WHITE);
+	} else {
+		text7(PK_X + PK_W - 62, PK_Y + 8, "B: CLOSE", C_DIM);
+	}
+	u32 acc = (gWin.pickOpen == 1 && gWin.pickUs.dom == DOM_TRK) ? TCOL[gTrk] : C_AMBER;
+	int cw = PK_GW / cols, ch = PK_GH / rows;
+	int base = gWin.pickPage * pp;
+	for (int i = 0; i < pp; i++) {
+		int idx = base + i;
+		if (idx >= gWin.pickN) break;
+		int c = i % cols, r = i / cols;
+		int bx = PK_GX + c * cw + 2;
+		int by = PK_GY + r * ch + 2;
+		int bw = cw - 4, bh = ch - 4;
+		int cur = (idx == gWin.pickCur), sel = (idx == gWin.pickSel);
+		u32 bg = cur ? acc : sel ? mix(C_PANEL, acc, 0.35f) : C_PANEL;
+		rrect(bx, by, bw, bh, bg);
+		rframe(bx, by, bw, bh, sel ? C_WHITE : cur ? C_WHITE : C_LINE);
+		char lbl[16];
+		pickFmtItem(idx, lbl);
+		textFitC(bx + bw / 2, by + bh / 2 - 4, bw - 6, lbl, cur ? C_DARK : C_WHITE);
+	}
+	int by = PK_Y + PK_H - 26;
+	if (pages > 1) {
+		rrect(PK_GX, by, 80, 22, C_PANEL); rframe(PK_GX, by, 80, 22, C_AMBER);
+		text7C(PK_GX + 40, by + 7, "< PREV", C_WHITE);
+		rrect(PK_GX + 86, by, 116, 22, C_ELEV); rframe(PK_GX + 86, by, 116, 22, C_LINE);
+		text7C(PK_GX + 144, by + 7, "CLOSE (B)", C_TEXT);
+		rrect(PK_GX + 208, by, 80, 22, C_PANEL); rframe(PK_GX + 208, by, 80, 22, C_AMBER);
+		text7C(PK_GX + 248, by + 7, "NEXT >", C_WHITE);
+	} else {
+		rrect(PK_GX + 84, by, 120, 22, C_ELEV); rframe(PK_GX + 84, by, 120, 22, C_LINE);
+		text7C(PK_GX + 144, by + 7, "CLOSE (B)", C_TEXT);
+	}
+}
+
 static void drawCockpit(u32* bot) {
 	FB = bot;
 	FW = BOTW;
@@ -1731,6 +1981,7 @@ static void drawCockpit(u32* bot) {
 	}
 
 	if (gWin.funcOpen) drawFuncOverlay();
+	if (gWin.pickOpen) drawPickModal();
 	if (gBrowse) drawBrowse();
 }
 
@@ -1818,6 +2069,43 @@ static void cTouchDown(int x, int y) {
 			gTouchKind = 40;
 		} else if (x < BR_X || x >= BR_X + BR_W || y < BR_Y || y >= BR_Y + BR_H) {
 			gBrowse = 0;
+		}
+		return;
+	}
+
+	if (gWin.pickOpen) {
+		if (x < PK_X || x >= PK_X + PK_W || y < PK_Y || y >= PK_Y + PK_H) {
+			gWin.pickOpen = 0;
+			return;
+		}
+		int cols, rows, pp;
+		pickLayout(gWin.pickN, &cols, &rows, &pp);
+		int pages = (gWin.pickN + pp - 1) / pp;
+		int botY = PK_Y + PK_H - 26;
+		if (y >= botY && y < botY + 22) {
+			if (pages > 1 && x >= PK_GX && x < PK_GX + 80) {
+				gWin.pickPage = (gWin.pickPage + pages - 1) % pages;
+				gWin.pickSel = gWin.pickPage * pp;
+			} else if (pages > 1 && x >= PK_GX + 208 && x < PK_GX + 288) {
+				gWin.pickPage = (gWin.pickPage + 1) % pages;
+				gWin.pickSel = gWin.pickPage * pp;
+			} else {
+				gWin.pickOpen = 0;
+			}
+			return;
+		}
+		if (x >= PK_GX && x < PK_GX + PK_GW && y >= PK_GY && y < PK_GY + PK_GH) {
+			int cw = PK_GW / cols, ch = PK_GH / rows;
+			int c = (x - PK_GX) / cw;
+			int r = (y - PK_GY) / ch;
+			if (c >= cols) c = cols - 1;
+			if (r >= rows) r = rows - 1;
+			int idx = gWin.pickPage * pp + r * cols + c;
+			if (idx < gWin.pickN) {
+				gWin.pickSel = idx;
+				gTouchKind = 66;
+				gTouchIdx = idx;
+			}
 		}
 		return;
 	}
@@ -2037,22 +2325,20 @@ static void cTouchDown(int x, int y) {
 			if (x < VP_X + 86) { gWin.stepPage = (gWin.stepPage + 1) % np; gStepPg = gWin.stepPage; return; }
 			if (x < VP_X + 151) {
 				static const int LS[5] = {8, 16, 32, 64, 128};
-				int cl = engTrackLen(gTrk), nl = 16;
-				for (int q = 0; q < 5; q++) if (LS[q] > cl) { nl = LS[q]; break; }
-				gSong.p[gTrk][P_LEN] = (float)(nl - 1) / (float)(NSTEP - 1);
-				gChanged = 1;
+				int cl = engTrackLen(gTrk), ci = 1;
+				for (int q = 0; q < 5; q++) if (cl == LS[q]) { ci = q; break; }
+				pickOpenCustom(0, 5, ci);
 				return;
 			}
 			if (x < VP_X + 217) {
-				int r = (pstep(gSong.p[gTrk][P_RATE], NRATE) + 1) % NRATE;
-				gSong.p[gTrk][P_RATE] = (float)r / (float)(NRATE - 1);
-				gChanged = 1;
+				pickOpenCustom(1, NRATE, pstep(gSong.p[gTrk][P_RATE], NRATE));
 				return;
 			}
-			// QTIZE cycle 0 / 50 / 100%
-			float qv = gSong.p[gTrk][P_QTIZE];
-			gSong.p[gTrk][P_QTIZE] = qv < 0.25f ? 0.5f : qv < 0.75f ? 1.f : 0.f;
-			gChanged = 1;
+			{
+				float qv = gSong.p[gTrk][P_QTIZE];
+				int qi = qv < 0.25f ? 0 : qv < 0.75f ? 1 : 2;
+				pickOpenCustom(2, 3, qi);
+			}
 			return;
 		}
 		int gy = by + barH + 2, gh = bh - barH - 4, ph = gh / 2, pw = VP_W / 8;
@@ -2326,8 +2612,8 @@ static void cTouchDown(int x, int y) {
 	case VW_XY: {
 		int px = VP_X + 4, py = by + 4, pw = VP_W - 8, ph = bh - 36;
 		if (y >= py + ph + 2) {
-			if (x < px + 94) { gSong.xyTarget[0] = (u8)((gSong.xyTarget[0] + 1) % NXYT); gChanged = 1; }
-			else if (x < px + 190) { gSong.xyTarget[1] = (u8)((gSong.xyTarget[1] + 1) % NXYT); gChanged = 1; }
+			if (x < px + 94) pickOpenCustom(3, NXYT, gSong.xyTarget[0] % NXYT);
+			else if (x < px + 190) pickOpenCustom(4, NXYT, gSong.xyTarget[1] % NXYT);
 			else { gWin.snipLatch ^= 1; gSnipOn = gWin.snipLatch; toast(gSnipOn ? "SNIP LOOP ON" : "SNIP LOOP OFF", 0); }
 			return;
 		}
@@ -2710,14 +2996,21 @@ static void cTouchUp(void) {
 			Slot s = wMakeSlot(us, gTouchIdx);
 			if (s.v) {
 				int n = s.steps > 1 ? s.steps : 2;
-				int cur = pstep(*s.v, n);
-				int nxt = (cur + 1) % n;
-				cSlotSet(&s, (float)nxt / (float)(n - 1));
-				gWin.helpT = 2.5f;
+				if (s.kind == 5 && s.idx == 2) n = gMidiPortN;
+				if (n >= 3) {
+					pickOpenSlot(us, gTouchIdx, &s, n);
+				} else if (n == 2) {
+					int cur = pstep(*s.v, 2);
+					cSlotSet(&s, cur ? 0.f : 1.f);
+					gWin.helpT = 2.5f;
+				}
 			}
 		}
 		break;
 	}
+	case 66:
+		pickApply(gTouchIdx);
+		break;
 	case 59:
 		cAction(gTouchIdx);
 		break;
@@ -2743,6 +3036,25 @@ static int cockpitUpdate(const UiIn* in) {
 		if (d & K_DUP) gBrowseSel = (gBrowseSel + NBR - 1) % NBR;
 		if (d & K_A) browseOpen(gBrowseSel);
 		if (d & (K_B | K_SELECT)) gBrowse = 0;
+	} else if (gWin.pickOpen) {
+		int cols, rows, pp;
+		pickLayout(gWin.pickN, &cols, &rows, &pp);
+		int pages = (gWin.pickN + pp - 1) / pp;
+		if (d & K_DRIGHT) gWin.pickSel = (gWin.pickSel + 1) % gWin.pickN;
+		if (d & K_DLEFT) gWin.pickSel = (gWin.pickSel + gWin.pickN - 1) % gWin.pickN;
+		if (d & K_DDOWN) gWin.pickSel = (gWin.pickSel + cols) % gWin.pickN;
+		if (d & K_DUP) gWin.pickSel = (gWin.pickSel + gWin.pickN - cols) % gWin.pickN;
+		if (d & K_L) {
+			gWin.pickPage = (gWin.pickPage + pages - 1) % pages;
+			gWin.pickSel = gWin.pickPage * pp;
+		}
+		if (d & K_R) {
+			gWin.pickPage = (gWin.pickPage + 1) % pages;
+			gWin.pickSel = gWin.pickPage * pp;
+		}
+		gWin.pickPage = gWin.pickSel / pp;
+		if (d & K_A) pickApply(gWin.pickSel);
+		if (d & (K_B | K_START)) gWin.pickOpen = 0;
 	} else {
 		// ---- SELECT chords checked FIRST: Undo, Redo, Panic, Pattern, Audio Snip Loop
 		if (d & K_SELECT) { gWin.selT = 0; gWin.selUsed = 0; }

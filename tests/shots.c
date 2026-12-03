@@ -100,7 +100,9 @@ int main(int argc, char** argv) {
 	}
 	if (!strcmp(sc, "efx")) {
 		JUMP(1, 2);   // FX/M > INSFX
-		tap(34 + 35, 90, 2);   // cycle I1 type
+		tap(34 + 35, 90, 2);   // open I1 type option picker window
+		tap(16 + 72 + 36, 34 + 20, 2);   // pick CHORUS (index 1: col 1, row 0)
+		if (pstep(gSong.fx[FX_E1T], NEFX) != 1) { fprintf(stderr, "I1 option picker did not pick CHORUS (got %d)\n", pstep(gSong.fx[FX_E1T], NEFX)); return 1; }
 		int d0 = gSnipDiv;
 		// SELECT + X = Audio Snip Loop; D-Right shifts length live
 		in.down = K_SELECT; step(1); in.held = K_SELECT;
@@ -210,6 +212,15 @@ int main(int argc, char** argv) {
 	if (!strcmp(sc, "link")) { gLinkAvail = 1; browse(4); }
 	if (!strcmp(sc, "menu")) { browse(5); step(10); }
 	if (!strcmp(sc, "lib")) { browse(6); step(6); }
+	if (!strcmp(sc, "picker")) {
+		JUMP(0, 0);   // SND > STRUC
+		tap(34 + 35, 42, 2);   // open STRUCT picker (31 options, 2 pages)
+		tap(16 + 248, 214, 2); // NEXT > to Page 2/2 (indices 16..30)
+		tap(16 + 36, 34 + 20, 2); // pick index 16 (CLAP BURST)
+		if (pstep(gSong.p[0][P_STRUCT], NSTRUCT) != 16) { fprintf(stderr, "STRUCT picker page 2 selection failed (got %d)\n", pstep(gSong.p[0][P_STRUCT], NSTRUCT)); return 1; }
+		tap(34 + 35, 42, 2);   // reopen STRUCT picker (auto-opens on Page 2/2 showing active selection)
+		step(2);
+	}
 	if (!strcmp(sc, "menuload")) { browse(5); step(2); tap(140, 34 + 4 * 24 + 10, 2); step(5); for (int k = 0; k < 10; k++) tap(296, 180, 2); step(10); }
 	if (!strcmp(sc, "pads") || !strcmp(sc, "rec")) {
 		gUiLatency = 0; browse(2); step(20);
