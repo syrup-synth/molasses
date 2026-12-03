@@ -46,7 +46,7 @@ static void dragXY(int x0, int y0, int x1, int y1) {
 #define ROW(r) tap(16, (r) * 42 + 21, 2)
 #define COL(c) tap(34 + (c) * 57 + 28, 10, 2)
 #define JUMP(r, c) do { ROW(r); COL(c); step(4); } while (0)
-static void sub(int k, int n) { int pw = 286 / n; tap(34 + k * pw + pw / 2, 30, 2); step(2); }
+static void sub(int k, int n) { int pw = 286 / n; tap(34 + k * pw + pw / 2, 230, 2); step(2); }   // the page slider, along the bottom
 #define STEP_PAD(i) (34 + ((i) % 8) * 35 + 17), (46 + ((i) / 8) * 96 + 44)
 static void browse(int i) { press(K_SELECT); tap(160, 68 + i * 21, 2); step(5); }
 
@@ -72,10 +72,10 @@ int main(int argc, char** argv) {
 		drag(34 + 35, 110, 70); step(6);
 	}
 	if (!strcmp(sc, "flt")) {
-		JUMP(0, 3);   // SND > FLT (2D WYSIWYG Filter Canvas)
+		JUMP(0, 3);   // SND > FLT: the CUT knob (first square), dragged down
 		float c0 = gSong.p[0][P_FCUT];
-		dragXY(160, 70, 96, 48); step(6);
-		if (fabsf(gSong.p[0][P_FCUT] - c0) < 0.05f) { fprintf(stderr, "FLT 2D canvas drag did not move cutoff (%.2f -> %.2f)\n", c0, gSong.p[0][P_FCUT]); return 1; }
+		drag(34 + 35, 80, 130); step(6);
+		if (fabsf(gSong.p[0][P_FCUT] - c0) < 0.05f) { fprintf(stderr, "FLT CUT knob drag did not move cutoff (%.2f -> %.2f)\n", c0, gSong.p[0][P_FCUT]); return 1; }
 	}
 	if (!strcmp(sc, "mod")) {
 		JUMP(1, 1);   // FX/M > V/PRS

@@ -23,6 +23,10 @@
 #define C_PURPLE 0xA855F7
 #define C_REC 0xEF4444
 #define C_SOLO 0xFACC15
+#define C_NAV 0x1A2438    // navigation frame (rail, tabs, page slider): steel blue, apart from the controls
+#define C_NAVB 0x26344F
+#define C_NAVL 0x41557A
+#define C_NAVT 0xA9B9D6
 static const u32 TCOL[NTRK] = {0xFF453A, 0xFF9F0A, 0xFFD60A, 0x32D74B, 0x00E5FF, 0x0A84FF, 0xBF5AF2, 0xFF375F};
 
 enum { PG_TONE, PG_OSC, PG_FLT, PG_SHAPE, PG_DRUM, PG_SEQ, PG_MASTER, PG_FX, PG_EFX, PG_MFX, PG_COLOR, PG_PADS, PG_KITS, PG_SONG, PG_XY, PG_LINK, NPG };

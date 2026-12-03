@@ -159,10 +159,13 @@ static const UiSub SUB_LAYR[] = {
 	}}
 };
 static const UiSub SUB_FLT[] = {
-	{"FLT", "2D FILTER CURVE (CUT/RES) + ENV + DRIVE", VW_FLT, 8, {
+	{"FLT", "FILTER: CUT, RES, TYPE + ENVELOPE (CURVE ON TOP SCREEN)", VW_FLT, 8, {
+		{0, DOM_TRK, P_FCUT, UI_FADER}, {0, DOM_TRK, P_FRES, UI_FADER},
 		{0, DOM_TRK, P_FTYPE, UI_BTN}, {0, DOM_TRK, P_FGAIN, UI_HBAR},
-		{0, DOM_TRK, P_FENV, UI_HBAR}, {0, DOM_TRK, P_FKEY, UI_HBAR},
-		{0, DOM_TRK, P_FATK, UI_FADER}, {0, DOM_TRK, P_FDEC, UI_FADER},
+		{0, DOM_TRK, P_FENV, UI_HBAR}, {0, DOM_TRK, P_FATK, UI_FADER},
+		{0, DOM_TRK, P_FDEC, UI_FADER}, {0, DOM_TRK, P_FKEY, UI_HBAR}
+	}},
+	{"DRV", "DRIVE AND ITS KIND", VW_SLOTS, 2, {
 		{0, DOM_TRK, P_DRIVE, UI_FADER}, {"D.KIND", DOM_DRV, 0, UI_BTN}
 	}}
 };
@@ -315,7 +318,7 @@ static const UiSection WGRID[WROWS][WCOLS] = {
 		{"STRUC", "STR", 1, SUB_STRUC},
 		{"OSC",   "OSC", 4, SUB_OSC},
 		{"LAYR",  "LYR", 4, SUB_LAYR},
-		{"FLT",   "FLT", 1, SUB_FLT},
+		{"FLT",   "FLT", 2, SUB_FLT},
 		{"AMP",   "AMP", 2, SUB_AMP}
 	},
 	{
@@ -401,8 +404,8 @@ static const UiSub* curSub(void) {
 	if (sp < 0 || sp >= sc->nSub) sp = 0;
 	return &sc->subs[sp];
 }
-static int vpBodyY(void) { return curSec()->nSub > 1 ? VP_Y + SUB_H : VP_Y; }
-static int vpBodyH(void) { return SCRH - vpBodyY(); }
+static int vpBodyY(void) { return VP_Y; }
+static int vpBodyH(void) { return SCRH - VP_Y - (curSec()->nSub > 1 ? SUB_H : 0); }   // the page slider runs along the bottom
 
 static void winJump(int col, int row) {
 	if (row < 0) row = WROWS - 1;
@@ -939,7 +942,14 @@ static u32 slotAccent(const Slot* s) {
 	return TCOL[gTrk];
 }
 
+// a choice control: 2 values toggle, a few step with up/down arrows, many open a pop-up list of them all
+#define CH_FEW 6
+static struct { short x, y, w, h, horiz; } gCellR[16];   // where each slot was drawn (the arrows' halves)
+static int chKind(const Slot* s) { int n = s->kind == 5 && s->idx == 2 ? gMidiPortN : s->steps; return s->kind == 30 || n <= 2 ? 0 : n <= CH_FEW ? 1 : 2; }   // 0 toggle, 1 arrows, 2 picker
+static void tri(int cx, int cy, int up, u32 c) { for (int r = 0; r < 5; r++) rect(cx - r, up ? cy - 2 + r : cy + 2 - r, 2 * r + 1, 1, c); }
+
 static void drawCtrlCell(int x, int y, int w, int h, const UiSlot* us, int slotIdx, int compact) {
+	if (slotIdx >= 0 && slotIdx < 16) { gCellR[slotIdx].x = (short)x; gCellR[slotIdx].y = (short)y; gCellR[slotIdx].w = (short)w; gCellR[slotIdx].h = (short)h; gCellR[slotIdx].horiz = (short)compact; }
 	if (us->dom == DOM_NONE) return;
 	Slot s = wMakeSlot(us, slotIdx);
 	int sel = (gWin.focusSlot == slotIdx);
@@ -983,10 +993,29 @@ static void drawCtrlCell(int x, int y, int w, int h, const UiSlot* us, int slotI
 		int active = (s.steps == 2 && v >= 0.5f) || (s.kind == 0 && s.idx == P_STRUCT && pstep(v, NSTRUCT) > 0)
 			|| (s.kind == 0 && s.idx == P_FTYPE && pstep(v, NFTYPE) > 0)
 			|| (s.kind == 32 && s.idx == 4 && gSnipOn);
+		int ck = chKind(&s), n = s.steps, cur = pstep(v, n > 1 ? n : 2);
+		if (ck == 1) {   // a few values: up / down arrows, the value between them
+			u32 up = cur < n - 1 ? C_WHITE : C_LINE, dn = cur > 0 ? C_WHITE : C_LINE;
+			if (!compact && bh >= 54) {
+				int ah = 18, vy = by + ah + 2, vh = bh - 2 * ah - 4;
+				rrect(x + 4, by, w - 8, ah, C_ELEV); rframe(x + 4, by, w - 8, ah, C_LINE); tri(x + w / 2, by + ah / 2, 1, up);
+				rrect(x + 4, vy, w - 8, vh, mix(C_PANEL, col, 0.25f)); rframe(x + 4, vy, w - 8, vh, col);
+				textFitC(x + w / 2, vy + vh / 2 - 4, w - 12, val, C_WHITE);
+				rrect(x + 4, by + bh - ah, w - 8, ah, C_ELEV); rframe(x + 4, by + bh - ah, w - 8, ah, C_LINE); tri(x + w / 2, by + bh - ah / 2, 0, dn);
+				gCellR[slotIdx & 15].horiz = 0;
+			} else {   // short cell: down on the left, up on the right
+				int aw = 18;
+				rrect(x + 4, by, aw, bh, C_ELEV); rframe(x + 4, by, aw, bh, C_LINE); tri(x + 4 + aw / 2, by + bh / 2, 0, dn);
+				rrect(x + w - 4 - aw, by, aw, bh, C_ELEV); rframe(x + w - 4 - aw, by, aw, bh, C_LINE); tri(x + w - 4 - aw / 2, by + bh / 2, 1, up);
+				textFitC(x + w / 2, by + bh / 2 - 4, w - 2 * aw - 12, val, C_WHITE);
+				gCellR[slotIdx & 15].horiz = 1;
+			}
+			return;
+		}
 		rrect(x + 4, by, w - 8, bh, active ? mix(C_PANEL, col, 0.35f) : C_ELEV);
 		rframe(x + 4, by, w - 8, bh, active ? col : C_LINE);
 		textFitC(x + w / 2, by + bh / 2 - 4, w - 12, val, C_WHITE);
-		if (s.steps >= 3) {
+		if (ck == 2) {   // many values: the caret says "tap for the picker"
 			int dx = x + w - 12, dy = by + bh - 6;
 			rect(dx, dy, 5, 1, C_DIM);
 			rect(dx + 1, dy + 1, 3, 1, C_DIM);
@@ -994,52 +1023,35 @@ static void drawCtrlCell(int x, int y, int w, int h, const UiSlot* us, int slotI
 		}
 		return;
 	}
-
-	if (us->kind == UI_HBAR) {
-		int bx = x + 6, bw = w - 12;
-		int bh = compact ? 10 : 16;
-		int by = y + (compact ? (h / 2 - 4) : (h / 2 - 6));
-		rect(bx, by, bw, bh, 0x0B0E13);
-		frame(bx, by, bw, bh, C_LINE);
-		if (bip) {
-			int mid = bx + bw / 2;
-			rect(mid, by - 2, 1, bh + 4, C_DIM);
-			int px = bx + 1 + (int)(v * (float)(bw - 2));
-			if (px >= mid) rect(mid, by + 2, px - mid, bh - 4, col);
-			else rect(px, by + 2, mid - px, bh - 4, col);
-			rect(px - 1, by - 1, 3, bh + 2, C_WHITE);
-		} else {
-			int fw = (int)(v * (float)(bw - 2));
-			if (fw > 0) rect(bx + 1, by + 2, fw, bh - 4, col);
-			int px = bx + 1 + fw;
-			rect(px - 1, by - 1, 3, bh + 2, C_WHITE);
+	if (us->kind == UI_HBAR || us->kind == UI_FADER) {   // a knob, its value inside; sized to its square
+		int cx, cy, R;
+		if (compact) { R = (h - 16) / 2; if (R < 8) R = 8; cx = x + 6 + R; cy = y + 13 + R; }
+		else { int top = y + 15, bot = y + h - 4; R = (bot - top) / 2; if (R > (w - 12) / 2) R = (w - 12) / 2; if (R > 30) R = 30; if (R < 10) R = 10; cx = x + w / 2; cy = top + (bot - top) / 2; }
+		int th = R >= 20 ? 4 : 3, lit = (int)(v * 100.f + 0.5f);
+		int ro2 = R * R, ri2 = (R - th) * (R - th), rc2 = (R - th - 1) * (R - th - 1);
+		u32 ringOff = 0x2A3344, capC = drag ? 0x1E2635 : 0x141921;
+		for (int dy = -R; dy <= R; dy++) for (int dx = -R; dx <= R; dx++) {
+			int r2 = dx * dx + dy * dy;
+			if (r2 > ro2) continue;
+			if (r2 >= ri2) {
+				int ti = 16 + dx * 16 / R, tj = 16 + dy * 16 / R;
+				int a = gKA[tj < 0 ? 0 : tj > 32 ? 32 : tj][ti < 0 ? 0 : ti > 32 ? 32 : ti];
+				if (a < 0) continue;
+				int on = bip ? ((lit >= 50 && a >= 50 && a <= lit) || (lit < 50 && a <= 50 && a >= lit)) : a <= lit;
+				pset(cx + dx, cy + dy, on ? col : ringOff);
+			} else if (r2 <= rc2) pset(cx + dx, cy + dy, capC);
 		}
-		textFitC(x + w / 2, y + h - (compact ? 11 : 14), w - 8, val, C_WHITE);
+		{   // the pointer: a notch through the ring
+			float an = -2.3562f + 4.7124f * v, sx = mm_sin(an), sy = -mm_sin(an + 1.5708f);
+			for (int k = R - th - 3; k <= R; k++) { int px = cx + (int)(sx * (float)k + (sx < 0 ? -0.5f : 0.5f)), py = cy + (int)(sy * (float)k + (sy < 0 ? -0.5f : 0.5f)); pset(px, py, C_WHITE); pset(px + 1, py, C_WHITE); pset(px, py + 1, C_WHITE); }
+		}
+		u32 vc = sel || drag ? C_WHITE : C_TEXT;
+		if (compact) textFitC((cx + R + x + w) / 2 + 2, cy - 3, x + w - (cx + R) - 6, val, vc);
+		else if (R >= 16) textFitC(cx, cy - 3, 2 * (R - th) - 4, val, vc);
+		else textFitC(cx, cy + R + 2, w - 6, val, vc);
 		return;
 	}
 
-	// UI_FADER: vertical bar inside cell
-	int tw = compact ? 18 : 22;
-	int tx = x + (w - tw) / 2;
-	int ty = y + (compact ? 13 : 17);
-	int th = h - (compact ? 25 : 33);
-	if (th < 14) th = 14;
-	rect(tx, ty, tw, th, 0x0B0E13);
-	frame(tx, ty, tw, th, C_LINE);
-	if (bip) {
-		int mid = ty + th / 2;
-		rect(tx - 2, mid, tw + 4, 1, C_DIM);
-		int py = ty + th - 1 - (int)(v * (float)(th - 2));
-		if (py <= mid) rect(tx + 2, py, tw - 4, mid - py, col);
-		else rect(tx + 2, mid, tw - 4, py - mid, col);
-		rrect(tx - 2, py - 2, tw + 4, 5, drag ? C_AMBER : C_WHITE);
-	} else {
-		int fh = (int)(v * (float)(th - 2));
-		if (fh > 0) rect(tx + 2, ty + th - 1 - fh, tw - 4, fh, mix(C_BG, col, 0.8f));
-		int py = ty + th - 3 - (int)(v * (float)(th - 6));
-		rrect(tx - 2, py - 2, tw + 4, 5, drag ? C_AMBER : C_WHITE);
-	}
-	textFitC(x + w / 2, y + h - (compact ? 10 : 13), w - 8, val, C_WHITE);
 }
 
 // ---- WYSIWYG Viewport Renderers (inside x=VP_X..319, y=by..239)
@@ -1101,7 +1113,7 @@ static void drawViewStruc(const UiSub* sub, int by, int bh) {
 	}
 }
 
-static void drawViewFlt(const UiSub* sub, int by, int bh) {
+__attribute__((unused)) static void drawViewFlt(const UiSub* sub, int by, int bh) {
 	int ch = 104;
 	int cx = VP_X + 3, cy = by + 2, cw = VP_W - 6;
 	const float* P = gSong.p[gTrk];
@@ -1163,7 +1175,7 @@ static void drawViewFlt(const UiSub* sub, int by, int bh) {
 	}
 }
 
-static void drawViewAmp(const UiSub* sub, int by, int bh) {
+__attribute__((unused)) static void drawViewAmp(const UiSub* sub, int by, int bh) {
 	int ch = 92;
 	int cx = VP_X + 3, cy = by + 2, cw = VP_W - 6;
 	const float* P = gSong.p[gTrk];
@@ -1913,12 +1925,13 @@ static void drawCockpit(u32* bot) {
 	rect(0, 0, BOTW, SCRH, C_BG);
 
 	// ---- Left vertical quick-jump rail (x=0..33): 4 stacked rows + T# pill + pinned REC
-	rect(0, 0, RAIL_W, SCRH, 0x10141D);
-	rect(RAIL_W - 1, 0, 1, SCRH, C_LINE);
+	// The navigation (this rail, the tabs, the page slider) is in steel blue: a frame round the controls, not one of them
+	rect(0, 0, RAIL_W, SCRH, C_NAV);
+	rect(RAIL_W - 1, 0, 1, SCRH, C_NAVL);
 	for (int r = 0; r < WROWS; r++) {
 		int y = r * RAIL_RH + 1, on = (r == gWin.row);
-		rrect(1, y, RAIL_W - 3, RAIL_RH - 2, on ? C_AMBER : C_PANEL);
-		rframe(1, y, RAIL_W - 3, RAIL_RH - 2, on ? C_WHITE : C_LINE);
+		rrect(1, y, RAIL_W - 3, RAIL_RH - 2, on ? C_AMBER : C_NAVB);
+		rframe(1, y, RAIL_W - 3, RAIL_RH - 2, on ? C_WHITE : C_NAVL);
 		if (on) rect(RAIL_W - 2, y + 4, 2, RAIL_RH - 10, C_AMBER);
 		textFitC(16, y + 16, 28, WR_N[r], on ? C_DARK : C_TEXT);
 	}
@@ -1935,21 +1948,21 @@ static void drawCockpit(u32* bot) {
 		if (gTouchKind == 50 && !gWin.recTouchArm) hp = gWin.recTouchT / 0.35f;
 		else if ((gHeldKeys & (K_Y | K_ZL)) && !gWin.yArmUsed && !gRec) hp = gWin.yArmT / 0.35f;
 		if (hp > 1.f) hp = 1.f;
-		rrect(1, 194, RAIL_W - 3, 44, gRec ? 0x4A1414 : C_PANEL);
+		rrect(1, 194, RAIL_W - 3, 44, gRec ? 0x4A1414 : C_NAVB);
 		if (hp > 0) rect(2, 234, (int)(28.f * hp), 3, C_REC);
-		rframe(1, 194, RAIL_W - 3, 44, gRec ? C_REC : C_LINE);
+		rframe(1, 194, RAIL_W - 3, 44, gRec ? C_REC : C_NAVL);
 		if (gRec) rect(5, 202, 4, 4, C_REC);
 		textFitC(16, gRec ? 210 : 207, 28, "REC", gRec ? C_REC : C_TEXT);
-		textFitC(16, 223, 28, gRec ? "ARM" : "HOLD", gRec ? C_WHITE : C_DIM);
+		textFitC(16, 223, 28, gRec ? "ARM" : "HOLD", gRec ? C_WHITE : C_NAVT);
 	}
 
 	// ---- Top horizontal quick-jump rail (x=34..319, y=0..21): 5 symmetrical 57px tabs
-	rect(VP_X, 0, VP_W, TOP_H, 0x10141D);
-	rect(VP_X, TOP_H - 1, VP_W, 1, C_LINE);
+	rect(VP_X, 0, VP_W, TOP_H, C_NAV);
+	rect(VP_X, TOP_H - 1, VP_W, 1, C_NAVL);
 	for (int c = 0; c < WCOLS; c++) {
 		int x = VP_X + c * TAB_W, on = (c == gWin.col);
 		const UiSection* sc = &WGRID[gWin.row][c];
-		rect(x, 0, TAB_W - 1, TOP_H - 1, on ? C_AMBER : C_PANEL);
+		rect(x, 0, TAB_W - 1, TOP_H - 1, on ? C_AMBER : C_NAVB);
 		if (on) rect(x, TOP_H - 3, TAB_W - 1, 2, TCOL[gTrk]);
 		textFitC(x + TAB_W / 2, sc->nSub > 1 && on ? 4 : 6, TAB_W - 4, sc->id, on ? C_DARK : C_TEXT);
 		if (sc->nSub > 1) {
@@ -1957,7 +1970,7 @@ static void drawCockpit(u32* bot) {
 			int dw = sc->nSub * 5 - 2;
 			int dx0 = x + (TAB_W - 1 - dw) / 2;
 			for (int q = 0; q < sc->nSub; q++) {
-				rect(dx0 + q * 5, on ? 14 : 16, 3, 2, q == sp ? (on ? C_DARK : C_AMBER) : (on ? 0x9A6204 : C_LINE));
+				rect(dx0 + q * 5, on ? 14 : 16, 3, 2, q == sp ? (on ? C_DARK : C_AMBER) : (on ? 0x9A6204 : C_NAVL));
 			}
 		}
 	}
@@ -1967,13 +1980,15 @@ static void drawCockpit(u32* bot) {
 	const UiSub* sub = curSub();
 	if (sc->nSub > 1) {
 		int sp = gWin.subPage[gWin.row][gWin.col] % sc->nSub;
-		int pw = VP_W / sc->nSub;
-		rect(VP_X, VP_Y, VP_W, SUB_H, 0x0E121A);
-		rect(VP_X, VP_Y + SUB_H - 1, VP_W, 1, C_LINE);
+		// the page slider: along the bottom, tap a page or slide along it
+		int pw = VP_W / sc->nSub, sy = SCRH - SUB_H;
+		rect(VP_X, sy, VP_W, SUB_H, C_NAV);
+		rect(VP_X, sy, VP_W, 1, C_NAVL);
 		for (int k = 0; k < sc->nSub; k++) {
 			int x = VP_X + k * pw + 2, on = (k == sp);
-			rrect(x, VP_Y + 2, pw - 4, SUB_H - 4, on ? TCOL[gTrk] : C_PANEL);
-			textFitC(x + (pw - 4) / 2, VP_Y + 6, pw - 6, sc->subs[k].subNm, on ? C_DARK : C_DIM);
+			rrect(x, sy + 3, pw - 4, SUB_H - 5, on ? TCOL[gTrk] : C_NAVB);
+			if (!on) rframe(x, sy + 3, pw - 4, SUB_H - 5, C_NAVL);
+			textFitC(x + (pw - 4) / 2, sy + 8, pw - 6, sc->subs[k].subNm, on ? C_DARK : C_NAVT);
 		}
 	}
 
@@ -1981,8 +1996,7 @@ static void drawCockpit(u32* bot) {
 	int by = vpBodyY(), bh = vpBodyH();
 	switch (sub->view) {
 	case VW_STRUC:  drawViewStruc(sub, by, bh); break;
-	case VW_FLT:    drawViewFlt(sub, by, bh); break;
-	case VW_AMP:    drawViewAmp(sub, by, bh); break;
+	case VW_FLT: case VW_AMP: drawViewSlots(sub, by, bh); break;   // the curves are on the top screen
 	case VW_USR:    drawViewUsr(by, bh); break;
 	case VW_STEPS:  drawViewSteps(by, bh); break;
 	case VW_LOCKS:  drawViewLocks(sub, by, bh); break;
@@ -2024,6 +2038,8 @@ static void startSlotTouch(const UiSlot* us, int slotIdx, int x, int y) {
 		gTouchKind = 58;
 		gTouchIdx = slotIdx;
 		gWin.dragSlot = slotIdx;
+		gTouchX0 = x;
+		gTouchY0 = y;
 		return;
 	}
 	gWin.mPar = -1;
@@ -2036,7 +2052,7 @@ static void startSlotTouch(const UiSlot* us, int slotIdx, int x, int y) {
 	}
 	gWin.acc[slotIdx & 7] = 0;
 	gWin.dragSlot = slotIdx;
-	gTouchKind = (us->kind == UI_HBAR) ? 52 : 51;
+	gTouchKind = 51;   // every knob turns with an up / down drag
 	gTouchIdx = slotIdx;
 	gTouchX0 = x;
 	gTouchY0 = y;
@@ -2120,7 +2136,7 @@ static void cTouchDown(int x, int y) {
 			int idx = gWin.pickPage * pp + r * cols + c;
 			if (idx < gWin.pickN) {
 				gWin.pickSel = idx;
-				gTouchKind = 66;
+				gTouchKind = 69;   // a picker cell (66 is MASTER MUTE)
 				gTouchIdx = idx;
 			}
 		}
@@ -2198,7 +2214,8 @@ static void cTouchDown(int x, int y) {
 	// ---- Sub-page pill strip
 	const UiSection* sc = curSec();
 	const UiSub* sub = curSub();
-	if (sc->nSub > 1 && y >= VP_Y && y < VP_Y + SUB_H) {
+	if (sc->nSub > 1 && y >= SCRH - SUB_H) {
+		gTouchKind = 68;   // the page slider: slides on while held
 		int pw = VP_W / sc->nSub;
 		int k = (x - VP_X) / pw;
 		if (k < 0) k = 0;
@@ -2213,7 +2230,7 @@ static void cTouchDown(int x, int y) {
 	if (y < by) return;
 
 	switch (sub->view) {
-	case VW_SLOTS: {
+	case VW_FLT: case VW_AMP: case VW_SLOTS: {
 		int rows = sub->nSlots > 4 ? 2 : 1;
 		int cw = VP_W / 4, ch = bh / rows;
 		int c = (x - VP_X) / cw;
@@ -2258,68 +2275,6 @@ static void cTouchDown(int x, int y) {
 			float nv = 1.f - (float)(y - ty) / (float)th;
 			cSlotSet(&s, nv);
 		}
-		return;
-	}
-	case VW_FLT: {
-		int ch = 104, cy = by + 2;
-		if (y < cy + ch) {
-			int cx = VP_X + 3, cw = VP_W - 6;
-			float fx = (float)(x - (cx + 4)) / (float)(cw - 8);
-			float fy = 1.f - (float)(y - (cy + 5)) / (float)(ch - 10);
-			if (fx < 0) fx = 0;
-			if (fx > 1) fx = 1;
-			if (fy < 0) fy = 0;
-			if (fy > 1) fy = 1;
-			if (pstep(gSong.p[gTrk][P_FTYPE], NFTYPE) == 0) {
-				gSong.p[gTrk][P_FTYPE] = 1.f / (float)(NFTYPE - 1);   // auto-enable LPF on canvas touch
-			}
-			gWin.mPar = -1; gWin.mCnt = 0; gWin.mFull = 0;
-			if (gRec && gPlaying && gEdit < 0 && !gWin.lHeld) {
-				gWin.mPar = P_FCUT; gWin.mTrk = gTrk; gWin.mBase = gSong.p[gTrk][P_FCUT];
-			}
-			if (gEdit >= 0 && gWin.lHeld) {
-				engLockSet(gSong.curPat, gTrk, gEdit, P_FCUT, fx);
-				engLockSet(gSong.curPat, gTrk, gEdit, P_FRES, fy);
-				__sync_synchronize();
-			} else {
-				gSong.p[gTrk][P_FCUT] = fx;
-				gSong.p[gTrk][P_FRES] = fy;
-			}
-			gChanged = 1;
-			gTouchKind = 54;
-			gWin.helpT = 2.5f;
-			return;
-		}
-		int sy = cy + ch + 3, sh = (by + bh - sy) / 2, sw = VP_W / 4;
-		int c = (x - VP_X) / sw;
-		if (c > 3) c = 3;
-		int r = (y - sy) / sh;
-		if (r > 1) r = 1;
-		startSlotTouch(&sub->slots[r * 4 + c], r * 4 + c, x, y);
-		return;
-	}
-	case VW_AMP: {
-		int ch = 92, cy = by + 2;
-		if (y < cy + ch) {
-			int cx = VP_X + 3, cw = VP_W - 6, pad = 10, gw = cw - pad * 2;
-			const float* P = gSong.p[gTrk];
-			int ax = cx + pad + (int)(P[P_AATK] * (float)gw * 0.34f);
-			int dx = ax + 8 + (int)(P[P_ADEC] * (float)gw * 0.42f);
-			int rx = dx + 8 + (int)(P[P_AREL] * (float)(cx + cw - pad - dx - 8));
-			int da = x - ax; if (da < 0) da = -da;
-			int dd = x - dx; if (dd < 0) dd = -dd;
-			int dr = x - rx; if (dr < 0) dr = -dr;
-			gWin.dragAdr = (da <= dd && da <= dr) ? 0 : (dd <= dr) ? 1 : 2;
-			gTouchKind = 55;
-			gWin.helpT = 2.5f;
-			return;
-		}
-		int sy = cy + ch + 3, sh = (by + bh - sy) / 2, sw = VP_W / 4;
-		int c = (x - VP_X) / sw;
-		if (c > 3) c = 3;
-		int r = (y - sy) / sh;
-		if (r > 1) r = 1;
-		startSlotTouch(&sub->slots[r * 4 + c], r * 4 + c, x, y);
 		return;
 	}
 	case VW_USR: {
@@ -2682,6 +2637,12 @@ static void cTouchHeld(int x, int y, float dt) {
 		return;
 	}
 
+	if (gTouchKind == 68) {   // sliding along the page slider
+		const UiSection* sc = curSec();
+		if (sc->nSub > 1) { int k = (x - VP_X) / (VP_W / sc->nSub); if (k < 0) k = 0; if (k >= sc->nSub) k = sc->nSub - 1;
+			if (k != gWin.subPage[gWin.row][gWin.col]) { gWin.subPage[gWin.row][gWin.col] = k; gWin.focusSlot = -1; } }
+		return;
+	}
 	// Vertical fader / Horizontal H-bar drag
 	if (gTouchKind == 51 || gTouchKind == 52) {
 		const UiSlot* us = activeUiSlot(gTouchIdx);
@@ -3027,12 +2988,17 @@ static void cTouchUp(void) {
 		if (us) {
 			Slot s = wMakeSlot(us, gTouchIdx);
 			if (s.v) {
-				int n = s.steps > 1 ? s.steps : 2;
+				int n = s.steps > 1 ? s.steps : 2, ck = chKind(&s);
 				if (s.kind == 5 && s.idx == 2) n = gMidiPortN;
-				if (n >= 3) {
-					pickOpenSlot(us, gTouchIdx, &s, n);
+				int cur = pstep(*s.v, n);
+				if (ck == 2) {
+					pickOpenSlot(us, gTouchIdx, &s, n);   // many values: the picker
+				} else if (ck == 1) {   // a few: the arrow half that was touched
+					int i = gTouchIdx & 15, up = gCellR[i].horiz ? gTouchX0 >= gCellR[i].x + gCellR[i].w / 2 : gTouchY0 < gCellR[i].y + gCellR[i].h / 2 + 4;
+					int nxt = cur + (up ? 1 : -1); if (nxt < 0) nxt = 0; if (nxt > n - 1) nxt = n - 1;
+					cSlotSet(&s, (float)nxt / (float)(n - 1));
+					gWin.helpT = 2.5f;
 				} else if (n == 2) {
-					int cur = pstep(*s.v, 2);
 					cSlotSet(&s, cur ? 0.f : 1.f);
 					gWin.helpT = 2.5f;
 				}
@@ -3040,7 +3006,7 @@ static void cTouchUp(void) {
 		}
 		break;
 	}
-	case 66:
+	case 69:
 		pickApply(gTouchIdx);
 		break;
 	case 59:
