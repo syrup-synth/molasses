@@ -1,8 +1,49 @@
-# CY-3DS: UI/UX & Dual-Screen Architecture Design Document
-**Target Hardware:** Nintendo 3DS / New 3DS (Top: 400×240 px | Bottom: 320×240 px Resistive Touch)  
-**Core Engine:** Dual-Wavetable Drum & Groove Synthesizer (CyDrums-inspired architecture)
+# Butter (CY-3DS): UI/UX & Dual-Screen Architecture Design Document
+**Target Hardware:** Old 2DS / 3DS / New 3DS (Top: 400×240 px | Bottom: 320×240 px Resistive Touch)  
+**Core Engine:** Dual-Wavetable + Synth Drum & Groove Synthesizer (`MOLA` engine)  
+**Implemented Architecture (Dec 2026, `src/cockpit.inc` & `src/ui.c`):** Symmetrical **4×5 2D Slideable Window** + **WYSIWYG Canvases** + **Read-Only Top-Screen 4×5 Spatial Compass** + **Syrup-Aligned Hardware Controls**
 
 ---
+
+## 0. Implemented 4×5 2D Slideable Window Map (Current Shipped UI)
+
+Replaced the earlier 8-tab dial-only prototype below with a clean, zero-collision **4-row × 5-column 2D Window** (`Window2DState` in `src/cockpit.inc`):
+
+### Bottom Screen (320×240 px) — Tactile Control Surface
+* **Left Quick-Jump Rail (`x=0..33`):**
+  * 4 stacked Row tabs (`42 px` each): **`SND`** | **`FXM`** | **`SEQ`** | **`PRF`**
+  * Active Track quick-pill (`y=169..191`, coloured in `TCOL[gTrk]`): tap cycles `T1–T8` + auditions
+  * Pinned **`REC`** button (`y=194..238`): 0.35 s hold-to-arm progress guard (instant tap to disarm)
+* **Top Quick-Jump Rail (`x=34..319`, `y=0..21`):** 5 symmetrical `57 px` tabs per row with sub-page indicator dots + explicit sub-page pill bar (`y=22..37`) when a section has >1 sub-page.
+* **Active Viewport (`x=34..319`, `y=22..239`):** 3 simple primitives (`UI_FADER`, `UI_HBAR` with auto bipolar center tick, `UI_BTN`) + direct WYSIWYG canvases (no freeform stylus panning so drags never collide):
+
+| Row | Col 0 | Col 1 | Col 2 | Col 3 | Col 4 |
+| --- | --- | --- | --- | --- | --- |
+| **`SND`** | **`STRUC`** (4 mode btns + 8 vertical macros `M1–M8`) | **`OSC`** (`O1`, `O2`, `N/T` 10 tick shapes, `USR` mic/resample/SD `.wav`) | **`LAYR`** (`LYR`, `LYR+`, `DRM`, `303`) | **`FLT`** (2D WYSIWYG Cut/Res curve, 8 types) | **`AMP`** (WYSIWYG draggable A/D/R curve + `DYN` incl. `SC.RCV`) |
+| **`FXM`** | **`M-ENV`** (2 targets + `M.DEL`) | **`V/PRS`** (`4D` + `4D+` incl. `V.THRS`, `A.SPD`, 3DS `TILT` & `T.AMT`) | **`INSFX`** (`INS` 1/2 + `RT/IN` 5 bus routings, `RV.LO`, `RV.MT`, Ext In, SC) | **`MSTR`** (`MSTR` + `DLY`) | **`COLOR`** (Ensemble, Tape, Lo-Fi, Verb/Delay tone, Drive kind) |
+| **`SEQ`** | **`STEPS`** (2×8 velocity-bar pads, 8 pages = 128 steps) | **`LOCKS`** (`STEP` inspector + `BARS` 2×8 lock-bar view) | **`GROOV`** (`GROOV` + `EDIT`: `LEN x2`, `/2`, `CPY PG`, `SWP TK`, `CLR LCK`, `RIFF`) | **`TRKS`** (2×4 `TCOL` cards: meters, Pattern/Global Mute, Solo, `L+tap` Swap) | **`SONG`** (P1–P8 launcher + draggable `P# VOL` bar + chain + stutter) |
+| **`PRF`** | **`MIX`** (8 full-height vertical faders + `PAN/S`) | **`4D`** (8 tall velocity+pressure pads, D-Pad roll, `L` HOLD latch) | **`XY/SN`** (2D XY pad + Audio Snip Loop / Live Perf macros) | **`BRWS`** (2×4 launcher: Kits, Song, Pads, XY, Link, Sessions, **SD Library**, WAV Export) | **`CFG`** (`SETUP` + `MIDI` incl. `CH 1-8` & per-track `M.NOTE`) |
+
+### Top Screen (400×240 px) — Read-Only Telemetry & Spatial Compass
+* **Header (`y=0..18`):** `BTR`, Play/Stop, persistent red `REC` badge, pattern (`P1..P8` + queued), BPM, `TCOL[gTrk]` track pill, `ROW>SEC` badge, CPU %.
+* **Top-Mid Band (`y=19..103`):**
+  * **Left (`234 px`):** Context-aware visualizer (Structure block diagram, dual 2.5D Wavetables, Filter Bode curve, ADR + meters, 6-lane Mod bars, dynamic 5-topology EFX routing, or live Scope).
+  * **Right (`162 px`):** Read-only **4×5 Spatial Compass Minimap** with snappy 3-frame eased active-cell highlight.
+* **Lower Half (`y=105..216`):** 8-track × 16-step live timeline with white playhead, note labels, slide bars, P-lock dots, and right-edge `TCOL` peak meters.
+* **Footer (`y=218..239`):** Context-sensitive Syrup key-hint pills (swapping to live `PARAM VAL — help` during edits) + compact live master scope.
+
+### Syrup-Aligned Conflict-Free Hardware Controls
+* **`X` / `ZR`:** Play / Stop | **`SELECT + X`:** Audio Snip Loop (`1/1`–`1/128`, + D-Pad shifts length live)
+* **`Y` / `ZL`:** Record (0.35 s hold to arm, instant tap to disarm; `SELECT + Y` instant toggle)
+* **`L` / `R` tap:** Slide Left / Right | **`L` hold:** P-Lock (`L+tap step`), 4D HOLD latch, Global Mute, or Swap Tracks (`SEQ > TRKS`) | **`R` hold + D-Pad Up/Down:** Jump Rows
+* **`A`:** Audition Track | **`B`:** Back / Release Holds / `B+tap` control clears track locks
+* **`START`:** `FUNC` overlay (hold: Sessions) | **`SELECT`:** Browser modal incl. **SD Library** (`PATCH`/`KIT`/`PAT`/`EFX` with 8 patch tags) | **`SELECT + L/R`:** Undo/Redo | **`SELECT + Down`:** Panic (`engPanic`)
+
+---
+
+## Original Prototype Notes (Historical Reference)
+
+The sections below are the original early CY-3DS wireframe notes kept for reference:
 
 ## 1. User POV & Ergonomic Philosophy
 

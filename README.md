@@ -42,25 +42,32 @@ Picking a structure sets its macros to how it was designed. The structure's amp 
 
 **External in** (EFX tab, EXT): the 3DS microphone, or a headset mic on the headphone jack (it's a 4-pole headset jack; to sample a line source use a TRRS splitter and a line-to-mic attenuator), or the browser's input. Level, bus (DRY, EFX 1, EFX 2, or 12-bit versions of each), send to the reverb; the sidechain ducks it and the master filter and compressor get it. **SAMPLE** (OSC tab, USER): one second of the input becomes USER 1-4, a 16-frame wavetable saved with the session. A `.wav` wavetable (2048- or 256-sample cycles) can go into a USER table too. **DRIFT** (CFG): hits land a little early or late.
 
-## The cockpit (bottom screen) and the buttons
+## The 4×5 2D Slideable Window UI (bottom screen) and buttons
 
-Tabs along the top: **CFG** (sequence, generative, voice, MIDI, sync), **OSC**, **SND**, **FLT**, **MOD**, **AMP**, **EFX**, **MIX**. Each has sub-pages (the pills under the tabs) of 4 big dials: drag a dial up / down. Under them, the 2x8 **matrix**, in one of three modes (tap the mode pill, or hold R): **STEP** (the track's 16 steps: tap = on / off, drag straight up / down = velocity, hold = the dials become the step's VEL / NUDGE / ROLL / PROB and the D-pad nudges / rolls it), **MUTE** (top row selects a track, bottom row mutes; Y + tap = solo) and **4D** (8 tall pads: where you tap is the velocity, sliding while you hold is pressure). REC sits under the mode pill: hold it to arm or disarm (a stray tap does nothing). Sub-pages show five at a time; the big [<] [>] step through them, and dots show which page you are on. Holding or editing a step shows its velocity, roll, probability and locks on the top screen, so the pads stay simple. The keys that matter right now (Y + TAP SOLO in MUTE, NUDGE / ROLL on a held step ..) show at the bottom of the top screen.
+Butter uses a **Symmetrical 4×5 2D Slideable Window** (`src/cockpit.inc`) designed for zero-collision resistive touch and Syrup-aligned muscle memory:
+
+- **Left vertical rail (`x=0..33`)**: 4 stacked row tabs (**SND**, **FXM**, **SEQ**, **PRF**), an active track quick-pill (`T1`–`T8` in track colour — tap to cycle + audition), and a pinned **REC** button (0.35 s hold-to-arm progress bar so stray taps never arm; instant tap to disarm).
+- **Top horizontal rail (`y=0..21`)**: 5 symmetrical tabs per row (`57 px` wide) with sub-page indicator dots + an explicit sub-page pill bar on multi-page sections:
+  - **SND**: `STRUC` (4 mode buttons + 8 vertical macro faders `M1–M8`), `OSC` (`O1`, `O2`, `N/T` with 10 tick shapes, `USR` mic/resample/SD `.wav`), `LAYR` (`LYR`, `LYR+`, `DRM`, `303`), `FLT` (2D WYSIWYG Cut/Res curve across all 8 filter types), `AMP` (WYSIWYG draggable A/D/R curve + `DYN` with per-track `SC.RCV`).
+  - **FXM**: `M-ENV` (2 targets + `M.DEL`), `V/PRS` (`4D` + `4D+` with `V.THRS`, `A.SPD`, 3DS `TILT` & `T.AMT`), `INSFX` (Inserts 1/2 + `RT/IN` 5 bus routings, Reverb `LO CUT` & `PRE/POST` mute, Ext In, SC), `MSTR` (Master/Delay/Reverb/Comp), `COLOR`.
+  - **SEQ**: `STEPS` (2×8 velocity-bar step pads, 8 pages for 128 steps, `< PG >`/`LEN`/`RATE`/`QTIZE`), `LOCKS` (`STEP` inspector + `BARS` 2×8 lock-bar overview), `GROOV` (`GROOV` + `EDIT`: `LEN x2`, `LEN /2`, `CPY PG`, `SWP TK`, `CLR LCK`, `RIFF`), `TRKS` (2×4 track cards with live meters, Pattern/Global Mute, Solo, `L+tap` Swap), `SONG` (P1–P8 launcher + draggable `P# VOL` bar + chain + stutter).
+  - **PRF**: `MIX` (8 full-height vertical faders + `PAN/S`), `4D` (8 full-height velocity+pressure pads, D-Pad rolls, `L` HOLD latch), `XY/SN` (2D XY pad + Audio Snip Loop / Live Perf `REL.ALL`/`LEN.ALL`/`MUTE.B`/`VARI.P`), `BRWS` (direct launcher incl. **SD Library**, WAV Export & Sessions), `CFG` (`SETUP` + `MIDI` with `CH 1-8` & custom per-track `M.NOTE`).
+- **3 clean control primitives**: Vertical Faders, Horizontal Bars (auto-centered for bipolar params), and Buttons, plus WYSIWYG canvases — no freeform viewport drag so dragging a fader or canvas never collides with navigation.
 
 | Button | Does | With a modifier |
 | --- | --- | --- |
-| START | play / stop | |
-| SELECT | the browser: KITS, SONG, PADS, XY, LINK & MIDI, PROJECT (sessions), MIXER | hold: save the session |
-| A | play the track (records with REC) | |
-| B | back (from a browser page, a step) | B + tap a step: clear it |
-| X | hold: SNIP LOOP (loops the last 1/4 .. 1/32) | L + X: its length |
-| Y | FUNC: COPY, PASTE, CLEAR, RANDOM, UNDO, REDO, FILL (hold), TAP tempo | Y + D-pad: pattern (left / right), step page (up / down); hold Y alone: RELOAD (back to MARK) |
-| L | hold: P-LOCK (L + tap a step, then turn any dial; hold a locked dial to unlock) | tap: the tab to the left |
-| R | tap: the next tab | hold: the matrix's mode |
-| D-pad | left / right: sub-page; up / down: track | holding a step: nudge / roll |
-| circle pad | x: VARISPEED, y: the master filter (up = high-pass, down = low-pass); both spring back | L + circle pad: fine-tune the dial |
-| ZL / ZR, C-stick | track; the last dial | |
+| X / ZR | play / stop (Syrup-aligned) | SELECT + X: Audio Snip Loop (`1/1`–`1/128`); + D-pad shifts length live |
+| Y / ZL | hold 0.35 s to arm REC (instant tap to disarm) | SELECT + Y: instant REC toggle |
+| L / R | tap: slide left / right across columns | hold L: P-Lock (`L+tap step`), 4D HOLD latch, Global Mute, or Swap Tracks (`L+tap card` in `SEQ > TRKS`); hold R + D-pad Up/Down: jump rows |
+| A | audition active track (records with REC) | |
+| B | back / close overlay / release 4D HOLD latches | B + tap any control: clear all P-locks for that parameter on the track |
+| START | FUNC overlay (`COPY`, `PASTE`, `CLEAR`, `MUTATE`, `UNDO`, `REDO`, `FILL`, `TAP BPM`, `MARK`, `RELOAD`, `SESSIONS`, `PANIC`) | hold START: open Sessions menu |
+| SELECT | browser modal (`KITS`, `SONG`, `PADS`, `XY`, `LINK & MIDI`, `PROJECT`, `SD LIBRARY`, `WAV EXPORT & SD TABLES`) | hold SELECT: save session; SELECT + L/R: Undo/Redo; SELECT + Down: Panic (all sound off); SELECT + Up: next pattern; SELECT + START: quit |
+| D-pad | left / right: sub-page (or slide); up / down: track | holding a step: nudge / roll; holding a 4D pad: live clock-synced rolls (`1/8`–`1/64`, + L for triplets) |
+| Circle Pad | X: VariSpeed (`TEMPO` or pitch-linked `TAPE`), Y: Master Filter (LPF/HPF); both spring back | L + Circle Pad: fine-tune focused control |
+| C-stick | fine-tune focused control | |
 
-The top screen keeps every track's steps and playhead, and under them shows what the tab is about: the two wavetables in 2.5D (OSC), the structure's signal flow (SND), the filter's curve with its envelope's reach (FLT), the mod slots live (MOD), the ADR shape and meters (AMP), the insert chain, input and sidechain meters (EFX), all 128 steps (CFG). The header has the track, its structure, swing and a CPU meter.
+The **top screen (400×240)** shows a unified header (`BTR`, Play/Stop, persistent red `REC` badge, pattern, BPM, track pill, `ROW>SEC`, CPU %), a **top-mid telemetry band** (Left `234 px`: context-aware Structure diagram, dual 2.5D Wavetables, Filter curve, ADR + meters, 6-lane Mod bars, EFX bus routing, or live Scope; Right `162 px`: read-only **4×5 Spatial Compass Minimap** with snappy 3-frame eased active cell), the **8-track × 16-step live timeline** with white playhead + right-edge peak meters, and a context-sensitive key-hint / live parameter help footer + compact master scope.
 
 ## Notes (CyDrums' way)
 
@@ -113,11 +120,13 @@ Tracks run up to 128 steps: the tab at the right of the bottom steps shows a dot
 - **DIR**: each track's play order, one tap each (the same as the SEQ page's DIR).
 - **PERFORMANCE** (hold): STUTTER 1/4, 1/8, 1/16, 1/32 loops that much of where you are, and lets go back in time with the song; HOLD RANDOM plays every track in random order; VARI bends the tempo from -50% to +100% while you hold it, and springs back. **MARK** keeps the sound as it is (every knob and effect); **REVERT** puts it back after you've performed on it (loading a kit marks it too; FUNC > UNDO takes back a revert).
 
+**SD LIBRARY (`SELECT > SD LIBRARY` or `PRF > BRWS`)**: save, load, and delete individual tagged **Sound Patches** (`KICK`, `SNARE`, `CLAP`, `HAT`, `BASS`, `PERC`, `SYNTH`, `FX` with live tag filtering), full 8-track **Kits**, **Patterns** (steps, P-locks, per-pattern mute & volume, and sequence grooves), and **EFX Chains** (inserts, bus routing, reverb low-cut/mute, color, sends & sidechain without touching BPM) under `sdmc:/3ds/butter/{patches,kits,patterns,efx}/`. Every load is undoable (`SELECT+L`).
+
 **PROJECT (sessions)**: SELECT > PROJECT opens it (Butter starts straight into the working song). CONTINUE carries on with the working song (it saves itself as you go, as before). NEW SESSION starts over (tap twice; FUNC > UNDO takes it back). SAVE writes to the session's slot, SAVE AS picks one of 16 slots (tap twice to save over another), LOAD brings a session back (older ones convert), RENAME names it (the 3DS keyboard), DELETE removes one (tap twice), and QUIT on the 3DS. A session is everything: patterns, kits, notes, effects, the song. On the 3DS they're in sdmc:/3ds/butter/sessions/; in the browser, in its storage. Move with the ▲ / OK / ▼ buttons on the right edge of the bottom screen (hold an arrow to scroll; the slot lists show 8 at a time with a scroll bar), the D-pad (left/right jumps a page) or by tapping a row.
 
-**UNDO**: Y (FUNC) > UNDO takes back the last edit (12 deep), REDO puts it back; UNDO / REDO are also on the KITS page.
+**UNDO**: `SELECT + L` (or `START > FUNC > UNDO`) takes back the last edit (12 deep), `SELECT + R` (`REDO`) puts it back; UNDO / REDO are also on the KITS page.
 
-The buttons are in the table under **The cockpit** above. SELECT + START quits.
+The buttons are in the table under **The 4×5 2D Slideable Window UI** above. SELECT + START quits.
 
 ## Syncing with Syrup (LINK page)
 
