@@ -561,7 +561,7 @@ static void drawTop(u32* top) {
 	int hx = 37;
 	if (gRec) {
 		rrect(hx, 2, 26, 14, C_REC);
-		text7C(hx + 13, 5, "REC", C_WHITE);
+		text7C(hx + 13, 5, "REC", C_DARK);
 		hx += 29;
 	}
 	char b[32], n[8]; mm_itoa(gSong.curPat + 1, n); mm_str(b, 32, "P", n, 0); text7(hx, 5, b, gPlaying ? C_GREEN : C_TEXT);
@@ -576,7 +576,7 @@ static void drawTop(u32* top) {
 		w = slen(l) * 7 + 8; rrect(hx, 2, w, 14, C_ELEV); rframe(hx, 2, w, 14, C_AMBER); text7(hx + 4, 5, l, C_WHITE); hx += w;
 		int cpu = (int)(gCpuLoad * 100.f + 0.5f); mm_itoa(cpu, n2); mm_str(l, 48, "CPU ", n2, "%"); int cx0 = TOPW - 4 - slen(l) * 7;
 		if (cx0 > hx + 4) text7(cx0, 5, l, cpu > 85 ? C_REC : cpu > 65 ? C_AMBER : C_DIM);
-		if (gMasterMute && cx0 - 50 > hx + 4) { rrect(cx0 - 50, 2, 45, 14, C_REC); text7(cx0 - 47, 5, "MUTED", C_WHITE); }
+		if (gMasterMute && cx0 - 50 > hx + 4) { rrect(cx0 - 50, 2, 45, 14, C_REC); text7(cx0 - 47, 5, "MUTED", C_DARK); }
 	}
 	// Top-mid (19..103): Left context telemetry (waveform+filter / structure / WT / mod / EFX) + Right 4x5 2D compass minimap
 	drawContext(0, 19, TOPW, 84);
@@ -586,9 +586,10 @@ static void drawTop(u32* top) {
 		int y = ROW_Y + t * ROW_H, sel = t == gTrk, mut = engSilent(t), len = engTrackLen(t);
 		u32 c = TCOL[t];
 		rect(0, y, 46, ROW_H - 1, sel ? C_ELEV : C_BG);
-		rect(2, y + 1, 3, ROW_H - 3, (gSolo >> t) & 1 ? C_SOLO : engMutedGlob(t) ? C_AMBER : mut ? C_LINE : c);
+		rect(2, y + 1, 3, ROW_H - 3, (gSolo >> t) & 1 ? C_SOLO : engMutedGlob(t) ? C_AMBER : mut ? 0xFF6A40 : c);
 		char nm[8]; int k = 0; for (; gSong.name[t][k] && k < 5; k++) nm[k] = gSong.name[t][k]; nm[k] = 0;
-		text7(8, y + 3, nm, mut ? C_LINE : sel ? C_WHITE : C_DIM);
+		text7(8, y + 3, nm, sel ? C_WHITE : C_DIM);
+		if (mut) rect(7, y + 6, slen(nm) * 7 + 1, 1, sel ? C_WHITE : C_DIM);   // muted: struck through (readable, and not colour alone)
 		int ps = gPlaying ? gPlayStep[t] : 0;
 		if (sel && gEdit >= 0) ps = gEdit;
 		int base = len > 16 ? (ps / 16) * 16 : 0;
@@ -701,15 +702,16 @@ static void beatLoad(int b) {   // into the pattern you're on, with its swing (t
 	gChanged = 1;
 }
 
-#define KB_Y (SL_Y + 11)
-#define BB_Y (SL_Y + 81)
+#define KB_Y (SL_Y + 19)
+#define BB_Y (SL_Y + 89)
+#define KT_H 18   // the KITS top row (page, RIFF, UNDO, REDO): a fingertip-sized row
 static int gKitPg, gBeatPg;
 static int kitsHit(int x, int y, int* kind) {   // which KITS page button is at x, y
 	int nkp = (NKIT + 21) / 21, nbp = (NBEAT + 19) / 20;
-	if (y >= SL_Y && y < SL_Y + 11 && x >= 200) { *kind = 7; return x >= 260; }   // UNDO, REDO
-	if (y >= SL_Y && y < SL_Y + 11 && x >= 138) { *kind = 17; return 0; }   // RIFF
-	if (y >= SL_Y && y < SL_Y + 11 && x >= 36 && x < 104 && nkp > 1) { *kind = 18; return x >= 70 ? 1 : 0; }   // KITS page
-	if (y >= BB_Y - 11 && y < BB_Y && x >= 254 && nbp > 1) { *kind = 18; return x >= 286 ? 3 : 2; }   // BEATS page
+	if (y >= SL_Y && y < SL_Y + KT_H && x >= 200) { *kind = 7; return x >= 260; }   // UNDO, REDO
+	if (y >= SL_Y && y < SL_Y + KT_H && x >= 138) { *kind = 17; return 0; }   // RIFF
+	if (y >= SL_Y && y < SL_Y + KT_H && x >= 36 && x < 104 && nkp > 1) { *kind = 18; return x >= 70 ? 1 : 0; }   // KITS page
+	if (y >= BB_Y - 13 && y < BB_Y && x >= 254 && nbp > 1) { *kind = 18; return x >= 286 ? 3 : 2; }   // BEATS page
 	if (y >= KB_Y && y < KB_Y + 57) { int i = gKitPg * 21 + ((y - KB_Y) / 19) * 7 + x / 45; if (x / 45 < 7 && i <= NKIT) { *kind = 5; return i; } }
 	if (y >= BB_Y && y < BB_Y + 88) { int i = gBeatPg * 20 + ((y - BB_Y) / 22) * 5 + x / 64; if (x / 64 < 5 && i < NBEAT) { *kind = 6; return i; } }
 	return -1;
@@ -719,12 +721,12 @@ static void drawKits(void) {
 	if (gKitPg >= nkp) gKitPg = 0;
 	if (gBeatPg >= nbp) gBeatPg = 0;
 	rect(0, SL_Y, BOTW, SCRH - SL_Y, C_BG);
-	text7(4, SL_Y + 2, "KITS", C_DIM);
+	text7(4, SL_Y + 6, "KITS", C_DIM);
 	if (nkp > 1) { char pg[8] = {'<', ' ', (char)('1' + gKitPg), '/', (char)('0' + nkp), ' ', '>', 0};
-		rect(38, SL_Y, 62, 10, C_ELEV); frame(38, SL_Y, 62, 10, C_AMBER); text7C(69, SL_Y + 1, pg, C_TEXT); }
-	rect(138, SL_Y, 58, 10, mix(C_PANEL, 0xFF5FA8, 0.35f)); frame(138, SL_Y, 58, 10, 0xFF5FA8); text7(149, SL_Y + 1, "RIFF", C_WHITE);
-	frame(200, SL_Y, 58, 10, gHistN ? C_AMBER : C_LINE); text7(211, SL_Y + 1, "UNDO", gHistN ? C_TEXT : C_DIM);
-	frame(260, SL_Y, 58, 10, gRedoN ? C_AMBER : C_LINE); text7(271, SL_Y + 1, "REDO", gRedoN ? C_TEXT : C_DIM);
+		rect(38, SL_Y, 62, KT_H, C_ELEV); frame(38, SL_Y, 62, KT_H, C_AMBER); text7C(69, SL_Y + 5, pg, C_TEXT); }
+	rect(138, SL_Y, 58, KT_H, mix(C_PANEL, 0xFF5FA8, 0.35f)); frame(138, SL_Y, 58, KT_H, 0xFF5FA8); text7(153, SL_Y + 5, "RIFF", C_WHITE);
+	frame(200, SL_Y, 58, KT_H, gHistN ? C_AMBER : C_LINE); text7(215, SL_Y + 5, "UNDO", gHistN ? C_TEXT : C_DIM);
+	frame(260, SL_Y, 58, KT_H, gRedoN ? C_AMBER : C_LINE); text7(275, SL_Y + 5, "REDO", gRedoN ? C_TEXT : C_DIM);
 	for (int k = 0; k < 21; k++) {
 		int i = gKitPg * 21 + k; if (i > NKIT) break;
 		int x = (k % 7) * 45 + 3, y = KB_Y + (k / 7) * 19, on = i == gKitSel;
@@ -733,7 +735,7 @@ static void drawKits(void) {
 	}
 	text7(4, BB_Y - 10, "BEATS: TAP TO LOAD", C_DIM);
 	if (nbp > 1) { char pg[8] = {'<', ' ', (char)('1' + gBeatPg), '/', (char)('0' + nbp), ' ', '>', 0};
-		rect(256, BB_Y - 11, 62, 10, C_ELEV); frame(256, BB_Y - 11, 62, 10, C_AMBER); text7C(287, BB_Y - 10, pg, C_TEXT); }
+		rect(256, BB_Y - 13, 62, 12, C_ELEV); frame(256, BB_Y - 13, 62, 12, C_AMBER); text7C(287, BB_Y - 11, pg, C_TEXT); }
 	for (int k = 0; k < 20; k++) {
 		int i = gBeatPg * 20 + k; if (i >= NBEAT) break;
 		int x = (k % 5) * 64, y = BB_Y + (k / 5) * 22, on = i == gBeatSel;

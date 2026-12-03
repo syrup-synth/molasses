@@ -391,7 +391,7 @@ static int gBrowse, gBrowseSel;
 #define VP_Y 22
 #define VP_W 286
 #define VP_H 218
-#define SUB_H 16
+#define SUB_H 20
 #define TAB_W 57
 
 static const UiSection* curSec(void) { return &WGRID[gWin.row][gWin.col]; }
@@ -1236,11 +1236,11 @@ static void drawViewSteps(int by, int bh) {
 	int pg = stepPgView();
 	u32 tc = TCOL[gTrk];
 	// top strip (22 px): < PG 1/8 > | LEN | RATE | QTIZE | P-LOCK indicator
-	int barH = 22;
-	rrect(VP_X + 2, by + 2, 22, barH - 4, C_ELEV); rframe(VP_X + 2, by + 2, 22, barH - 4, C_LINE); text7C(VP_X + 13, by + 7, "<", C_TEXT);
+	int barH = 26;
+	rrect(VP_X + 2, by + 2, 22, barH - 4, C_ELEV); rframe(VP_X + 2, by + 2, 22, barH - 4, C_LINE); text7C(VP_X + 13, by + 9, "<", C_TEXT);
 	char pb[8]; pb[0] = (char)('1' + pg); pb[1] = '/'; pb[2] = (char)('0' + np); pb[3] = 0;
-	rrect(VP_X + 26, by + 2, 34, barH - 4, C_PANEL); rframe(VP_X + 26, by + 2, 34, barH - 4, C_LINE); text7C(VP_X + 43, by + 7, pb, C_WHITE);
-	rrect(VP_X + 62, by + 2, 22, barH - 4, C_ELEV); rframe(VP_X + 62, by + 2, 22, barH - 4, C_LINE); text7C(VP_X + 73, by + 7, ">", C_TEXT);
+	rrect(VP_X + 26, by + 2, 34, barH - 4, C_PANEL); rframe(VP_X + 26, by + 2, 34, barH - 4, C_LINE); text7C(VP_X + 43, by + 9, pb, C_WHITE);
+	rrect(VP_X + 62, by + 2, 22, barH - 4, C_ELEV); rframe(VP_X + 62, by + 2, 22, barH - 4, C_LINE); text7C(VP_X + 73, by + 9, ">", C_TEXT);
 
 	char lb[14], rb[14], qb[14];
 	char v1[8], v2[8], v3[8];
@@ -1250,11 +1250,11 @@ static void drawViewSteps(int by, int bh) {
 	mm_str(lb, 14, "LN ", v1, 0);
 	mm_str(rb, 14, "RT ", v2, 0);
 	mm_str(qb, 14, "QT ", v3, 0);
-	rrect(VP_X + 88, by + 2, 62, barH - 4, C_PANEL); rframe(VP_X + 88, by + 2, 62, barH - 4, C_LINE); textFitC(VP_X + 119, by + 7, 56, lb, C_TEXT);
-	rrect(VP_X + 152, by + 2, 64, barH - 4, C_PANEL); rframe(VP_X + 152, by + 2, 64, barH - 4, C_LINE); textFitC(VP_X + 184, by + 7, 58, rb, C_TEXT);
+	rrect(VP_X + 88, by + 2, 62, barH - 4, C_PANEL); rframe(VP_X + 88, by + 2, 62, barH - 4, C_LINE); textFitC(VP_X + 119, by + 9, 56, lb, C_TEXT);
+	rrect(VP_X + 152, by + 2, 64, barH - 4, C_PANEL); rframe(VP_X + 152, by + 2, 64, barH - 4, C_LINE); textFitC(VP_X + 184, by + 9, 58, rb, C_TEXT);
 	rrect(VP_X + 218, by + 2, 66, barH - 4, gWin.lHeld ? 0x3A1730 : C_PANEL);
 	rframe(VP_X + 218, by + 2, 66, barH - 4, gWin.lHeld ? 0xFF2A85 : C_LINE);
-	textFitC(VP_X + 251, by + 7, 60, gWin.lHeld ? "P-LOCK" : qb, gWin.lHeld ? C_WHITE : C_TEXT);
+	textFitC(VP_X + 251, by + 9, 60, gWin.lHeld ? "P-LOCK" : qb, gWin.lHeld ? C_WHITE : C_TEXT);
 
 	// 2x8 WYSIWYG velocity-bar step pads (35 x 94 px)
 	int gy = by + barH + 2;
@@ -1480,7 +1480,7 @@ static void drawViewMix(int by, int bh) {
 		if (sel) rect(x + 1, by, fw - 1, bh, 0x131924);
 		if (t > 0) rect(x, by + 2, 1, bh - 4, C_LINE);
 		char nm[6]; int k = 0; for (; gSong.name[t][k] && k < 4; k++) nm[k] = gSong.name[t][k]; nm[k] = 0;
-		textFitC(x + fw / 2, by + 4, fw - 2, nm, sel ? C_WHITE : (mut && !so) ? C_LINE : tc);
+		textFitC(x + fw / 2, by + 4, fw - 2, nm, sel ? C_WHITE : (mut && !so) ? C_DIM : tc);
 		int tx = x + 6, ty = by + 16, tw = fw - 12, th = bh - 42;
 		rect(tx, ty, tw, th, 0x0B0E13);
 		frame(tx, ty, tw, th, drag ? C_WHITE : sel ? tc : C_LINE);
@@ -1519,7 +1519,7 @@ static void drawViewMix(int by, int bh) {
 		rrect(x + 4, ky - 3, fw - 8, 7, drag ? C_AMBER : C_WHITE); rect(x + 6, ky, fw - 12, 1, C_DARK);
 		int bY = by + bh - 22;
 		rrect(x + 1, bY, fw - 1, 18, mm ? C_REC : C_ELEV); rframe(x + 1, bY, fw - 1, 18, mm ? C_WHITE : C_LINE);
-		textFitC(x + fw / 2 + 1, bY + 5, fw - 1, "MUTE", mm ? C_WHITE : C_TEXT);
+		textFitC(x + fw / 2 + 1, bY + 5, fw - 1, "MUTE", mm ? C_DARK : C_TEXT);
 	}
 }
 
@@ -1973,7 +1973,7 @@ static void drawCockpit(u32* bot) {
 		for (int k = 0; k < sc->nSub; k++) {
 			int x = VP_X + k * pw + 2, on = (k == sp);
 			rrect(x, VP_Y + 2, pw - 4, SUB_H - 4, on ? TCOL[gTrk] : C_PANEL);
-			textFitC(x + (pw - 4) / 2, VP_Y + 4, pw - 6, sc->subs[k].subNm, on ? C_DARK : C_DIM);
+			textFitC(x + (pw - 4) / 2, VP_Y + 6, pw - 6, sc->subs[k].subNm, on ? C_DARK : C_DIM);
 		}
 	}
 
@@ -2334,7 +2334,7 @@ static void cTouchDown(int x, int y) {
 		return;
 	}
 	case VW_STEPS: {
-		int barH = 22;
+		int barH = 26;
 		if (y < by + barH) {
 			int len = engTrackLen(gTrk), np = (len + 15) / 16;
 			if (np < 1) np = 1;
