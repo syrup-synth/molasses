@@ -177,6 +177,25 @@ int main(int argc, char** argv) {
 		in.touch = 0; step(2);
 		in.touch = 1; in.tx = 34 + 1 * 71 + 55; in.ty = 22 + 109 + 40; step(4);   // pad 6 held up-right of centre for the picture
 	}
+	if (!strcmp(sc, "initpat")) {
+		press(K_START); step(2);
+		tap(40 + 6 + 2 * 52 + 20, 200, 2);   // FUNC > INIT PAT
+		int on = 0; for (int t = 0; t < NTRK; t++) for (int i = 0; i < NSTEP; i++) on += gSong.pat[gSong.curPat].s[t][i].on;
+		if (on) { fprintf(stderr, "INIT PAT left %d steps on\n", on); return 1; }
+	}
+	if (!strcmp(sc, "note4d")) {
+		JUMP(3, 1); sub(1, 3);   // PRF > 4D > NOTE
+		in.touch = 1; in.tx = 34 + 12; in.ty = 22 + 60; step(2);   // pad 1, its left lane: the key's root
+		in.tx += 40; step(3);   // glide right: up the scale
+		if (gBend[0] < 1.f) { fprintf(stderr, "NOTE pad glide did not bend up (%.2f)\n", gBend[0]); return 1; }
+	}
+	if (!strcmp(sc, "roll4d")) {
+		JUMP(3, 1); sub(2, 3);   // PRF > 4D > ROLL
+		in.touch = 1; in.tx = 34 + 3 * 71 + 60; in.ty = 22 + 60; step(3);   // pad 4, its right lane: 1/64
+		if (!(gRptMask & (1u << 3)) || gRptG16 > 0.3f) { fprintf(stderr, "ROLL pad: mask %u speed %.2f\n", gRptMask, gRptG16); return 1; }
+		in.tx -= 45; step(3);   // slide left: slower
+		if (gRptG16 < 0.9f) { fprintf(stderr, "ROLL pad slide did not slow the roll (%.2f)\n", gRptG16); return 1; }
+	}
 	if (!strcmp(sc, "browse")) { press(K_SELECT); step(2); }
 	if (!strcmp(sc, "recguard")) {
 		// Pinned bottom-left REC button: short tap does NOT arm, hold 0.35s arms

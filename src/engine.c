@@ -1168,6 +1168,7 @@ static void voiceCtrl(Voice* v) {
 		float pr = gPress[v->trk], py = gPressXY[v->trk] ? gPressY[v->trk] : pr;   // an XY pad: X drives P1, Y drives P2 (both signed)
 		v->prSlew += (pr - v->prSlew) * v->prK;
 		v->prSlewY += (py - v->prSlewY) * v->prK;
+		lo[0] += gBend[v->trk] * (1.f / 48.f);   // a 4D NOTE pad's slide: semitones (lo[0] is +-48 semitones)
 		if (v->prSlew > 0.001f || v->prSlew < -0.001f) {
 			if (v->pDst[0] >= 0) lo[v->pDst[0]] += v->prSlew * v->pAmt[0];
 			else if (gPressXY[v->trk]) smartAxis(v, lo, 0, v->prSlew, 1.f);   // an XY pad with P1 unset: X does what SMART does
@@ -2216,7 +2217,7 @@ static float stepsPerSample(void) { float v = (gSong.opt[OPT_VARIP] & 1) ? 1.f :
 
 // does step j of track t play this time round? probability, or a trig condition (Elektron's set)
 volatile int gSongIdx, gSongRep, gPerfRand, gMuteBus, gMasterMute; volatile float gStutLen, gVari = 1.f, gPerfRel = 0.5f, gPerfLen = 1.f;
-volatile float gPressY[NTRK]; volatile u8 gPressXY[NTRK];
+volatile float gPressY[NTRK], gBend[NTRK]; volatile u8 gPressXY[NTRK];
 volatile float gPress[NTRK], gCpuLoad, gPerfFilt, gScGR = 1.f;
 float gScope[256]; volatile int gScopeW;
 volatile int gStutStep[NTRK] = {-1, -1, -1, -1, -1, -1, -1, -1};
@@ -2525,7 +2526,7 @@ static void renderChunk(float* l, float* r, int n) {
 			gAud[t] = 0;
 			gAudHold[t] = 0;
 			gNoteOff[t] = 0;
-			gPress[t] = 0; gPressY[t] = 0; gPressXY[t] = 0;
+			gPress[t] = 0; gPressY[t] = 0; gPressXY[t] = 0; gBend[t] = 0;
 		}
 		gClkEnv = 0;
 		fxPanic();
@@ -2744,7 +2745,7 @@ void engPanic(void) {
 		gAud[t] = 0;
 		gAudHold[t] = 0;
 		gNoteOff[t] = 1;
-		gPress[t] = 0; gPressY[t] = 0; gPressXY[t] = 0;
+		gPress[t] = 0; gPressY[t] = 0; gPressXY[t] = 0; gBend[t] = 0;
 		gStutStep[t] = -1;
 	}
 	__sync_synchronize();

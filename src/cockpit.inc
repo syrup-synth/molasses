@@ -284,7 +284,9 @@ static const UiSub SUB_MIX[] = {
 	{"PAN/S", "8-TRACK PAN (BIPOLAR) & FX SEND", VW_PANSND, 0, {{0, DOM_NONE, 0, 0}}}
 };
 static const UiSub SUB_4D[] = {
-	{"4D", "4D VELOCITY + PRESSURE PADS (D-PAD=ROLL, L=HOLD)", VW_4D, 0, {{0, DOM_NONE, 0, 0}}}
+	{"XY", "XY PADS: STRIKE HEIGHT = VELOCITY, X = P1, SLIDE UP/DOWN = P2", VW_4D, 0, {{0, DOM_NONE, 0, 0}}},
+	{"NOTE", "NOTE PADS: X = A SCALE NOTE (8 ACROSS), SLIDE = GLIDE, UP/DOWN = P2", VW_4D, 0, {{0, DOM_NONE, 0, 0}}},
+	{"ROLL", "ROLL PADS: X = ROLL SPEED (1/8..1/64), SLIDE UP/DOWN = ROLL VELOCITY", VW_4D, 0, {{0, DOM_NONE, 0, 0}}}
 };
 static const UiSub SUB_XY[] = {
 	{"XY", "LIVE 2D XY PAD + QUICK SNIP LOOP", VW_XY, 0, {{0, DOM_NONE, 0, 0}}},
@@ -341,7 +343,7 @@ static const UiSection WGRID[WROWS][WCOLS] = {
 	},
 	{
 		{"MIX",   "MIX", 2, SUB_MIX},
-		{"4D",    "4D",  1, SUB_4D},
+		{"4D",    "4D",  3, SUB_4D},
 		{"XY/SN", "XY",  2, SUB_XY},
 		{"BRWS",  "BRW", 1, SUB_BRWS},
 		{"CFG",   "CFG", 3, SUB_CFG}
@@ -1653,14 +1655,42 @@ static void drawViewPanSnd(int by, int bh) {
 }
 
 static int gPadCx[NTRK], gPadCy[NTRK], gPadHw[NTRK] = {1, 1, 1, 1, 1, 1, 1, 1}, gPadHh[NTRK] = {1, 1, 1, 1, 1, 1, 1, 1}, gPadY0[NTRK], gPadFy[NTRK];
+static int gPadMode[NTRK], gPadNote[NTRK], gPadI[NTRK];   // the mode a pad was struck in (0 XY, 1 NOTE, 2 ROLL), its note / roll zone
+static float gPadVel0[NTRK];
+static const float ROLL_G[4] = {2.f, 1.f, 0.5f, 0.25f};   // 1/8, 1/16, 1/32, 1/64 (in 16ths)
+static int padZone(int t, int x, int n) { int z = (int)((float)(x - (gPadCx[t] - gPadHw[t])) * (float)n / (float)(2 * gPadHw[t])); return z < 0 ? 0 : z > n - 1 ? n - 1 : z; }
+static int padScaleNote(int i) { return engScaleNote(gSong.opt[OPT_SCALE], gSong.opt[OPT_KEY] % 12, 5, i); }   // 8 across from KEY, the pad's own octave (60 = as tuned)
+static void padXY(int t, int x, int y);
+static void padMove(int t, int x, int y) {   // a held pad, by its mode
+	if (gPadMode[t] == 1) {   // NOTE: slide across glides between the scale's notes; up / down is still P2
+		float fx = (float)(x - (gPadCx[t] - gPadHw[t])) * 8.f / (float)(2 * gPadHw[t]) - 0.5f;
+		if (fx < 0) fx = 0;
+		if (fx > 7) fx = 7;
+		int i0 = (int)fx; float fr = fx - (float)i0; int n0 = padScaleNote(i0), n1 = padScaleNote(i0 < 7 ? i0 + 1 : 7);
+		gBend[t] = (float)n0 + (float)(n1 - n0) * fr - (float)gPadNote[t];
+		float py = (float)(gPadY0[t] - y) / (float)gPadHh[t];
+		gPressY[t] = py > 1.f ? 1.f : py < -1.f ? -1.f : py;
+		gPadFy[t] = y; gPress[t] = 0;
+		return;
+	}
+	if (gPadMode[t] == 2) {   // ROLL: across = speed, up / down = the roll's velocity
+		int z = padZone(t, x, 4);
+		if (z != gPadI[t]) { gPadI[t] = z; gRptG16 = ROLL_G[z]; }
+		float v = gPadVel0[t] + (float)(gPadY0[t] - y) / (float)(2 * gPadHh[t]);
+		gRptVel[t] = v < 0.1f ? 0.1f : v > 1.f ? 1.f : v;
+		gPadFy[t] = y; gPress[t] = (float)(x - gPadCx[t]) / (float)gPadHw[t];
+		return;
+	}
+	padXY(t, x, y);
+}
 static void padXY(int t, int x, int y) {   // X: the finger's place across the pad (-1..1, centre 0); Y: how far it slid up / down since the strike
 	float px = (float)(x - gPadCx[t]) / (float)gPadHw[t], py = (float)(gPadY0[t] - y) / (float)gPadHh[t];
 	gPadFy[t] = y;
 	gPress[t] = px > 1.f ? 1.f : px < -1.f ? -1.f : px;
 	gPressY[t] = py > 1.f ? 1.f : py < -1.f ? -1.f : py;
 }
-static void drawView4D(int by, int bh) {   // 8 XY pads, 4 x 2: strike height = velocity (bottom loud), X = P1, slide up / down after the hit = P2
-	int pw = VP_W / 4, ph = bh / 2;
+static void drawView4D(int by, int bh) {   // 8 pads, 4 x 2: strike height = velocity (bottom loud); XY: X = P1, slide up / down = P2; NOTE: X = scale note, slide = glide; ROLL: X = speed, slide = roll velocity
+	int pw = VP_W / 4, ph = bh / 2, mode = gWin.subPage[gWin.row][gWin.col] % 3;
 	for (int t = 0; t < NTRK; t++) {
 		int x = VP_X + (t & 3) * pw + 1, y = by + (t >> 2) * ph + 2, w = pw - 2, h = ph - 3;
 		int sel = (t == gTrk), lat = (gWin.padLatch >> t) & 1, held = gTouchKind == 47 && gTouchIdx == t;
@@ -1672,18 +1702,46 @@ static void drawView4D(int by, int bh) {   // 8 XY pads, 4 x 2: strike height = 
 		textFitC(x + w / 2, y + 5, w - 4, lat ? "HOLD" : nm, C_DARK);
 		int ax = x + 3, ay = y + 17, aw = w - 6, ah = h - 36, cx = ax + aw / 2, cy = ay + ah / 2;
 		rect(ax, ay, aw, ah, 0x0B0E13);
-		rect(cx, ay + 1, 1, ah - 2, 0x1A2130);   // the centre cross: X zero
-		rect(ax + 1, cy, aw - 2, 1, 0x1A2130);
+		if (mode == 0) {
+			rect(cx, ay + 1, 1, ah - 2, 0x1A2130);   // the centre cross: X zero
+			rect(ax + 1, cy, aw - 2, 1, 0x1A2130);
+		} else {   // NOTE: 8 note lanes (the key's root brighter); ROLL: 4 speed lanes
+			int nz = mode == 1 ? 8 : 4, on = (held || lat) ? gPadI[t] : -1;
+			if (mode == 1 && (held || lat)) {   // the lane under the finger as it glides
+				int zi = 0, best = 99;
+				for (int z = 0; z < 8; z++) { int dd = padScaleNote(z) - (gPadNote[t] + (int)(gBend[t] + (gBend[t] < 0 ? -0.5f : 0.5f))); if (dd < 0) dd = -dd; if (dd < best) { best = dd; zi = z; } }
+				on = zi;
+			}
+			for (int z = 0; z < nz; z++) {
+				int zx = ax + 1 + (aw - 2) * z / nz, zw = (aw - 2) * (z + 1) / nz - (aw - 2) * z / nz;
+				if (z == on) rect(zx, ay + 1, zw, ah - 2, mix(0x0B0E13, tc, 0.30f));
+				if (z) rect(zx, ay + 1, 1, ah - 2, (mode == 1 && padScaleNote(z) % 12 == gSong.opt[OPT_KEY] % 12) ? 0x3A4A66 : 0x1A2130);
+			}
+			if (mode == 2) {
+				static const char* RL[4] = {"8", "16", "32", "64"};
+				for (int z = 0; z < 4; z++) textFitC(ax + 1 + (aw - 2) * (2 * z + 1) / 8, ay + 3, (aw - 2) / 4, RL[z], z == on ? C_WHITE : C_DIM);
+			}
+		}
 		for (int q = 1; q < 4; q++) rect(ax + 2, ay + ah * q / 4, 3, 1, 0x2A3344);   // velocity ticks down the left edge: soft at the top, loud at the bottom
 		if (held || lat || gPressXY[t]) {
 			int dx = (int)(gPress[t] * (float)(aw / 2 - 4)), fy = gPadFy[t] < ay + 2 ? ay + 2 : gPadFy[t] > ay + ah - 3 ? ay + ah - 3 : gPadFy[t];
 			int sy = gPadY0[t] < ay + 1 ? ay + 1 : gPadY0[t] > ay + ah - 2 ? ay + ah - 2 : gPadY0[t];
 			rect(ax + 1, sy, aw - 2, 1, mix(0x0B0E13, C_WHITE, 0.35f));   // the strike height (velocity)
-			rect(cx + dx, ay + 1, 1, ah - 2, mix(0x0B0E13, tc, 0.45f));
-			rrect(cx + dx - 4, fy - 4, 9, 9, tc);
-			rframe(cx + dx - 4, fy - 4, 9, 9, C_WHITE);
+			if (mode != 1 || !(held || lat)) rect(cx + dx, ay + 1, 1, ah - 2, mix(0x0B0E13, tc, 0.45f));
+			if (mode == 0 || mode == 2) { rrect(cx + dx - 4, fy - 4, 9, 9, tc); rframe(cx + dx - 4, fy - 4, 9, 9, C_WHITE); }
 		}
-		{   // what X and Y drive: the track's P1 and P2 destinations
+		if (mode == 1) {   // NOTE: the note playing, and what up / down does
+			char nn[8], l[24], d2[10];
+			if (held || lat) pitchName(t, gPadNote[t] + (int)(gBend[t] + (gBend[t] < 0 ? -0.5f : 0.5f)), nn); else mm_str(nn, 8, "8 NOTES", 0, 0);
+			mm_str(l, 24, "X ", nn, 0); textFitC(x + w / 2, y + h - 18, w - 4, l, C_TEXT);
+			int n2 = pstep(gSong.p[t][P_P2D], NMT);
+			engFmtParam(P_P2D, gSong.p[t][P_P2D], d2, 10);
+			if (!n2 || n2 > NLT) engSmartAxisName(t, 1, d2, 10);
+			mm_str(l, 24, "Y ", d2, 0); textFitC(x + w / 2, y + h - 9, w - 4, l, C_TEXT);
+		} else if (mode == 2) {
+			textFitC(x + w / 2, y + h - 18, w - 4, "X SPEED", C_TEXT);
+			textFitC(x + w / 2, y + h - 9, w - 4, "Y VELOCITY", C_TEXT);
+		} else {   // what X and Y drive: the track's P1 and P2 destinations
 			char d1[10], d2[10], l[24];
 			engFmtParam(P_P1D, gSong.p[t][P_P1D], d1, 10);
 			engFmtParam(P_P2D, gSong.p[t][P_P2D], d2, 10);
@@ -1755,15 +1813,15 @@ static void drawFuncOverlay(void) {
 		textFitC(x + (cw - 4) / 2, y + 14, cw - 8, F[b], on ? C_DARK : C_WHITE);
 		textFitC(x + (cw - 4) / 2, y + 30, cw - 8, b < 2 ? (gEdit >= 0 ? "STEP" : "TRACK") : b == 2 ? "TRACK" : b == 6 ? "HOLD" : "", C_DIM);
 	}
-	// bottom quick row: MARK | RELOAD | SESSIONS | PANIC
-	static const char* Q[4] = {"MARK", "RELOAD", "SESSIONS", "PANIC"};
-	int qy = by + bh - 46;
-	for (int b = 0; b < 4; b++) {
-		int x = bx + 6 + b * cw + 2;
-		u32 br = b == 3 ? C_REC : C_AMBER;
-		rrect(x, qy, cw - 4, 34, b == 3 ? 0x3A1717 : C_ELEV);
-		rframe(x, qy, cw - 4, 34, br);
-		textFitC(x + (cw - 4) / 2, qy + 13, cw - 8, Q[b], b == 3 ? C_REC : C_WHITE);
+	// bottom quick row: MARK | RELOAD | INIT PAT | SESSIONS | PANIC
+	static const char* Q[5] = {"MARK", "RELOAD", "INIT PAT", "SESSIONS", "PANIC"};
+	int qy = by + bh - 46, qw = (bw - 12) / 5;
+	for (int b = 0; b < 5; b++) {
+		int x = bx + 6 + b * qw + 2;
+		u32 br = b == 4 ? C_REC : C_AMBER;
+		rrect(x, qy, qw - 4, 34, b == 4 ? 0x3A1717 : C_ELEV);
+		rframe(x, qy, qw - 4, 34, br);
+		textFitC(x + (qw - 4) / 2, qy + 13, qw - 8, Q[b], b == 4 ? C_REC : C_WHITE);
 	}
 }
 
@@ -2326,12 +2384,13 @@ static void cTouchDown(int x, int y) {
 			if (gTouchIdx == 6) gFill = gPlaying;
 			return;
 		}
-		int qy = by + bh - 46;
+		int qy = by + bh - 46, qw = (bw - 12) / 5;
 		if (y >= qy && y < qy + 36 && x >= bx + 6 && x < bx + bw - 6) {
-			int col = (x - (bx + 6)) / cw;
-			if (col > 3) col = 3;
+			static const int QI[5] = {8, 9, 12, 10, 11};   // MARK, RELOAD, INIT PAT, SESSIONS, PANIC
+			int col = (x - (bx + 6)) / qw;
+			if (col > 4) col = 4;
 			gTouchKind = 41;
-			gTouchIdx = 8 + col;
+			gTouchIdx = QI[col];
 			return;
 		}
 		gWin.funcOpen = 0;
@@ -2686,7 +2745,7 @@ static void cTouchDown(int x, int y) {
 		u8 bit = (u8)(1 << t);
 		if ((gWin.padLatch & bit) && !gWin.lHeld) {
 			gWin.padLatch &= (u8)~bit;
-			gPress[t] = 0; gPressY[t] = 0; gPressXY[t] = 0;
+			gPress[t] = 0; gPressY[t] = 0; gPressXY[t] = 0; gBend[t] = 0;
 			engNoteOff(t);
 			toast(gSong.name[t], " HOLD OFF");
 			return;
@@ -2695,7 +2754,7 @@ static void cTouchDown(int x, int y) {
 			gWin.lUsed = 1;
 			if (gWin.padLatch & bit) {
 				gWin.padLatch &= (u8)~bit;
-				gPress[t] = 0; gPressY[t] = 0; gPressXY[t] = 0;
+				gPress[t] = 0; gPressY[t] = 0; gPressXY[t] = 0; gBend[t] = 0;
 				engNoteOff(t);
 				toast(gSong.name[t], " HOLD OFF");
 				return;
@@ -2703,20 +2762,39 @@ static void cTouchDown(int x, int y) {
 			gWin.padLatch |= bit;
 			gTouchKind = 47;
 			gTouchIdx = t;
-			padXY(t, x, y); gPressXY[t] = 1;
+			gPadMode[t] = gWin.subPage[gWin.row][gWin.col] % 3 == 1 ? 1 : 0;   // HOLD: XY or NOTE (a held ROLL is an XY hold)
+			gPadVel0[t] = vel;
+			gPadNote[t] = 60;
+			if (gPadMode[t] == 1) { gPadI[t] = padZone(t, x, 8); gPadNote[t] = padScaleNote(gPadI[t]); gBend[t] = 0; padMove(t, x, y); }
+			else padXY(t, x, y);
+			gPressXY[t] = 1;
 			gWin.padVel = vel;
 			gWin.padRoll = 0;
 			if (t != gTrk) { gTrk = t; closeStep(); }
-			engAuditionNote(t, vel, 60, 0);
+			engAuditionNote(t, vel, gPadNote[t], 0);
 			toast(gSong.name[t], " HOLD ON");
 			return;
 		}
 		gTouchKind = 47;
 		gTouchIdx = t;
-		padXY(t, x, y); gPressXY[t] = 1;
+		gPadMode[t] = gWin.subPage[gWin.row][gWin.col] % 3; gPadVel0[t] = vel;
 		gWin.padVel = vel;
 		gWin.padRoll = 0;
 		if (t != gTrk) { gTrk = t; closeStep(); }
+		if (gPadMode[t] == 1) {   // NOTE: the scale note under the finger
+			gPadI[t] = padZone(t, x, 8); gPadNote[t] = padScaleNote(gPadI[t]); gBend[t] = 0;
+			gPressXY[t] = 1; padMove(t, x, y);
+			noteHit(t, gPadNote[t], 0, vel);
+			return;
+		}
+		if (gPadMode[t] == 2) {   // ROLL: a hit, then repeats at the zone's speed while held (with the transport running)
+			gPadI[t] = padZone(t, x, 4); gPadFy[t] = y; gPress[t] = 0; gPressY[t] = 0;
+			liveHit(t, vel, -1, 0);
+			gRptG16 = ROLL_G[gPadI[t]]; gRptVel[t] = vel;
+			gRptFrom[t] = engPos16() + ROLL_G[gPadI[t]] * 0.5; gRptMask |= 1u << t;
+			return;
+		}
+		padXY(t, x, y); gPressXY[t] = 1;
 		liveHit(t, vel, -1, 0);
 		return;
 	}
@@ -2986,8 +3064,8 @@ static void cTouchHeld(int x, int y, float dt) {
 	}
 
 	// 4D pad continuous pressure
-	if (gTouchKind == 47) {   // on an XY pad: the finger's place is X = P1, Y = P2 (centre zero, edges +-1)
-		padXY(gTouchIdx, x, y);
+	if (gTouchKind == 47) {   // a held 4D pad: XY, NOTE glide or ROLL speed / velocity
+		padMove(gTouchIdx, x, y);
 		return;
 	}
 
@@ -3053,6 +3131,15 @@ static void cTouchUp(void) {
 		} else if (b == 10) {
 			gWin.funcOpen = 0;
 			menuOpen(MN_MAIN);
+		} else if (b == 12) {   // INIT PAT: a blank pattern (every track's steps and locks); the sounds, lengths and mixer stay
+			for (int t = 0; t < NTRK; t++) {
+				Step* row = gSong.pat[gSong.curPat].s[t];
+				for (int i = 0; i < NSTEP; i++) { mm_set(&row[i], 0, sizeof(Step)); row[i].vel = 100; row[i].ratchet = 1; row[i].chance = 100; }
+				engLockClear(gSong.curPat, t, -1, -1);
+			}
+			closeStep();
+			gChanged = 1;
+			toast("BLANK PATTERN (SEL+L: UNDO)", 0);
 		} else if (b == 11) {
 			gWin.funcOpen = 0;
 			gWin.padLatch = 0;
@@ -3084,7 +3171,7 @@ static void cTouchUp(void) {
 	case 47:
 		gWin.padRoll = 0;
 		if (!((gWin.padLatch >> gTouchIdx) & 1)) {
-			gPress[gTouchIdx] = 0; gPressY[gTouchIdx] = 0; gPressXY[gTouchIdx] = 0;
+			gPress[gTouchIdx] = 0; gPressY[gTouchIdx] = 0; gPressXY[gTouchIdx] = 0; gBend[gTouchIdx] = 0;
 			liveRelease(gTouchIdx);
 		} else if (!gRpt) {
 			gRptMask &= ~(1u << gTouchIdx);
@@ -3326,7 +3413,7 @@ static int cockpitUpdate(const UiIn* in) {
 				cockReset();
 			} else if (gWin.padLatch) {
 				for (int t = 0; t < NTRK; t++) {
-					if ((gWin.padLatch >> t) & 1) { gPress[t] = 0; gPressY[t] = 0; gPressXY[t] = 0; engNoteOff(t); }
+					if ((gWin.padLatch >> t) & 1) { gPress[t] = 0; gPressY[t] = 0; gPressXY[t] = 0; gBend[t] = 0; engNoteOff(t); }
 				}
 				gWin.padLatch = 0;
 				toast("HOLD RELEASED", 0);
