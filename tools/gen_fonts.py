@@ -20,7 +20,9 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_H = os.path.join(ROOT, "src", "font_ui.h")
 FONT_PATH = os.path.join(ROOT, "tools", "fonts", "InterTight.ttf")
-WEIGHT = b"Medium"
+WEIGHT = os.environ.get("FONT_WEIGHT", "SemiBold").encode()
+MONO = os.environ.get("FONT_MONO", "0") == "1"
+GAMMA = float(os.environ.get("FONT_GAMMA", "2.4"))   # >1 = crisper, more solid strokes
 
 
 def load(size):
@@ -31,7 +33,8 @@ def load(size):
 
 def quant4(arr):
     """0..255 coverage -> 0..15."""
-    return ((arr.astype(np.uint16) * 15 + 127) // 255).astype(np.uint8)
+    a = np.clip(arr.astype(np.float32) / 255.0 * GAMMA, 0.0, 1.0)
+    return np.round(a * 15).astype(np.uint8)
 
 
 def pack4(q):
@@ -85,6 +88,8 @@ def rasterize_font(cap, target_cap_top=0, tab_digit_adv=None, add_note=False):
     def render_char(ch):
         buf = Image.new("L", (canvas_sz, canvas_sz), 0)
         dr = ImageDraw.Draw(buf)
+        if MONO and size < 16:
+            dr.fontmode = "1"   # FreeType hinted monochrome: every pixel fully on or off (sharpest at small sizes)
         dr.text((ox, oy), ch, fill=255, font=font)
         return quant4(np.array(buf))
 
@@ -167,7 +172,7 @@ def emit_font(lines, prefix, glyphs, data):
 
 
 def main():
-    sm_g, sm_d, sm_cap = rasterize_font(7, target_cap_top=0, tab_digit_adv=5, add_note=True)
+    sm_g, sm_d, sm_cap = rasterize_font(int(os.environ.get("FONT_SMCAP", "7")), target_cap_top=0, tab_digit_adv=5, add_note=True)
     lg_g, lg_d, lg_cap = rasterize_font(14, target_cap_top=0, tab_digit_adv=11, add_note=False)
 
     lines = [

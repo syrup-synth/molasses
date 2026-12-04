@@ -175,7 +175,7 @@ static inline u32 blend4(u32 bg, u32 fg, int a) {   // 16-level AA blend: a = 1.
 	return rb | g;
 }
 static inline int uiGlyphIdx(unsigned char ch) {
-	if (ch >= 'A' && ch <= 'Z') ch += 32;   // Ulm look: all UI text is lowercase
+	if (ch >= 'a' && ch <= 'z') ch -= 32;   // all UI text in capitals (reads best at 7 px)
 	if (ch >= 32 && ch <= 126) return (int)(ch - 32);
 	if (ch == 0x0E) return 95;   // eighth note icon for BPM
 	return 0;

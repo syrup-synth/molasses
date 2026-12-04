@@ -80,7 +80,7 @@ buttons. Selected strip shaded; a muted track's name is struck through. Faders, 
 
 ## Font
 
-Inter Tight Medium (the mockups' font), baked by `tools/gen_fonts.py` as 16-level antialiased bitmaps (7 px and 14 px cap height). All UI text draws lowercase.
+Inter Tight SemiBold (the mockups' font), baked by `tools/gen_fonts.py` as 16-level antialiased bitmaps with coverage boosted x2.4 so strokes are nearly solid (7 px and 14 px cap height). All UI text draws in capitals: Matt's pick (option C2) for sharpness at 1x.
 
 ## Open question for Matt (don't fix on your own)
 
