@@ -793,7 +793,7 @@ typedef struct {
 	const float *chA[4], *chB[4]; float chF[4];
 	float fe, fAtkInc, fDecC; int fStage;
 	int mdest, mdest2; float mamt, mamt2, me, mAtkInc, mDecC; int mStage; unsigned mDelSamp;
-	float prSlew, prK, freeT0; int wtFree;
+	float prSlew, prSlewY, prK, freeT0; int wtFree;
 	float mW, mN, mO2, keyNote;
 	// MOLA: live mod offsets (mod envelope + pressure), the Sound Structure, its ADR amp envelope, glide
 	int trk, pDst[2]; float pAmt[2], lo[NLT];
@@ -1118,6 +1118,13 @@ static inline float tanTurns(float ph) { return sinT(ph) / sinT(0.25f - ph); }  
 static inline float hzK(float hz) { return 1.f - sexp(-2.f * PI * hz / SR); }   // a one-pole's coefficient
 static float gInBuf[CHUNK];   // this chunk's input (EXT GATE reads it while the voices run)
 #include "structs.inc"
+void engSmartAxisName(int trk, int axis, char* o, int max) {   // what SMART moves on this track: the structure's XY macro, or cutoff / WT POS (X), N.COLOR / TUNE (Y)
+	int t = trk >= 0 && trk < NTRK ? trk : 0;
+	int stt = pstep(gSong.p[t][P_STRUCT], NSTRUCT);
+	if (stt > 0) { int mIdx = axis ? STR[stt].xyY : STR[stt].xyX; mm_str(o, max, (mIdx >= 0 && mIdx < 8) ? STR[stt].m[mIdx] : "MACRO", 0, 0); return; }
+	if (axis == 0) mm_str(o, max, pstep(gSong.p[t][P_FTYPE], NFTYPE) > 0 ? "CUTOFF" : "WT POS", 0, 0);
+	else mm_str(o, max, gSong.p[t][P_NOISE] > gSong.p[t][P_WAVE] ? "N.COLOR" : "TUNE", 0, 0);
+}
 void engXyAxisName(int trk, int axis, char* o, int max) {
 	int tg = gSong.xyTarget[axis & 1] % NXYT;
 	if (tg != XYT_SMART) { mm_str(o, max, axis ? "Y:" : "X:", XYT_NAMES[tg], 0); return; }
@@ -1134,6 +1141,18 @@ void engXyAxisName(int trk, int axis, char* o, int max) {
 	}
 	mm_str(o, max, axis ? "Y*" : "X*", nm, 0);
 }
+static void smartAxis(const Voice* v, float* lo, int a, float ax, float amt) {   // the SMART XY mapping (TangiMap), one axis
+	if (v->stt > 0) {
+		int mIdx = a ? STR[v->stt].xyY : STR[v->stt].xyX;
+		if (mIdx >= 0 && mIdx < 8) lo[18 + mIdx] += ax * 0.5f * amt;
+	} else if (a == 0) {
+		if (v->ftype > 0) lo[5] += ax * 0.35f * amt;
+		else lo[1] += ax * 0.5f * amt;
+	} else {
+		if (v->lN > v->lW) lo[6] += ax * 0.5f * amt;
+		else lo[0] += ax * 0.17f * amt;
+	}
+}
 static void voiceCtrl(Voice* v) {
 	// the live mod offsets: the mod envelope (LOOP: it cycles, an LFO), and pressure while the note sounds
 	float* lo = v->lo; for (int k = 0; k < NLT; k++) lo[k] = 0;
@@ -1146,10 +1165,16 @@ static void voiceCtrl(Voice* v) {
 		}
 	}
 	{
-		float pr = gPress[v->trk];
+		float pr = gPress[v->trk], py = gPressXY[v->trk] ? gPressY[v->trk] : pr;   // an XY pad: X drives P1, Y drives P2 (both signed)
 		v->prSlew += (pr - v->prSlew) * v->prK;
-		if (v->prSlew > 0.001f) {
-			for (int k = 0; k < 2; k++) if (v->pDst[k] >= 0) lo[v->pDst[k]] += v->prSlew * v->pAmt[k];
+		v->prSlewY += (py - v->prSlewY) * v->prK;
+		if (v->prSlew > 0.001f || v->prSlew < -0.001f) {
+			if (v->pDst[0] >= 0) lo[v->pDst[0]] += v->prSlew * v->pAmt[0];
+			else if (gPressXY[v->trk]) smartAxis(v, lo, 0, v->prSlew, 1.f);   // an XY pad with P1 unset: X does what SMART does
+		}
+		if (v->prSlewY > 0.001f || v->prSlewY < -0.001f) {
+			if (v->pDst[1] >= 0) lo[v->pDst[1]] += v->prSlewY * v->pAmt[1];
+			else if (gPressXY[v->trk]) smartAxis(v, lo, 1, v->prSlewY, 1.f);
 		}
 	}
 	{   // TangiMap SMART XY: live context-aware Circle Pad / XY pad modulation on sounding notes
@@ -1159,16 +1184,7 @@ static void voiceCtrl(Voice* v) {
 				if ((gSong.xyTarget[a] % NXYT) != XYT_SMART) continue;
 				float ax = a ? gXYy : gXYx;
 				if (ax > -0.001f && ax < 0.001f) continue;
-				if (v->stt > 0) {
-					int mIdx = a ? STR[v->stt].xyY : STR[v->stt].xyX;
-					if (mIdx >= 0 && mIdx < 8) lo[18 + mIdx] += ax * 0.5f * xy;
-				} else if (a == 0) {
-					if (v->ftype > 0) lo[5] += ax * 0.35f * xy;
-					else lo[1] += ax * 0.5f * xy;
-				} else {
-					if (v->lN > v->lW) lo[6] += ax * 0.5f * xy;
-					else lo[0] += ax * 0.17f * xy;
-				}
+				smartAxis(v, lo, a, ax, xy);
 			}
 		}
 	}
@@ -1275,7 +1291,7 @@ static void voiceStart(int t, float vel, const Step* st, int si) {
 		float velMod = vthr > 0.01f ? (vel > vthr ? (vel - vthr) / (1.f - vthr) : 0.f) : vel;
 		for (int k = 0; k < 4; k++) {
 			int d = pstep(Pl[VS[k][0]], NMT); if (!d) continue;
-			float amt = (Pl[VS[k][1]] - 0.5f) * 2.f, src = k < 2 ? velMod : gPress[t];
+			float amt = (Pl[VS[k][1]] - 0.5f) * 2.f, src = k < 2 ? velMod : (k == 3 && gPressXY[t]) ? gPressY[t] : gPress[t];
 			if (k >= 2 && d <= NLT) continue;   // pressure on a live target: voiceCtrl moves it
 			int p = MT_P[d]; float span = p == P_TUNE ? 1.f / 6.f : p == P_O2SEMI ? 0.25f : 1.f;
 			Pl[p] = clampf(Pl[p] + amt * src * span, 0, 1);
@@ -1353,7 +1369,7 @@ static void voiceStart(int t, float vel, const Step* st, int si) {
 		v->me = 0; v->mStage = 0; v->mAtkInc = (float)CTRL / (envAtk(P[P_MATK]) * SR); v->mDecC = coef60(envDec(P[P_MDEC]), CTRL);
 		v->wtFree = pstep(P[P_WTFREE], 2);
 		v->freeT0 = (float)(gClock & 0xFFFFFFu) / SR;
-		v->prSlew = 0.f;
+		v->prSlew = 0.f; v->prSlewY = 0.f;
 		v->prK = P[P_ASPD] > 0.01f ? (1.f - sexp(-(float)CTRL / (0.01f * mm_exp2(P[P_ASPD] * 6.9f) * SR))) : 1.f;
 		v->mW = v->mN = v->mO2 = 1; v->keyNote = tuneMidi(tune) + semis - 60.f;
 	}
@@ -2200,6 +2216,7 @@ static float stepsPerSample(void) { float v = (gSong.opt[OPT_VARIP] & 1) ? 1.f :
 
 // does step j of track t play this time round? probability, or a trig condition (Elektron's set)
 volatile int gSongIdx, gSongRep, gPerfRand, gMuteBus, gMasterMute; volatile float gStutLen, gVari = 1.f, gPerfRel = 0.5f, gPerfLen = 1.f;
+volatile float gPressY[NTRK]; volatile u8 gPressXY[NTRK];
 volatile float gPress[NTRK], gCpuLoad, gPerfFilt, gScGR = 1.f;
 float gScope[256]; volatile int gScopeW;
 volatile int gStutStep[NTRK] = {-1, -1, -1, -1, -1, -1, -1, -1};
@@ -2508,7 +2525,7 @@ static void renderChunk(float* l, float* r, int n) {
 			gAud[t] = 0;
 			gAudHold[t] = 0;
 			gNoteOff[t] = 0;
-			gPress[t] = 0;
+			gPress[t] = 0; gPressY[t] = 0; gPressXY[t] = 0;
 		}
 		gClkEnv = 0;
 		fxPanic();
@@ -2727,7 +2744,7 @@ void engPanic(void) {
 		gAud[t] = 0;
 		gAudHold[t] = 0;
 		gNoteOff[t] = 1;
-		gPress[t] = 0;
+		gPress[t] = 0; gPressY[t] = 0; gPressXY[t] = 0;
 		gStutStep[t] = -1;
 	}
 	__sync_synchronize();

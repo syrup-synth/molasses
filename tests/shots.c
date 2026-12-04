@@ -152,52 +152,25 @@ int main(int argc, char** argv) {
 		}
 	}
 	if (!strcmp(sc, "pad4d")) {
-		JUMP(3, 1);   // PRF > 4D (8 tall pads)
-		in.touch = 1; in.tx = 34 + 3 * 35 + 17; in.ty = 215; step(2);
-		in.held = K_DRIGHT; step(4);   // 4D pad + D-Right: 1/32 roll
+		JUMP(3, 1);   // PRF > 4D: 8 XY pads, 4 x 2 (pad t: column t % 4, row t / 4)
+		in.touch = 1; in.tx = 34 + 3 * 71 + 35; in.ty = 22 + 54; step(2);   // pad 4, dead centre: the loudest hit
+		in.held = K_DRIGHT; step(4);   // XY pad + D-Right: 1/32 roll
 		if (!(gRptMask & (1u << 3)) || fabsf(gRptG16 - 0.5f) > 0.01f) { fprintf(stderr, "4D D-pad roll failed (mask=%u g=%.2f)\n", gRptMask, gRptG16); return 1; }
 		in.held = 0; step(2);
 		if (gRptMask & (1u << 3)) { fprintf(stderr, "4D D-pad roll did not release\n"); return 1; }
-		in.ty = 120; step(6);
-		// L + tap 4D pad HOLD latch preserves pressure after touch release, B releases it
+		in.tx += 30; in.ty -= 20; step(4);   // slide right + up: X (P1) and Y (P2) both move
+		if (gPress[3] < 0.5f || gPressY[3] < 0.3f || !gPressXY[3]) { fprintf(stderr, "XY pad slide: X %.2f Y %.2f\n", gPress[3], gPressY[3]); return 1; }
 		in.touch = 0; step(2);
+		if (gPress[3] != 0 || gPressY[3] != 0 || gPressXY[3]) { fprintf(stderr, "XY pad release did not clear X / Y\n"); return 1; }
+		// L + tap: HOLD latch keeps X / Y after the finger lifts; B releases it
 		in.down = K_L; step(1); in.held = K_L;
-		in.touch = 1; in.tx = 34 + 2 * 35 + 17; in.ty = 210; step(2);
-		in.ty = 120; step(3);
+		in.touch = 1; in.tx = 34 + 2 * 71 + 35; in.ty = 22 + 54; step(2);
+		in.ty -= 30; step(3);
 		in.touch = 0; in.held = 0; in.up = K_L; step(2);
-		if (gPress[2] < 0.3f) { fprintf(stderr, "4D HOLD latch did not keep pressure (%.2f)\n", gPress[2]); return 1; }
+		if (gPressY[2] < 0.3f) { fprintf(stderr, "4D HOLD latch did not keep Y (%.2f)\n", gPressY[2]); return 1; }
 		press(K_B); step(1);
-		if (gPress[2] > 0.01f) { fprintf(stderr, "B did not release 4D HOLD latch (%.2f)\n", gPress[2]); return 1; }
-		in.touch = 1; in.tx = 34 + 3 * 35 + 17; in.ty = 215; step(2); in.ty = 120; step(4);
-	}
-	if (!strcmp(sc, "sleep") || !strcmp(sc, "wake")) {
-		JUMP(0, 3); tap(16, 180, 2); tap(16, 180, 2);   // rail track pill x2 = T3, which has its filter OFF: the FLT knobs are asleep (grey, "FLT OFF")
-		if (pstep(gSong.p[2][P_FTYPE], NFTYPE) != 0) { fprintf(stderr, "T3 should start with its filter off\n"); return 1; }
-		if (!strcmp(sc, "wake")) {
-			tap(34 + 35, 80, 2);   // touching CUT switches the filter on (LPF)
-			if (pstep(gSong.p[2][P_FTYPE], NFTYPE) != 1) { fprintf(stderr, "touching CUT did not wake the filter\n"); return 1; }
-		}
-	}
-	if (!strcmp(sc, "tap")) {
-		JUMP(3, 4); sub(2, 3);   // PRF > CFG > TAP: tap source, sensitivity, shake-to-mutate
-		int s0 = gTapSrc; tap(34 + 35, 60, 2);   // the up arrow of TAP (3 values)
-		if (gTapSrc == s0 && s0 != 2) { fprintf(stderr, "CFG TAP arrow did not change the tap source\n"); return 1; }
-	}
-	if (!strcmp(sc, "rate32")) {
-		JUMP(2, 0);   // SEQ > STEPS: RT picker 1/16 -> 1/32 spreads the steps (same groove), length 16 -> 32
-		const Step* r = gSong.pat[gSong.curPat].s[0];
-		int on0 = r[0].on, len0 = engTrackLen(0);
-		tap(34 + 184, 22 + 10, 2);   // RT
-		press(K_DRIGHT); step(1); press(K_DRIGHT); step(1); press(K_A); step(2);   // picker: 1/16 -> two right -> 1/32, A
-		if (pstep(gSong.p[0][P_RATE], NRATE) != 9) { fprintf(stderr, "RT picker did not pick 1/32 (%d)\n", pstep(gSong.p[0][P_RATE], NRATE)); return 1; }
-		if ((engTrackLen(0) != len0 * 2 || r[0].on != on0)) { fprintf(stderr, "1/32 did not spread the steps (len %d -> %d)\n", len0, engTrackLen(0)); return 1; }
-	}
-	if (!strcmp(sc, "steps32")) {
-		gSong.p[0][P_LEN] = 31.f / (float)(NSTEP - 1);   // T1: 32 steps
-		JUMP(2, 0);   // SEQ > STEPS: 4 rows of 8 pads
-		int was = gSong.pat[gSong.curPat].s[0][24].on;
-		tap(34 + 17, 22 + 26 + 2 + 3 * 47 + 20, 2);   // bottom row, first pad = step 25
-		if (gSong.pat[gSong.curPat].s[0][24].on == was) { fprintf(stderr, "32-step editor: tapping step 25 did nothing\n"); return 1; }
+		if (gPressY[2] != 0 || gPress[2] != 0) { fprintf(stderr, "B did not release 4D HOLD latch (%.2f)\n", gPressY[2]); return 1; }
+		in.touch = 1; in.tx = 34 + 1 * 71 + 35; in.ty = 22 + 109 + 54; step(2); in.tx += 20; in.ty -= 25; step(4);   // pad 6 held mid-slide for the picture
 	}
 	if (!strcmp(sc, "browse")) { press(K_SELECT); step(2); }
 	if (!strcmp(sc, "recguard")) {

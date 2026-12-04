@@ -370,7 +370,7 @@ typedef struct {
 	float mBase;
 	int   padRoll;
 	float padVel;
-	int   padY0[NTRK];
+	int   padY0[NTRK], padX0[NTRK];
 	float optBuf[8];
 	float acc[8];
 	// Option Picker Window (opens when tapping any multi-option cycling button)
@@ -482,7 +482,7 @@ static void cockReset(void) {
 	gStutLen = 0;
 	gSnipOn = gWin.snipLatch;
 	gRptMask = 0;
-	for (int t = 0; t < NTRK; t++) gPress[t] = 0;
+	for (int t = 0; t < NTRK; t++) { gPress[t] = 0; gPressY[t] = 0; gPressXY[t] = 0; }
 	gTouchKind = 0;
 }
 
@@ -1652,29 +1652,39 @@ static void drawViewPanSnd(int by, int bh) {
 	}
 }
 
-static void drawView4D(int by, int bh) {
-	int pw = VP_W / 8;   // 35 px wide x ~210 px tall!
+static void drawView4D(int by, int bh) {   // 8 XY pads, 4 x 2: tap = hit (centre loudest), slide X = P1, Y = P2
+	int pw = VP_W / 4, ph = bh / 2;
 	for (int t = 0; t < NTRK; t++) {
-		int x = VP_X + t * pw + 1, y = by + 3, w = pw - 2, h = bh - 6;
-		int sel = (t == gTrk);
-		int lat = (gWin.padLatch >> t) & 1;
+		int x = VP_X + (t & 3) * pw + 1, y = by + (t >> 2) * ph + 2, w = pw - 2, h = ph - 3;
+		int sel = (t == gTrk), lat = (gWin.padLatch >> t) & 1, held = gTouchKind == 47 && gTouchIdx == t;
 		u32 tc = TCOL[t];
-		float pr = gPress[t];
 		rrect(x, y, w, h, mix(C_PANEL, tc, gFlash[t] * 0.38f));
 		rframe(x, y, w, h, lat ? C_CYAN : sel ? C_WHITE : tc);
-		rect(x + 2, y + 2, w - 4, 15, lat ? C_CYAN : tc);
-		char nm[6]; int k = 0; for (; gSong.name[t][k] && k < 4; k++) nm[k] = gSong.name[t][k]; nm[k] = 0;
-		textFitC(x + w / 2, y + 6, w - 4, nm, C_DARK);
-		int top = y + 20, ah = h - 26;
-		// velocity graduation hints (soft top -> hard bottom)
-		for (int q = 1; q < 4; q++) rect(x + 4, top + ah * q / 4, w - 8, 1, 0x1A2130);
-		int fh = (int)(pr * (float)ah);
-		if (fh > 0) {
-			rect(x + 3, top + ah - fh, w - 6, fh, mix(C_PANEL, tc, 0.35f));
-			rect(x + 3, top + ah - fh, w - 6, 2, C_WHITE);
+		rect(x + 2, y + 2, w - 4, 13, lat ? C_CYAN : tc);
+		char nm[8]; int k = 0; for (; gSong.name[t][k] && k < 6; k++) nm[k] = gSong.name[t][k]; nm[k] = 0;
+		textFitC(x + w / 2, y + 5, w - 4, lat ? "HOLD" : nm, C_DARK);
+		int ax = x + 3, ay = y + 17, aw = w - 6, ah = h - 36, cx = ax + aw / 2, cy = ay + ah / 2;
+		rect(ax, ay, aw, ah, 0x0B0E13);
+		rect(cx, ay + 1, 1, ah - 2, 0x1A2130);   // the centre cross: where the loudest hit is, and where X / Y are zero
+		rect(ax + 1, cy, aw - 2, 1, 0x1A2130);
+		for (int q = 1; q <= 2; q++) { int rx = aw * q / 6, ry = ah * q / 6; frame(cx - rx, cy - ry, rx * 2 + 1, ry * 2 + 1, q == 1 ? 0x1E2636 : 0x161C28); }
+		if (held || lat || gPressXY[t]) {
+			int dx = (int)(gPress[t] * (float)(aw / 2 - 4)), dy = (int)(gPressY[t] * (float)(ah / 2 - 4));
+			rect(cx + dx, ay + 1, 1, ah - 2, mix(0x0B0E13, tc, 0.45f));
+			rect(ax + 1, cy - dy, aw - 2, 1, mix(0x0B0E13, tc, 0.45f));
+			rrect(cx + dx - 4, cy - dy - 4, 9, 9, tc);
+			rframe(cx + dx - 4, cy - dy - 4, 9, 9, C_WHITE);
 		}
-		if (lat) textFitC(x + w / 2, y + h - 14, w - 4, "HOLD", C_CYAN);
-		else text7C(x + w / 2, y + h - 12, "V+", C_DIM);
+		{   // what X and Y drive: the track's P1 and P2 destinations
+			char d1[10], d2[10], l[24];
+			engFmtParam(P_P1D, gSong.p[t][P_P1D], d1, 10);
+			engFmtParam(P_P2D, gSong.p[t][P_P2D], d2, 10);
+			int n1 = pstep(gSong.p[t][P_P1D], NMT), n2 = pstep(gSong.p[t][P_P2D], NMT);
+			if (!n1 || n1 > NLT) engSmartAxisName(t, 0, d1, 10);   // P1 unset (or not live): X does what SMART does
+			if (!n2 || n2 > NLT) engSmartAxisName(t, 1, d2, 10);
+			mm_str(l, 24, "X ", d1, 0); textFitC(x + w / 2, y + h - 18, w - 4, l, C_TEXT);
+			mm_str(l, 24, "Y ", d2, 0); textFitC(x + w / 2, y + h - 9, w - 4, l, C_TEXT);
+		}
 	}
 }
 
@@ -2649,18 +2659,21 @@ static void cTouchDown(int x, int y) {
 		gTouchIdx = t;
 		return;
 	}
-	case VW_4D: {
-		int pw = VP_W / 8;
-		int t = (x - VP_X) / pw;
-		if (t < 0) t = 0;
-		if (t > 7) t = 7;
-		float vel = 0.12f + 0.88f * (float)(y - by) / (float)bh;
-		if (vel < 0.12f) vel = 0.12f;
-		if (vel > 1.f) vel = 1.f;
+	case VW_4D: {   // 8 XY pads (4 x 2): the first touch's distance from the centre = velocity (centre loudest); then X drives P1, Y drives P2
+		int pw = VP_W / 4, ph = bh / 2;
+		int c = (x - VP_X) / pw, r = (y - by) / ph;
+		if (c < 0) c = 0;
+		if (c > 3) c = 3;
+		if (r < 0) r = 0;
+		if (r > 1) r = 1;
+		int t = r * 4 + c;
+		float dx = ((float)(x - VP_X - c * pw) - pw * 0.5f) / (pw * 0.5f), dy = ((float)(y - by - r * ph) - ph * 0.5f) / (ph * 0.5f);
+		float dd = dx * dx + dy * dy, d = dd > 1.f ? 1.f : usqrt(dd);
+		float vel = 1.f - 0.75f * d;
 		u8 bit = (u8)(1 << t);
 		if ((gWin.padLatch & bit) && !gWin.lHeld) {
 			gWin.padLatch &= (u8)~bit;
-			gPress[t] = 0;
+			gPress[t] = 0; gPressY[t] = 0; gPressXY[t] = 0;
 			engNoteOff(t);
 			toast(gSong.name[t], " HOLD OFF");
 			return;
@@ -2669,7 +2682,7 @@ static void cTouchDown(int x, int y) {
 			gWin.lUsed = 1;
 			if (gWin.padLatch & bit) {
 				gWin.padLatch &= (u8)~bit;
-				gPress[t] = 0;
+				gPress[t] = 0; gPressY[t] = 0; gPressXY[t] = 0;
 				engNoteOff(t);
 				toast(gSong.name[t], " HOLD OFF");
 				return;
@@ -2677,8 +2690,8 @@ static void cTouchDown(int x, int y) {
 			gWin.padLatch |= bit;
 			gTouchKind = 47;
 			gTouchIdx = t;
-			gWin.padY0[t] = y;
-			gPress[t] = 0;
+			gWin.padY0[t] = y; gWin.padX0[t] = x;
+			gPress[t] = 0; gPressY[t] = 0; gPressXY[t] = 1;
 			gWin.padVel = vel;
 			gWin.padRoll = 0;
 			if (t != gTrk) { gTrk = t; closeStep(); }
@@ -2688,8 +2701,8 @@ static void cTouchDown(int x, int y) {
 		}
 		gTouchKind = 47;
 		gTouchIdx = t;
-		gWin.padY0[t] = y;
-		gPress[t] = 0;
+		gWin.padY0[t] = y; gWin.padX0[t] = x;
+		gPress[t] = 0; gPressY[t] = 0; gPressXY[t] = 1;
 		gWin.padVel = vel;
 		gWin.padRoll = 0;
 		if (t != gTrk) { gTrk = t; closeStep(); }
@@ -2962,10 +2975,10 @@ static void cTouchHeld(int x, int y, float dt) {
 	}
 
 	// 4D pad continuous pressure
-	if (gTouchKind == 47) {
-		float pr = (float)(gWin.padY0[gTouchIdx] - y) / 70.f;
-		if (pr < 0) pr = -pr;
-		gPress[gTouchIdx] = pr > 1.f ? 1.f : pr;
+	if (gTouchKind == 47) {   // sliding on an XY pad: X = P1, Y = P2, 50 px = full, both ways
+		float px = (float)(x - gWin.padX0[gTouchIdx]) / 50.f, py = (float)(gWin.padY0[gTouchIdx] - y) / 50.f;
+		gPress[gTouchIdx] = px > 1.f ? 1.f : px < -1.f ? -1.f : px;
+		gPressY[gTouchIdx] = py > 1.f ? 1.f : py < -1.f ? -1.f : py;
 		return;
 	}
 
@@ -3062,7 +3075,7 @@ static void cTouchUp(void) {
 	case 47:
 		gWin.padRoll = 0;
 		if (!((gWin.padLatch >> gTouchIdx) & 1)) {
-			gPress[gTouchIdx] = 0;
+			gPress[gTouchIdx] = 0; gPressY[gTouchIdx] = 0; gPressXY[gTouchIdx] = 0;
 			liveRelease(gTouchIdx);
 		} else if (!gRpt) {
 			gRptMask &= ~(1u << gTouchIdx);
@@ -3304,7 +3317,7 @@ static int cockpitUpdate(const UiIn* in) {
 				cockReset();
 			} else if (gWin.padLatch) {
 				for (int t = 0; t < NTRK; t++) {
-					if ((gWin.padLatch >> t) & 1) { gPress[t] = 0; engNoteOff(t); }
+					if ((gWin.padLatch >> t) & 1) { gPress[t] = 0; gPressY[t] = 0; gPressXY[t] = 0; engNoteOff(t); }
 				}
 				gWin.padLatch = 0;
 				toast("HOLD RELEASED", 0);

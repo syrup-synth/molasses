@@ -122,6 +122,7 @@ extern volatile float gMeter[NTRK], gMeterL, gMeterR;   // peaks since the UI la
 // what the touch XY page (and the circle pad) moves (SMART adapts per track / active Sound Structure)
 enum { XYT_POS, XYT_TUNE, XYT_DECAY, XYT_FM, XYT_COLOR, XYT_FILTER, XYT_DRIVE, XYT_SEND, XYT_SMART, NXYT };
 extern const char* XYT_NAMES[NXYT];
+void engSmartAxisName(int trk, int axis, char* o, int max);   // what SMART moves on a track (for the XY pads when P1 / P2 are unset)
 void engXyAxisName(int trk, int axis, char* o, int max);
 
 #define SONG_BODY(NPX, PATT) \
@@ -267,6 +268,7 @@ extern volatile int gSnipOn;      // AUDIO SNIP LOOP: 0 = off (recording 1-bar r
 extern volatile int gSnipDiv;     // AUDIO SNIP LOOP: length index 0..10 (1/1 .. 1/128, default 5 = 1/16)
 extern volatile float gSnipDepth; // AUDIO SNIP LOOP: slice gate depth 0..1 (default 1.0 = full slice)
 extern volatile float gSnipBal;   // AUDIO SNIP LOOP: wet/dry balance 0..1 (0 = D63, 0.5 = CTR, 1 = W63)
+extern volatile float gPressY[NTRK]; extern volatile u8 gPressXY[NTRK];   // an XY pad held: gPress = X (-1..1, lane P1), gPressY = Y (lane P2)
 extern volatile float gPress[NTRK];   // pressure (aftertouch) per track, 0..1: MIDI aftertouch, or sliding on a held pad
 extern volatile float gCpuLoad;
 extern volatile float gPerfFilt;       // PERFORMANCE: the circle pad's master filter, -1 (low-pass) .. +1 (high-pass); 0 = the MFX knob
