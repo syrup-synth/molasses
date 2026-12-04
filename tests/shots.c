@@ -206,6 +206,19 @@ int main(int argc, char** argv) {
 		printf("roll pad: %d repeats in 1 s at %.2f\n", hits, gRptG16);
 		if (hits < 4) { fprintf(stderr, "ROLL pad held 1 s while playing gave %d repeats\n", hits); return 1; }
 	}
+	if (!strcmp(sc, "recpad")) {
+		tap(16, 215, 26);   // arm REC (hold), the pattern is playing
+		if (!gRecOn) { fprintf(stderr, "REC did not arm\n"); return 1; }
+		JUMP(3, 1); sub(0, 3);   // PRF > 4D > XY
+		in.touch = 1; in.tx = 34 + 60; in.ty = 22 + 70; step(2);   // pad 1 (KICK), struck right of centre
+		for (int k = 0; k < 90; k++) { in.ty = 22 + 70 - k / 3; step(1); }   // slide up while the pattern plays
+		in.touch = 0; step(2);
+		int px, py; float vx, vy;
+		engPadLock(0, 0, 0.5f, &px, &vx); engPadLock(0, 1, 0.5f, &py, &vy);
+		int hx = engParamHasLocks(gSong.curPat, 0, px), hy = engParamHasLocks(gSong.curPat, 0, py);
+		printf("pad motion: X locks %d, Y locks %d\n", hx, hy);
+		if (!hx || !hy) { fprintf(stderr, "REC did not record the pad's X / Y as step locks\n"); return 1; }
+	}
 	if (!strcmp(sc, "browse")) { press(K_SELECT); step(2); }
 	if (!strcmp(sc, "recguard")) {
 		// Pinned bottom-left REC button: short tap does NOT arm, hold 0.35s arms

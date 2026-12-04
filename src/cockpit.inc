@@ -2256,6 +2256,26 @@ static const UiSlot* activeUiSlot(int slotIdx) {
 	return 0;
 }
 
+static void padRecord(int t) {   // REC + PLAY with a 4D pad held: its movement goes onto the steps it plays (like knob motion)
+	int si = gPlayStep[t];
+	if (si < 0 || si >= NSTEP) return;
+	Step* st = &gSong.pat[gSong.curPat].s[t][si];
+	if (!st->on) return;   // like CyDrums' motion locks: on the steps that play
+	int mode = gPadMode[t];
+	if (mode == 1) {   // NOTE: the glide lands as the note of each step it passes
+		int n = gPadNote[t] + (int)(gBend[t] + (gBend[t] < 0 ? -0.5f : 0.5f));
+		n = n < 1 ? 1 : n > 127 ? 127 : n;
+		if (st->note != (u8)n) { st->note = (u8)n; gChanged = 1; }
+	}
+	if (mode == 2) return;   // ROLL: each repeat is recorded as a hit, at its velocity
+	for (int a = mode == 1 ? 1 : 0; a < 2; a++) {
+		int par; float val;
+		if (!engPadLock(t, a, a ? gPressY[t] : gPress[t], &par, &val)) continue;
+		if (engLockSet(gSong.curPat, t, si, par, val)) { gChanged = 1; gWin.mCnt++; }
+		else if (!gWin.mFull) { gWin.mFull = 1; toast("LOCK POOL FULL (64)", 0); }
+	}
+}
+
 static void recordMotionIfActive(void) {
 	if (gRec && gPlaying && gWin.mPar >= 0 && gTouchMoved) {
 		int mt = gWin.mTrk, si = gPlayStep[mt];
@@ -2777,7 +2797,7 @@ static void cTouchDown(int x, int y) {
 		}
 		gTouchKind = 47;
 		gTouchIdx = t;
-		gPadMode[t] = gWin.subPage[gWin.row][gWin.col] % 3; gPadVel0[t] = vel;
+		gPadMode[t] = gWin.subPage[gWin.row][gWin.col] % 3; gPadVel0[t] = vel; gWin.mFull = 0;
 		gWin.padVel = vel;
 		gWin.padRoll = 0;
 		if (t != gTrk) { gTrk = t; closeStep(); }
@@ -3542,6 +3562,7 @@ static int cockpitUpdate(const UiIn* in) {
 	}
 	if (gWin.helpT > 0) gWin.helpT -= dt;
 	gDblClk += dt;
+	if (gTouchKind == 47 && gRec && gPlaying && gTouchIdx >= 0 && gTouchIdx < NTRK) padRecord(gTouchIdx);
 
 	// ---- Touch dispatch
 	static int was;

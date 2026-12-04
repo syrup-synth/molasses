@@ -122,6 +122,7 @@ extern volatile float gMeter[NTRK], gMeterL, gMeterR;   // peaks since the UI la
 // what the touch XY page (and the circle pad) moves (SMART adapts per track / active Sound Structure)
 enum { XYT_POS, XYT_TUNE, XYT_DECAY, XYT_FM, XYT_COLOR, XYT_FILTER, XYT_DRIVE, XYT_SEND, XYT_SMART, NXYT };
 extern const char* XYT_NAMES[NXYT];
+int engPadLock(int t, int axis, float v, int* par, float* val);   // a 4D pad axis (-1..1) as a step lock (REC): the parameter and value; 0 if none
 void engSmartAxisName(int trk, int axis, char* o, int max);   // what SMART moves on a track (for the XY pads when P1 / P2 are unset)
 void engXyAxisName(int trk, int axis, char* o, int max);
 

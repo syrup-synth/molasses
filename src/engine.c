@@ -1118,6 +1118,25 @@ static inline float tanTurns(float ph) { return sinT(ph) / sinT(0.25f - ph); }  
 static inline float hzK(float hz) { return 1.f - sexp(-2.f * PI * hz / SR); }   // a one-pole's coefficient
 static float gInBuf[CHUNK];   // this chunk's input (EXT GATE reads it while the voices run)
 #include "structs.inc"
+int engPadLock(int t, int axis, float v, int* par, float* val) {   // a 4D pad axis (-1..1) as a step lock: which parameter and value it amounts to (0: nothing)
+	if (t < 0 || t >= NTRK) return 0;
+	const float* P = gSong.p[t];
+	int d = pstep(P[axis ? P_P2D : P_P1D], NMT);
+	if (d > 0 && MT_P[d] >= 0) {   // the lane's destination, as a hit with this much pressure would set it
+		int p = MT_P[d]; float amt = (P[axis ? P_P2A : P_P1A] - 0.5f) * 2.f, span = p == P_TUNE ? 1.f / 6.f : p == P_O2SEMI ? 0.25f : 1.f;
+		*par = p; *val = clampf(P[p] + amt * v * span, 0, 1); return 1;
+	}
+	int stt = pstep(P[P_STRUCT], NSTRUCT);   // no lane: what SMART moves
+	if (stt > 0) { int m = axis ? STR[stt].xyY : STR[stt].xyX; if (m < 0 || m > 7) return 0; *par = P_M1 + m; *val = clampf(P[P_M1 + m] + v * 0.5f, 0, 1); return 1; }
+	if (axis == 0) {
+		if (pstep(P[P_FTYPE], NFTYPE) > 0) { *par = P_FCUT; *val = clampf(P[P_FCUT] + v * 0.35f, 0, 1); }
+		else { *par = P_POS; *val = clampf(P[P_POS] + v * 0.5f, 0, 1); }
+	} else {
+		if (P[P_NOISE] > P[P_WAVE]) { *par = P_COLOR; *val = clampf(P[P_COLOR] + v * 0.5f, 0, 1); }
+		else { *par = P_TUNE; *val = clampf(P[P_TUNE] + v * (0.17f * 48.f / 72.f), 0, 1); }
+	}
+	return 1;
+}
 void engSmartAxisName(int trk, int axis, char* o, int max) {   // what SMART moves on this track: the structure's XY macro, or cutoff / WT POS (X), N.COLOR / TUNE (Y)
 	int t = trk >= 0 && trk < NTRK ? trk : 0;
 	int stt = pstep(gSong.p[t][P_STRUCT], NSTRUCT);
