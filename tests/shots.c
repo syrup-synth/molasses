@@ -195,6 +195,16 @@ int main(int argc, char** argv) {
 		if (!(gRptMask & (1u << 3)) || gRptG16 > 0.3f) { fprintf(stderr, "ROLL pad: mask %u speed %.2f\n", gRptMask, gRptG16); return 1; }
 		in.tx -= 45; step(3);   // slide left: slower
 		if (gRptG16 < 0.9f) { fprintf(stderr, "ROLL pad slide did not slow the roll (%.2f)\n", gRptG16); return 1; }
+		in.touch = 0; step(2); engTransport(0); step(4);
+		in.touch = 1; in.tx = 34 + 3 * 71 + 50; in.ty = 22 + 60; step(2);   // stopped: press and hold a ROLL pad
+		{ int f0 = gRptFreeN; step(60); printf("roll pad stopped: %d repeats in 1 s\n", gRptFreeN - f0);   // stopped: it free-runs at the tempo
+		  if (gRptFreeN - f0 < 4) { fprintf(stderr, "ROLL pad held 1 s while stopped gave %d repeats\n", gRptFreeN - f0); return 1; } }
+		in.touch = 0; step(2);
+		engTransport(1); step(10);   // with the beat running: a held ROLL pad really repeats
+		in.touch = 1; in.tx = 34 + 3 * 71 + 50; in.ty = 22 + 60; step(2);
+		int w0 = gRptW; step(60); int hits = gRptW - w0;
+		printf("roll pad: %d repeats in 1 s at %.2f\n", hits, gRptG16);
+		if (hits < 4) { fprintf(stderr, "ROLL pad held 1 s while playing gave %d repeats\n", hits); return 1; }
 	}
 	if (!strcmp(sc, "browse")) { press(K_SELECT); step(2); }
 	if (!strcmp(sc, "recguard")) {

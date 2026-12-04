@@ -3427,7 +3427,7 @@ static int cockpitUpdate(const UiIn* in) {
 		if ((h & K_SELECT) && (h & K_X)) {
 			if (d & (K_DLEFT | K_DDOWN)) { gSnipDiv = gSnipDiv > 0 ? gSnipDiv - 1 : 0; toast("SNIP ", SNIP_NAMES[gSnipDiv]); }
 			if (d & (K_DRIGHT | K_DUP)) { gSnipDiv = gSnipDiv < NSNIP - 1 ? gSnipDiv + 1 : NSNIP - 1; toast("SNIP ", SNIP_NAMES[gSnipDiv]); }
-		} else if (gTouchKind == 47 && gPlaying) {
+		} else if (gTouchKind == 47) {   // D-pad rolls on a held pad (stopped too: the engine free-runs them at the tempo)
 			int dir = (h & K_DLEFT) ? 1 : (h & K_DDOWN) ? 2 : (h & K_DRIGHT) ? 3 : (h & K_DUP) ? 4 : 0;
 			int t = gTouchIdx;
 			if (dir) {

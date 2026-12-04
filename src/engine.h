@@ -331,7 +331,7 @@ extern volatile float gRptVel[NTRK];   // the repeat's velocity (the held pad's 
 extern volatile int gOvrPar[NTRK]; extern volatile float gOvrVal[NTRK];   // a held 16-LEVELS pad: one parameter set for hits that aren't from steps (-1 = none)
 float engTrackRate(int t);   // the track's step length in 16ths
 typedef struct { int t; double at; } RptHit;
-extern RptHit gRptLog[64]; extern volatile int gRptW;
+extern RptHit gRptLog[64]; extern volatile int gRptW; extern volatile int gRptFreeN;   // gRptFreeN: repeats played with the transport stopped
 void engLinkFollow(int step, int mod, int bpm, double offset16);   // SYRUP LINK: follow a host's step / tempo
 // MIDI: the platform feeds raw messages in (one writer) and sends what comes out (one reader), at its time
 void engMidiIn(u8 st, u8 a, u8 b);

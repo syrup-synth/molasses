@@ -19,7 +19,7 @@ volatile int gFill;
 volatile float gMeter[NTRK], gMeterL, gMeterR;
 const char* TC_NAMES[NTC] = {"OFF", "1/32", "1/16T", "1/16", "1/8T", "1/8"};
 const float TC_GRID[NTC] = {0.f, 0.5f, 2.f / 3.f, 1.f, 4.f / 3.f, 2.f};
-volatile u32 gRptMask; volatile float gRptG16 = 1.f; volatile double gRptFrom[NTRK];
+volatile int gRptFreeN; volatile u32 gRptMask; volatile float gRptG16 = 1.f; volatile double gRptFrom[NTRK];
 RptHit gRptLog[64]; volatile int gRptW;
 volatile float gRptVel[NTRK] = {0.85f, 0.85f, 0.85f, 0.85f, 0.85f, 0.85f, 0.85f, 0.85f};
 volatile int gOvrPar[NTRK] = {-1, -1, -1, -1, -1, -1, -1, -1}; volatile float gOvrVal[NTRK];
@@ -2548,6 +2548,18 @@ static void renderChunk(float* l, float* r, int n) {
 		else if (c == 3 && gPlaying) { gPos16 += v; if (gPos16 < 0) gPos16 = 0; }
 	}
 	float sps16 = stepsPerSample();
+	{   // NOTE REPEAT / ROLL with the transport stopped: free-running at the tempo, from the press (the press itself was the first hit)
+		static u32 was; static double cnt[NTRK];
+		u32 m = gPlaying || gCounting ? 0 : gRptMask;
+		for (int t = 0; t < NTRK; t++) {
+			if (!((m >> t) & 1)) continue;
+			double g = gRptG16 > 0.1f ? gRptG16 : 1.0;
+			if (!((was >> t) & 1)) cnt[t] = g;   // just pressed: the next hit is one roll step away
+			cnt[t] -= (double)sps16 * n;
+			if (cnt[t] <= 0) { if (!engSilent(t)) { voiceStart(t, gRptVel[t], 0, -1); gRptFreeN++; } cnt[t] += g; if (cnt[t] <= 0) cnt[t] = g; }
+		}
+		was = m;
+	}
 	// count-in: clicks from -16 x bars; PLAY starts on the sample it reaches 0 (the chunk runs from below 0)
 	if (gCountReq) { int c = gCountReq; gCountReq = 0; if (c < 0) gCounting = 0; else if (!gPlaying) { gCounting = 1; gCountPos = -16.0 * c; } }
 	double ck0 = gPlaying ? gPos16 : gCountPos; int clickOn = gCounting;
