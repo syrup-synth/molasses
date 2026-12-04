@@ -40,7 +40,7 @@ build fx tests/fx.c $ENG; "$out/fx"
 build render tests/render.c $ENG; "$out/render" "$out/groove.wav"
 build shots tests/shots.c $UI $ENG
 if [ "${SAN:-0}" != 1 ]; then
-	for s in snd snd2 cfg osc flt mod amp efx mix func plock stephold mute pad4d browse recguard subpage kits song xy link menu menuload lib picker pads; do
+	for s in snd snd2 cfg osc flt mod amp efx mix func plock stephold mute pad4d browse recguard subpage kits song xy link menu menuload lib picker pads sleep wake; do
 		"$out/shots" "$out/$s.ppm" $s
 		python3 -c "from PIL import Image; Image.open('$out/$s.ppm').save('$out/$s.png')"
 	done

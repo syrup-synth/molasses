@@ -167,6 +167,14 @@ int main(int argc, char** argv) {
 		if (gPress[2] > 0.01f) { fprintf(stderr, "B did not release 4D HOLD latch (%.2f)\n", gPress[2]); return 1; }
 		in.touch = 1; in.tx = 34 + 3 * 35 + 17; in.ty = 215; step(2); in.ty = 120; step(4);
 	}
+	if (!strcmp(sc, "sleep") || !strcmp(sc, "wake")) {
+		JUMP(0, 3); tap(16, 180, 2); tap(16, 180, 2);   // rail track pill x2 = T3, which has its filter OFF: the FLT knobs are asleep (grey, "FLT OFF")
+		if (pstep(gSong.p[2][P_FTYPE], NFTYPE) != 0) { fprintf(stderr, "T3 should start with its filter off\n"); return 1; }
+		if (!strcmp(sc, "wake")) {
+			tap(34 + 35, 80, 2);   // touching CUT switches the filter on (LPF)
+			if (pstep(gSong.p[2][P_FTYPE], NFTYPE) != 1) { fprintf(stderr, "touching CUT did not wake the filter\n"); return 1; }
+		}
+	}
 	if (!strcmp(sc, "browse")) { press(K_SELECT); step(2); }
 	if (!strcmp(sc, "recguard")) {
 		// Pinned bottom-left REC button: short tap does NOT arm, hold 0.35s arms

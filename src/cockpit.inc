@@ -948,6 +948,66 @@ static struct { short x, y, w, h, horiz; } gCellR[16];   // where each slot was 
 static int chKind(const Slot* s) { int n = s->kind == 5 && s->idx == 2 ? gMidiPortN : s->steps; return s->kind == 30 || n <= 2 ? 0 : n <= CH_FEW ? 1 : 2; }   // 0 toggle, 1 arrows, 2 picker
 static void tri(int cx, int cy, int up, u32 c) { for (int r = 0; r < 5; r++) rect(cx - r, up ? cy - 2 + r : cy + 2 - r, 2 * r + 1, 1, c); }
 
+// ---- a control that can't change the sound right now (its layer / filter / destination is off):
+// drawn grey with a short tag; touching it switches on what it needs (or says what to do)
+typedef struct { const char* tag; const char* msg; s8 dom; u8 id; float on; } SlotGate;
+static float gateVal(int dom, int id) { UiSlot t = {0, (s8)dom, (u8)id, UI_FADER}; Slot s = wMakeSlot(&t, 0); return s.v ? *s.v : 1.f; }
+static int gateOff(const UiSlot* us, SlotGate* g) {
+	g->dom = -1; g->id = 0; g->on = 0; g->msg = 0;
+	if (us->dom == DOM_TRK) {
+		const float* P = gSong.p[gTrk];
+		int id = us->id, ft = pstep(P[P_FTYPE], NFTYPE), st = pstep(P[P_STRUCT], NSTRUCT);
+		if (id == P_FCUT || id == P_FRES || id == P_FENV || id == P_FATK || id == P_FDEC || id == P_FKEY || id == P_FGAIN) {
+			if (ft == 0) { g->tag = "FLT OFF"; g->msg = "FILTER ON: LPF"; g->dom = DOM_TRK; g->id = P_FTYPE; g->on = 1.f / (NFTYPE - 1); return 1; }
+			if (id == P_FGAIN && ft != 4 && ft != 5 && ft != 6) { g->tag = "SHELF"; g->msg = "GAIN: LSF / HSF / PEQ ONLY"; return 1; }
+			return 0;
+		}
+		if ((id == P_AATK || id == P_ADEC || id == P_ACURV) && st == 0) { g->tag = "LAYR"; g->msg = "LAYERED SOUND: DECAYS ON LAYR"; return 1; }
+		if ((id == P_O2TAB || id == P_O2POS || id == P_O2SCAN || id == P_O2STIME || id == P_O2SEMI || id == P_O2FINE || id == P_O2SMODE || id == P_O2DEC || id == P_O2FM) && P[P_O2] < 0.01f) {
+			g->tag = "OSC2 0"; g->msg = "OSC 2 ON"; g->dom = DOM_TRK; g->id = P_O2; g->on = 0.5f; return 1; }
+		if ((id == P_NTYPE || id == P_COLOR || id == P_NDEC || id == P_NMODE) && P[P_NOISE] < 0.01f) {
+			g->tag = "NOISE 0"; g->msg = "NOISE ON"; g->dom = DOM_TRK; g->id = P_NOISE; g->on = 0.5f; return 1; }
+		if ((id == P_TTYPE || id == P_TTONE || id == P_TDEC) && P[P_TICK] < 0.01f) {
+			g->tag = "TICK 0"; g->msg = "TICK ON"; g->dom = DOM_TRK; g->id = P_TICK; g->on = 0.5f; return 1; }
+		if ((id == P_SKIT || id == P_SSND || id == P_PENV || id == P_PDEC || id == P_SDEC || id == P_STONE || id == P_SDRV) && P[P_SYR] < 0.01f) {
+			g->tag = "DRUM 0"; g->msg = "DRUM LAYER ON"; g->dom = DOM_TRK; g->id = P_SYR; g->on = 0.7f; return 1; }
+		if ((id == P_BWAVE || id == P_BCUT || id == P_BRES || id == P_BENV || id == P_BDEC || id == P_BACC || id == P_GLIDE) && P[P_BASS] < 0.01f) {
+			g->tag = "303 0"; g->msg = "303 LAYER ON"; g->dom = DOM_TRK; g->id = P_BASS; g->on = 0.7f; return 1; }
+		{   // a modulation amount with no destination
+			static const u8 AMT[6] = {P_MAMT, P_MAMT2, P_V1A, P_V2A, P_P1A, P_P2A}, DST[6] = {P_MDEST, P_MDEST2, P_V1D, P_V2D, P_P1D, P_P2D};
+			for (int k = 0; k < 6; k++)
+				if (id == AMT[k] && pstep(P[DST[k]], NMT) == 0) { g->tag = "NO DST"; g->msg = "PICK A DESTINATION FIRST"; return 1; }
+			if ((id == P_MATK || id == P_MDEC || id == P_MDEL || id == P_MLOOP) && pstep(P[P_MDEST], NMT) == 0 && pstep(P[P_MDEST2], NMT) == 0) {
+				g->tag = "NO DST"; g->msg = "PICK A DESTINATION FIRST"; return 1; }
+		}
+		return 0;
+	}
+	if (us->dom == DOM_FX) {
+		if ((us->id == FX_E1A || us->id == FX_E1B || us->id == FX_E1C) && pstep(gateVal(DOM_FX, FX_E1T), NEFX) == 0) { g->tag = "EFX OFF"; g->msg = "PICK EFX 1 FIRST"; return 1; }
+		if ((us->id == FX_E2A || us->id == FX_E2B || us->id == FX_E2C) && pstep(gateVal(DOM_FX, FX_E2T), NEFX) == 0) { g->tag = "EFX OFF"; g->msg = "PICK EFX 2 FIRST"; return 1; }
+		if (us->id == FX_MRES) { float f = gateVal(DOM_FX, FX_MFILT); if (f > 0.48f && f < 0.52f) { g->tag = "CENTRE"; g->msg = "TURN FILT LEFT (LP) OR RIGHT (HP)"; return 1; } }
+		return 0;
+	}
+	if (us->dom == DOM_MST) {
+		if ((us->id == M_DTIME || us->id == M_DFB) && gateVal(DOM_MST, M_DLY) < 0.01f) { g->tag = "DLY 0"; g->msg = "DELAY ON"; g->dom = DOM_MST; g->id = M_DLY; g->on = 0.3f; return 1; }
+		if (us->id == M_VSIZE && gateVal(DOM_MST, M_VERB) < 0.01f) { g->tag = "VERB 0"; g->msg = "REVERB ON"; g->dom = DOM_MST; g->id = M_VERB; g->on = 0.3f; return 1; }
+		return 0;
+	}
+	if (us->dom == DOM_CLR) {
+		if (us->id == X_EDEPTH && gateVal(DOM_CLR, X_ENS) < 0.01f) { g->tag = "ENS 0"; g->msg = "ENSEMBLE ON"; g->dom = DOM_CLR; g->id = X_ENS; g->on = 0.5f; return 1; }
+		if (us->id == X_DTONE && gateVal(DOM_MST, M_DLY) < 0.01f) { g->tag = "DLY 0"; g->msg = "DELAY ON"; g->dom = DOM_MST; g->id = M_DLY; g->on = 0.3f; return 1; }
+		if (us->id == X_VTONE && gateVal(DOM_MST, M_VERB) < 0.01f) { g->tag = "VERB 0"; g->msg = "REVERB ON"; g->dom = DOM_MST; g->id = M_VERB; g->on = 0.3f; return 1; }
+		return 0;
+	}
+	return 0;
+}
+static void gateWake(const UiSlot* us) {   // touching a sleeping control: switch on what it needs, or say what to do
+	SlotGate g;
+	if (!gateOff(us, &g)) return;
+	if (g.dom >= 0) { UiSlot t = {0, g.dom, g.id, UI_FADER}; Slot s = wMakeSlot(&t, 0); if (s.v) cSlotSet(&s, g.on); }
+	if (g.msg) toast(g.msg, 0);
+}
+
 static void drawCtrlCell(int x, int y, int w, int h, const UiSlot* us, int slotIdx, int compact) {
 	if (slotIdx >= 0 && slotIdx < 16) { gCellR[slotIdx].x = (short)x; gCellR[slotIdx].y = (short)y; gCellR[slotIdx].w = (short)w; gCellR[slotIdx].h = (short)h; gCellR[slotIdx].horiz = (short)compact; }
 	if (us->dom == DOM_NONE) return;
@@ -972,6 +1032,9 @@ static void drawCtrlCell(int x, int y, int w, int h, const UiSlot* us, int slotI
 	cFmt(&s, val);
 	int bip = cSlotBipolar(&s);
 	int hasLk = (s.kind == 0 && s.idx < NP && engParamHasLocks(gSong.curPat, gTrk, s.idx));
+	SlotGate gt;
+	int off = gateOff(us, &gt);   // asleep: grey, and the knob says why
+	if (off) col = 0x4A5468;
 
 	// header label
 	if (s.kind == 9 && s.locked) {
@@ -1045,7 +1108,8 @@ static void drawCtrlCell(int x, int y, int w, int h, const UiSlot* us, int slotI
 			float an = -2.3562f + 4.7124f * v, sx = mm_sin(an), sy = -mm_sin(an + 1.5708f);
 			for (int k = R - th - 3; k <= R; k++) { int px = cx + (int)(sx * (float)k + (sx < 0 ? -0.5f : 0.5f)), py = cy + (int)(sy * (float)k + (sy < 0 ? -0.5f : 0.5f)); pset(px, py, C_WHITE); pset(px + 1, py, C_WHITE); pset(px, py + 1, C_WHITE); }
 		}
-		u32 vc = sel || drag ? C_WHITE : C_TEXT;
+		u32 vc = off ? C_DIM : sel || drag ? C_WHITE : C_TEXT;
+		if (off) mm_str(val, sizeof(val), gt.tag, 0, 0);
 		if (compact) textFitC((cx + R + x + w) / 2 + 2, cy - 3, x + w - (cx + R) - 6, val, vc);
 		else if (R >= 16) textFitC(cx, cy - 3, 2 * (R - th) - 4, val, vc);
 		else textFitC(cx, cy + R + 2, w - 6, val, vc);
@@ -2036,6 +2100,7 @@ static void startSlotTouch(const UiSlot* us, int slotIdx, int x, int y) {
 		toast("LOCKS CLEARED: ", s.name);
 		return;
 	}
+	if (!(gHeldKeys & K_L)) gateWake(us);   // asleep: wake what it needs (not while p-locking)
 	if (us->kind == UI_BTN) {
 		gTouchKind = 58;
 		gTouchIdx = slotIdx;
