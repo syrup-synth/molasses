@@ -167,12 +167,15 @@ static void rect(int x, int y, int w, int h, u32 c) {
 static void frame(int x, int y, int w, int h, u32 c) { rect(x, y, w, 1, c); rect(x, y + h - 1, w, 1, c); rect(x, y, 1, h, c); rect(x + w - 1, y, 1, h, c); }
 static inline void pset(int x, int y, u32 c) { if (x >= 0 && x < FW && y >= 0 && y < SCRH) FB[y * FW + x] = c; }
 static int slen(const char* s) { int n = 0; while (s[n]) n++; return n; }
-static inline u32 blend2(u32 bg, u32 fg, int a) {   // fast 2-bit AA blend (0=skip, 1=25%, 2=75%, 3=100%, bit shifts only)
-	if (a >= 3) return fg;
-	if (a == 2) return ((fg & 0xFEFEFE) >> 1) + ((fg & 0xFCFCFC) >> 2) + ((bg & 0xFCFCFC) >> 2);
-	return ((fg & 0xFCFCFC) >> 2) + ((bg & 0xFEFEFE) >> 1) + ((bg & 0xFCFCFC) >> 2);
+static inline u32 blend4(u32 bg, u32 fg, int a) {   // 16-level AA blend: a = 1..15 coverage, integer only
+	if (a >= 15) return fg;
+	a++;   // 2..15 -> weight out of 16
+	u32 rb = (((fg & 0xFF00FF) * a + (bg & 0xFF00FF) * (16 - a)) >> 4) & 0xFF00FF;
+	u32 g = (((fg & 0x00FF00) * a + (bg & 0x00FF00) * (16 - a)) >> 4) & 0x00FF00;
+	return rb | g;
 }
 static inline int uiGlyphIdx(unsigned char ch) {
+	if (ch >= 'A' && ch <= 'Z') ch += 32;   // Ulm look: all UI text is lowercase
 	if (ch >= 32 && ch <= 126) return (int)(ch - 32);
 	if (ch == 0x0E) return 95;   // eighth note icon for BPM
 	return 0;
@@ -203,12 +206,12 @@ static void uiDrawText(int x, int y, const char* s, u32 c, const UiGlyph* gtab, 
 			for (int r = 0; r < g->h; r++) {
 				int py = gy + r;
 				for (int col = 0; col < g->w; col++) {
-					int a = (src[bit >> 2] >> (6 - ((bit & 3) << 1))) & 3;
+					int a = (src[bit >> 1] >> ((bit & 1) ? 0 : 4)) & 15;
 					bit++;
 					if (a) {
 						int px = gx + col;
 						if (px >= 0 && px < FW && py >= 0 && py < SCRH) {
-							FB[py * FW + px] = blend2(FB[py * FW + px], c, a);
+							FB[py * FW + px] = blend4(FB[py * FW + px], c, a);
 						}
 					}
 				}

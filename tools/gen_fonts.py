@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Bake clean Ulm / Braun proportional Helvetica Neue Medium 2-bit antialiased
-bitmap fonts into src/font_ui.h (zero libc, blazing fast bit-shift blending
-on Old 2DS & WASM).
+Bake the UI font, Inter Tight Medium (tools/fonts/InterTight.ttf, SIL OFL),
+into src/font_ui.h as 4-bit (16-level) antialiased proportional bitmaps
+(zero libc; integer blending on Old 2DS & WASM).
 
 Two sizes:
   - FUI_SM: 9 pt Helvetica Neue Medium (~7 px cap height, baseline-aligned to
@@ -19,56 +19,64 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_H = os.path.join(ROOT, "src", "font_ui.h")
-FONT_PATH = "/System/Library/Fonts/HelveticaNeue.ttc"
-FONT_INDEX = 10  # Helvetica Neue Medium
+FONT_PATH = os.path.join(ROOT, "tools", "fonts", "InterTight.ttf")
+WEIGHT = b"Medium"
 
 
-def quant2(arr, t1=76, t2=144, t3=210):
-    q = np.zeros_like(arr, dtype=np.uint8)
-    q[arr >= t1] = 1
-    q[arr >= t2] = 2
-    q[arr >= t3] = 3
-    return q
+def load(size):
+    f = ImageFont.truetype(FONT_PATH, size)
+    f.set_variation_by_name(WEIGHT)
+    return f
 
 
-def pack2(q):
-    """Pack 2-bit pixels (MSB-first, 4 px per byte) row-major."""
+def quant4(arr):
+    """0..255 coverage -> 0..15."""
+    return ((arr.astype(np.uint16) * 15 + 127) // 255).astype(np.uint8)
+
+
+def pack4(q):
+    """Pack 4-bit pixels (high nibble first, 2 px per byte) row-major."""
     flat = q.reshape(-1)
-    n = len(flat)
-    pad = (4 - (n & 3)) & 3
-    if pad:
-        flat = np.concatenate([flat, np.zeros(pad, dtype=np.uint8)])
-    b = (
-        (flat[0::4] << 6)
-        | (flat[1::4] << 4)
-        | (flat[2::4] << 2)
-        | flat[3::4]
-    )
-    return bytes(b.tolist())
+    if len(flat) & 1:
+        flat = np.concatenate([flat, np.zeros(1, dtype=np.uint8)])
+    return bytes(((flat[0::2] << 4) | flat[1::2]).tolist())
 
 
 def make_note_glyph_sm():
     """Crisp 7x7 eighth-note glyph for 0x0E (BPM note icon), 2-bit alpha."""
     pat = [
-        "..3333.",
-        "..3113.",
-        "..3..3.",
-        "..3..3.",
-        ".33.33.",
-        "333333.",
-        ".33.33.",
+        "..FFFF.",
+        "..F55F.",
+        "..F..F.",
+        "..F..F.",
+        ".FF.FF.",
+        "FFFFFF.",
+        ".FF.FF.",
     ]
     h, w = len(pat), len(pat[0])
     q = np.zeros((h, w), dtype=np.uint8)
     for r, row in enumerate(pat):
         for c, ch in enumerate(row):
             if ch != ".":
-                q[r, c] = int(ch)
+                q[r, c] = int(ch, 16)
     return q, 0, 0, w + 1
 
 
-def rasterize_font(size, target_cap_top=0, tab_digit_adv=None, add_note=False):
-    font = ImageFont.truetype(FONT_PATH, size, index=FONT_INDEX)
+def cap_of(size):
+    f = load(size)
+    buf = Image.new("L", (size * 3, size * 3), 0)
+    ImageDraw.Draw(buf).text((size // 2, size // 2), "H", fill=255, font=f)
+    rows = np.where(np.array(buf).max(axis=1) > 96)[0]
+    return int(rows[-1] - rows[0] + 1)
+
+
+def size_for_cap(cap):
+    return min((s for s in range(6, 40) if cap_of(s) >= cap), key=lambda s: abs(cap_of(s) - cap))
+
+
+def rasterize_font(cap, target_cap_top=0, tab_digit_adv=None, add_note=False):
+    size = size_for_cap(cap)
+    font = load(size)
 
     # Measure capital 'H' to align cap-top cleanly to target_cap_top
     canvas_sz = size * 3
@@ -78,10 +86,10 @@ def rasterize_font(size, target_cap_top=0, tab_digit_adv=None, add_note=False):
         buf = Image.new("L", (canvas_sz, canvas_sz), 0)
         dr = ImageDraw.Draw(buf)
         dr.text((ox, oy), ch, fill=255, font=font)
-        return quant2(np.array(buf))
+        return quant4(np.array(buf))
 
     hq = render_char("H")
-    h_rows = np.where(hq.max(axis=1) > 0)[0]
+    h_rows = np.where(hq.max(axis=1) > 5)[0]
     cap_top = int(h_rows[0])
     cap_bot = int(h_rows[-1])
     cap_h = cap_bot - cap_top + 1
@@ -122,18 +130,19 @@ def rasterize_font(size, target_cap_top=0, tab_digit_adv=None, add_note=False):
             adv = max(dig_adv, gw + 1)
             xoff = (adv - 1 - gw) // 2
         else:
-            xoff = 0
-            adv = gw + 1
+            # use the font's own spacing (side bearings + advance), so letters sit evenly
+            xoff = c0 - ox
+            adv = max(gw + xoff, int(round(font.getlength(ch)))) + (1 if size < 16 else 0)   # +1 px tracking at small size
             if ch in (".", ",", ":", ";", "'", "|", "!"):
                 adv = gw + 1
         off = len(data)
-        data.extend(pack2(sub))
+        data.extend(pack4(sub))
         glyphs.append((off, gw, gh, xoff, yoff, adv))
 
     if add_note:
         nq, nxo, nyo, nadv = make_note_glyph_sm()
         off = len(data)
-        data.extend(pack2(nq))
+        data.extend(pack4(nq))
         glyphs.append((off, int(nq.shape[1]), int(nq.shape[0]), nxo, nyo, nadv))
 
     return glyphs, bytes(data), cap_h
@@ -158,12 +167,12 @@ def emit_font(lines, prefix, glyphs, data):
 
 
 def main():
-    sm_g, sm_d, sm_cap = rasterize_font(10, target_cap_top=0, tab_digit_adv=6, add_note=True)
-    lg_g, lg_d, lg_cap = rasterize_font(19, target_cap_top=0, tab_digit_adv=11, add_note=False)
+    sm_g, sm_d, sm_cap = rasterize_font(7, target_cap_top=0, tab_digit_adv=5, add_note=True)
+    lg_g, lg_d, lg_cap = rasterize_font(14, target_cap_top=0, tab_digit_adv=11, add_note=False)
 
     lines = [
-        "// Auto-generated by tools/gen_fonts.py (Helvetica Neue Medium, 2-bit antialiased proportional).",
-        "// Zero libc: fast bit-shift blending (0=skip, 1=25%, 2=75%, 3=100%) for Old 2DS & WASM.",
+        "// Auto-generated by tools/gen_fonts.py (Inter Tight Medium, 4-bit antialiased proportional).",
+        "// Zero libc: 16-level integer blending (0 = skip, 15 = solid) for Old 2DS & WASM.",
         "#pragma once",
         "",
         "typedef struct { unsigned short off; unsigned char w, h; signed char xo, yo; unsigned char adv; } UiGlyph;",

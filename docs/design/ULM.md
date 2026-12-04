@@ -78,6 +78,10 @@ Track colours (`TCOL`, the old per-drum scheme, toned for graphite):
 text, thick vertical fader whose cap carries a track-colour mark, white-boxed dB value, M / S
 buttons. Selected strip shaded; a muted track's name is struck through. Faders, not knobs.
 
+## Font
+
+Inter Tight Medium (the mockups' font), baked by `tools/gen_fonts.py` as 16-level antialiased bitmaps (7 px and 14 px cap height). All UI text draws lowercase.
+
 ## Open question for Matt (don't fix on your own)
 
 Clap's colour `#DCC24E` is almost the accent `#E8B931`, so with clap selected the frame and
