@@ -3,31 +3,42 @@
 // D-pad = transport and patterns, L / R = pages, A = play the track, X = tap tempo, Y = mute, C-stick = the slider
 // last touched, circle pad = XY (wavetable POS and TUNE of the whole kit), or velocity / nudge while editing a step.
 #include "ui.h"
-#include "font8.h"
+#include "font_ui.h"
+#include "sprites.h"
 #include "presets.h"
 
 // ---------------------------------------------------------------- look
-// the CY-3DS palette (Matt's mockup): cool slate, amber for focus, bright track colours
-#define C_BG 0x0D1015
-#define C_PANEL 0x161B24
-#define C_ELEV 0x1E2532
-#define C_CELL 0x161B24
-#define C_LINE 0x262F3F
-#define C_TEXT 0xCBD5E1
-#define C_DIM 0x7E8DA2
-#define C_AMBER 0xF59E0B
-#define C_WHITE 0xF1F5F9
-#define C_DARK 0x0B0E13
-#define C_CYAN 0x00E5FF
-#define C_GREEN 0x22C55E
-#define C_PURPLE 0xA855F7
-#define C_REC 0xEF4444
-#define C_SOLO 0xFACC15
-#define C_NAV 0x1A2438    // navigation frame (rail, tabs, page slider): steel blue, apart from the controls
-#define C_NAVB 0x26344F
-#define C_NAVL 0x41557A
-#define C_NAVT 0xA9B9D6
-static const u32 TCOL[NTRK] = {0xFF453A, 0xFF9F0A, 0xFFD60A, 0x32D74B, 0x00E5FF, 0x0A84FF, 0xBF5AF2, 0xFF375F};
+// Butter: Ulm school palette (docs/design/ULM.md) — warm dark graphite, black controls, white control labels, toned track colours
+#define C_BG    0x191816   // outside the panels / deep wells
+#define C_PANEL 0x22211F   // screen background
+#define C_RAIL  0x2B2A27   // left nav rail
+#define C_ROWSH 0x2A2926   // selected track row / step cell
+#define C_ELEV  0x2A2926   // shaded panel / active card
+#define C_CELL  0x2A2926   // step cell background
+#define C_MAPOFF 0x2E2D2A  // inactive page-map cell
+#define C_LINE  0x3A3935   // dividers only, never text
+#define C_BTN   0x0E0D0C   // every button, every knob (ring and cap)
+#define C_BTNE  0x45433E   // button 1 px outline
+#define C_KNOBE 0x4A4945   // knob 1 px outline, unity tick
+#define C_SHAD  0x11100E   // cheap 1 px drop shadow
+#define C_TEXT  0xD9D6CE   // labels
+#define C_WHITE 0xF2EFE8   // values, active labels
+#define C_DIM   0x9C988E   // secondary text, inactive tabs
+#define C_AMBER 0xE8B931   // accent: active nav underline, play icon, page-map highlight
+#define C_DARK  0x141311   // dark text on white label boxes / track box / accent
+#define C_LBOX  0xE8E5DD   // white label boxes inside the control area only
+#define C_CAP   0xB8B4AA   // mixer fader cap
+#define C_CYAN  0x4CC2D0   // toned cyan
+#define C_GREEN 0x5DB86A   // toned green
+#define C_PURPLE 0xA77ED6  // toned purple
+#define C_REC   0xD6452B   // REC border & badge
+#define C_RECT  0xF08A74   // REC text
+#define C_SOLO  0xE8B931   // SOLO accent
+#define C_NAV   0x2B2A27   // left rail & nav frame
+#define C_NAVB  0x0E0D0C   // nav buttons (black)
+#define C_NAVL  0x3A3935   // nav dividers
+#define C_NAVT  0x9C988E   // nav inactive text
+static const u32 TCOL[NTRK] = {0xE0645A, 0xE59A45, 0xDCC24E, 0x5DB86A, 0x4CC2D0, 0x4C8DDB, 0xA77ED6, 0xDE5E7C};
 
 enum { PG_TONE, PG_OSC, PG_FLT, PG_SHAPE, PG_DRUM, PG_SEQ, PG_MASTER, PG_FX, PG_EFX, PG_MFX, PG_COLOR, PG_PADS, PG_KITS, PG_SONG, PG_XY, PG_LINK, NPG };
 #define PG_STEP 90   // step edit: the step's own knobs, at the front of the strip
@@ -140,13 +151,11 @@ static inline u32 mix(u32 a, u32 b, float t) {
 	int bl = (int)((a & 255) + ((int)(b & 255) - (int)(a & 255)) * t);
 	return (u32)(r << 16 | g << 8 | bl);
 }
-// step backgrounds by position in the bar: beats 2 and 4 a shade lighter, each beat's first step marked,
-// and the backbeat (steps 5 and 13) warm amber so the quarters read at a glance
+// step backgrounds by position in the bar: warm Ulm graphite with beat starts subtly lifted
 static u32 stepTint(u32 base, int k) {
 	int q = (k >> 2) & 3, first = (k & 3) == 0;
-	if (first && (q & 1)) return mix(base, 0xE0A040, 0.24f);
-	if (first) return mix(base, 0xFFFFFF, 0.09f);
-	if (q & 1) return mix(base, 0x6A88B8, 0.09f);
+	if (first) return mix(base, 0xE8E5DD, 0.055f);
+	if (q & 1) return mix(base, 0xE8E5DD, 0.02f);
 	return base;
 }
 static void rect(int x, int y, int w, int h, u32 c) {
@@ -157,37 +166,72 @@ static void rect(int x, int y, int w, int h, u32 c) {
 }
 static void frame(int x, int y, int w, int h, u32 c) { rect(x, y, w, 1, c); rect(x, y + h - 1, w, 1, c); rect(x, y, 1, h, c); rect(x + w - 1, y, 1, h, c); }
 static inline void pset(int x, int y, u32 c) { if (x >= 0 && x < FW && y >= 0 && y < SCRH) FB[y * FW + x] = c; }
-static void text(int x, int y, const char* s, u32 c) {
-	for (; *s; s++, x += 8) { const u8* g = FONT8 + (u8)*s * 8; for (int r = 0; r < 8; r++) for (int b = 0; b < 8; b++) if (g[r] & (0x80 >> b)) pset(x + b, y + r, c); }
-}
 static int slen(const char* s) { int n = 0; while (s[n]) n++; return n; }
-static void text7(int x, int y, const char* s, u32 c) {   // condensed (7 px): slider labels and values
-	for (; *s; s++, x += 7) { const u8* g = FONT8 + (u8)*s * 8; for (int r = 0; r < 8; r++) for (int b = 0; b < 7; b++) if (g[r] & (0x80 >> b)) pset(x + b, y + r, c); }
+static inline u32 blend2(u32 bg, u32 fg, int a) {   // fast 2-bit AA blend (0=skip, 1=25%, 2=75%, 3=100%, bit shifts only)
+	if (a >= 3) return fg;
+	if (a == 2) return ((fg & 0xFEFEFE) >> 1) + ((fg & 0xFCFCFC) >> 2) + ((bg & 0xFCFCFC) >> 2);
+	return ((fg & 0xFCFCFC) >> 2) + ((bg & 0xFEFEFE) >> 1) + ((bg & 0xFCFCFC) >> 2);
 }
-static void text7C(int cx, int y, const char* s, u32 c) { text7(cx - (slen(s) * 7 - 1) / 2, y, s, c); }
-static void textFitC(int cx, int y, int maxW, const char* s, u32 c) {   // text7C if it fits, else tight proportional glyphs clipped to maxW
-	if (slen(s) * 7 - 1 <= maxW) { text7C(cx, y, s, c); return; }
-	int tw = 0;
-	for (const char* p = s; *p; p++) {
-		if (*p == ' ') { tw += 3; continue; }
-		const u8* g = FONT8 + (u8)*p * 8; u8 m = 0; for (int r = 0; r < 8; r++) m |= g[r];
-		int l = 0, r = 7; while (l < 7 && !(m & (0x80 >> l))) l++; while (r > l && !(m & (0x80 >> r))) r--;
-		tw += (r - l + 1) + 1;
+static inline int uiGlyphIdx(unsigned char ch) {
+	if (ch >= 32 && ch <= 126) return (int)(ch - 32);
+	if (ch == 0x0E) return 95;   // eighth note icon for BPM
+	return 0;
+}
+static int uiTextW(const char* s, const UiGlyph* gtab, int nGlyph, int tight) {
+	int w = 0;
+	for (; *s; s++) {
+		int idx = uiGlyphIdx((unsigned char)*s);
+		if (idx >= nGlyph) idx = 0;
+		int adv = gtab[idx].adv;
+		if (tight && adv > 2) adv--;
+		w += adv;
 	}
-	if (tw > 0) tw--;
-	int x0 = cx - (tw > maxW ? maxW : tw) / 2, x = x0, xMax = x0 + maxW;
-	for (const char* p = s; *p; p++) {
-		if (*p == ' ') { x += 3; continue; }
-		const u8* g = FONT8 + (u8)*p * 8; u8 m = 0; for (int r = 0; r < 8; r++) m |= g[r];
-		int l = 0, r = 7; while (l < 7 && !(m & (0x80 >> l))) l++; while (r > l && !(m & (0x80 >> r))) r--;
-		int w = r - l + 1; if (x + w > xMax) break;
-		for (int row = 0; row < 8; row++) for (int b = l; b <= r; b++) if (g[row] & (0x80 >> b)) pset(x + (b - l), y + row, c);
-		x += w + 1;
+	return w > 0 ? w - (tight ? 0 : 1) : 0;
+}
+static void uiDrawText(int x, int y, const char* s, u32 c, const UiGlyph* gtab, const u8* gdata, int nGlyph, int tight, int xMax) {
+	for (; *s; s++) {
+		int idx = uiGlyphIdx((unsigned char)*s);
+		if (idx >= nGlyph) idx = 0;
+		const UiGlyph* g = &gtab[idx];
+		int adv = g->adv;
+		if (tight && adv > 2) adv--;
+		if (xMax >= 0 && x + g->xo + g->w > xMax) break;
+		if (g->w && g->h) {
+			const u8* src = gdata + g->off;
+			int gx = x + g->xo, gy = y + g->yo;
+			int bit = 0;
+			for (int r = 0; r < g->h; r++) {
+				int py = gy + r;
+				for (int col = 0; col < g->w; col++) {
+					int a = (src[bit >> 2] >> (6 - ((bit & 3) << 1))) & 3;
+					bit++;
+					if (a) {
+						int px = gx + col;
+						if (px >= 0 && px < FW && py >= 0 && py < SCRH) {
+							FB[py * FW + px] = blend2(FB[py * FW + px], c, a);
+						}
+					}
+				}
+			}
+		}
+		x += adv;
 	}
 }
-static void textC(int cx, int y, const char* s, u32 c) { text(cx - slen(s) * 4, y, s, c); }
+static int textW(const char* s) { return uiTextW(s, FUI_SM_GLYPH, 96, 0); }
+static void text(int x, int y, const char* s, u32 c) { uiDrawText(x, y, s, c, FUI_SM_GLYPH, FUI_SM_DATA, 96, 0, -1); }
+static void text7(int x, int y, const char* s, u32 c) { uiDrawText(x, y, s, c, FUI_SM_GLYPH, FUI_SM_DATA, 96, 0, -1); }
+static void text7C(int cx, int y, const char* s, u32 c) { text7(cx - textW(s) / 2, y, s, c); }
+static void textFitC(int cx, int y, int maxW, const char* s, u32 c) {
+	int w = textW(s);
+	if (w <= maxW) { text7(cx - w / 2, y, s, c); return; }
+	int tw = uiTextW(s, FUI_SM_GLYPH, 96, 1);
+	if (tw <= maxW) { uiDrawText(cx - tw / 2, y, s, c, FUI_SM_GLYPH, FUI_SM_DATA, 96, 1, -1); return; }
+	int x0 = cx - maxW / 2;
+	uiDrawText(x0, y, s, c, FUI_SM_GLYPH, FUI_SM_DATA, 96, 1, x0 + maxW);
+}
+static void textC(int cx, int y, const char* s, u32 c) { text(cx - textW(s) / 2, y, s, c); }
 static void textN(int x, int y, const char* s, int maxc, u32 c) { char b[64]; int i = 0; for (; s[i] && i < maxc && i < 63; i++) b[i] = s[i]; b[i] = 0; text(x, y, b, c); }
-static void text7N(int x, int y, const char* s, int maxc, u32 c) {   // condensed text, truncating cleanly at a word boundary
+static void text7N(int x, int y, const char* s, int maxc, u32 c) {   // proportional text, truncating cleanly at a word boundary
 	char b[64]; int n = slen(s);
 	if (n <= maxc) { text7(x, y, s, c); return; }
 	int cut = maxc - 2; if (cut > 61) cut = 61;
@@ -198,6 +242,89 @@ static void text7N(int x, int y, const char* s, int maxc, u32 c) {   // condense
 	text7(x, y, b, c);
 }
 static void lineV(int x, int y0, int y1, u32 c) { if (y0 > y1) { int t = y0; y0 = y1; y1 = t; } for (int y = y0; y <= y1; y++) pset(x, y, c); }
+
+// cheap Ulm drawing helpers: 1 px drop shadow, white control label box, crisp display font, fast ~78% dark blend, isometric butter logo
+static int textFitW(const char* s, int maxW) {
+	int w = textW(s);
+	if (w <= maxW) return w;
+	int tw = uiTextW(s, FUI_SM_GLYPH, 96, 1);
+	return tw > maxW ? maxW : tw;
+}
+static void rrect(int x, int y, int w, int h, u32 c);
+static void rframe(int x, int y, int w, int h, u32 c);
+static void srect(int x, int y, int w, int h, u32 c) {   // rounded rect with 1 px drop shadow underneath
+	if (w > 2 && h > 0) rect(x + 1, y + h, w - 2, 1, C_SHAD);
+	rrect(x, y, w, h, c);
+}
+static void lbox(int cx, int y, int maxW, const char* s, int strike) {   // white label box inside control area only
+	int tw = textFitW(s, maxW - 4);
+	int bw = tw + 6;
+	if (bw < 14) bw = 14;
+	if (bw > maxW) bw = maxW;
+	int bx = cx - bw / 2;
+	srect(bx, y, bw, 11, C_LBOX);
+	textFitC(cx, y + 2, bw - 2, s, C_DARK);
+	if (strike) rect(bx + 2, y + 5, bw - 4, 1, C_DARK);
+}
+static void text2xC(int cx, int y, const char* s, u32 c, int maxW) {   // crisp 14 px Helvetica Neue display value for top-screen overlay
+	int w = uiTextW(s, FUI_LG_GLYPH, 95, 0);
+	if (w <= maxW) { uiDrawText(cx - w / 2, y, s, c, FUI_LG_GLYPH, FUI_LG_DATA, 95, 0, -1); return; }
+	int tw = uiTextW(s, FUI_LG_GLYPH, 95, 1);
+	if (tw <= maxW) { uiDrawText(cx - tw / 2, y, s, c, FUI_LG_GLYPH, FUI_LG_DATA, 95, 1, -1); return; }
+	textFitC(cx, y + 4, maxW, s, c);
+}
+static void blendDarkRect(int x, int y, int w, int h) {   // ~78% #0E0D0C overlay (integer shifts only: cheap on Old 2DS)
+	int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y;
+	int x1 = x + w > FW ? FW : x + w, y1 = y + h > SCRH ? SCRH : y + h;
+	for (int j = y0; j < y1; j++) {
+		int skip = (j == y || j == y + h - 1) ? 1 : 0;
+		u32* p = FB + j * FW;
+		for (int i = x0 + skip; i < x1 - skip; i++) {
+			u32 d = p[i];
+			int r = (((int)((d >> 16) & 255) * 56) >> 8) + 11;
+			int g = (((int)((d >> 8) & 255) * 56) >> 8) + 10;
+			int b = (((int)(d & 255) * 56) >> 8) + 9;
+			p[i] = (u32)((r << 16) | (g << 8) | b);
+		}
+	}
+}
+
+// top-screen value overlay (Rule 7): centred ~150x60 semi-transparent box while changing a value, hides ~0.6 s after
+static char gValOvrNm[20], gValOvrVal[20];
+static u32 gValOvrCol;
+static float gValOvrT;
+static void valOvrShow(const char* nm, const char* val, u32 col) {
+	mm_str(gValOvrNm, sizeof(gValOvrNm), nm ? nm : "", 0, 0);
+	mm_str(gValOvrVal, sizeof(gValOvrVal), val ? val : "", 0, 0);
+	gValOvrCol = col;
+	gValOvrT = 0.6f;
+}
+static void texRect(int x, int y, int w, int h, const u32* pal) {   // seamless 64x64 matte powder-coat background fill (fast on Old 2DS)
+	if (x < 0) { w += x; x = 0; }
+	if (y < 0) { h += y; y = 0; }
+	if (x + w > FW) w = FW - x;
+	if (y + h > SCRH) h = SCRH - y;
+	for (int j = 0; j < h; j++) {
+		u32* p = FB + (y + j) * FW + x;
+		const u8* row = SP_TEX_PX + (((y + j) & 63) << 6);
+		for (int i = 0; i < w; i++) p[i] = pal[row[(x + i) & 63]];
+	}
+}
+static void blitSprite(int x, int y, int w, int h, const u8* px, const u32* pal) {   // fast clipped palette-indexed blit (0 = transparent)
+	int x0 = x < 0 ? -x : 0, y0 = y < 0 ? -y : 0;
+	int x1 = x + w > FW ? FW - x : w, y1 = y + h > SCRH ? SCRH - y : h;
+	for (int j = y0; j < y1; j++) {
+		u32* dst = FB + (y + j) * FW + x;
+		const u8* src = px + j * w;
+		for (int i = x0; i < x1; i++) {
+			u8 k = src[i];
+			if (k) dst[i] = pal[k];
+		}
+	}
+}
+static void drawButterLogo(int x, int y) {
+	blitSprite(x, y, SP_LOGO_W, SP_LOGO_H, SP_LOGO_PX, SP_LOGO_PAL);
+}
 
 static void toast(const char* a, const char* b) { mm_str(gToast, sizeof(gToast), a, b, 0); gToastT = 1.6f; }
 
@@ -385,7 +512,7 @@ static void drawKnob(const Slot* s, int x, int y, int sel, int row) {
 	u32 col = s->kind == 1 ? C_AMBER : s->kind == 7 ? 0xE08A5A : s->kind == 10 ? 0xB98CFF : s->kind == 3 || s->kind == 6 || s->kind == 8 || s->kind == 11 || s->kind == 12 ? TCOL[s->idx] : s->kind == 2 ? C_WHITE : s->kind == 5 ? 0x00E5FF : TCOL[gTrk];
 	if (row == 1 && s->kind != 6 && s->kind != 8 && s->kind != 3) col = mix(col, C_WHITE, 0.42f);   // the two rows in two shades (OP-1-style colour coding)
 	if (s->kind == 9) col = s->locked ? C_WHITE : mix(C_BG, col, 0.45f);   // step edit: locked = white, the rest dimmed
-	rect(x, y, 40, KN_H - 1, sel ? 0x1E2532 : C_PANEL);
+	rect(x, y, 40, KN_H - 1, sel ? C_ROWSH : C_PANEL);
 	if (!s->v) return;
 	char val[16]; slotFmt(s, val);
 	text7C(x + 20, y + 3, val, sel ? C_WHITE : C_TEXT);
@@ -394,8 +521,8 @@ static void drawKnob(const Slot* s, int x, int y, int sel, int row) {
 	for (int j = 0; j < 33; j++) for (int i = 0; i < 33; i++) {
 		int dx = i - 16, dy = j - 16, r2 = dx * dx + dy * dy;
 		if (r2 > 256) continue;
-		if (r2 >= 132) { int a = gKA[j][i]; if (a < 0) continue; pset(cx + dx, cy + dy, !off && a <= lit ? col : 0x242C3A); }   // the ring
-		else if (r2 <= 90) pset(cx + dx, cy + dy, r2 > 72 ? 0x0B0E13 : 0x12161E);   // the cap
+		if (r2 >= 132) { int a = gKA[j][i]; if (a < 0) continue; pset(cx + dx, cy + dy, !off && a <= lit ? col : C_LINE); }   // the ring
+		else if (r2 <= 90) pset(cx + dx, cy + dy, r2 > 72 ? C_KNOBE : C_BTN);   // the cap
 	}
 	if (s->steps > 1 && s->steps <= 12) for (int k = 0; k < s->steps; k++) { float a = -2.3562f + 4.7124f * (float)k / (float)(s->steps - 1); pset(cx + (int)(mm_sin(a) * 18.5f), cy - (int)(mm_sin(a + 1.5708f) * 18.5f), C_DIM); }
 	if (!off) { float a = -2.3562f + 4.7124f * v, sx = mm_sin(a), cy2 = -mm_sin(a + 1.5708f);
@@ -410,22 +537,22 @@ static int stripPg(int k) { return gEdit >= 0 ? (k == 0 ? PG_STEP : k - 1) : k; 
 static const char* stripName(int k) { int p = stripPg(k); return p == PG_STEP ? "STEP" : PG_NAME[p]; }
 static void drawFader(int t, int x, int y, int sel) {   // MIX: a tall thick fader per track, with its hit light
 	Slot s = slotP(PG_MASTER, t); int h = 2 * KN_H - 1, mut = engSilent(t); u32 c = mut ? C_DIM : TCOL[t];
-	rect(x, y, 40, h, sel ? 0x1E2532 : C_PANEL);
+	rect(x, y, 40, h, sel ? C_ROWSH : C_PANEL);
 	char val[16]; slotFmt(&s, val); text7C(x + 20, y + 3, val, sel ? C_WHITE : C_TEXT);
 	int ty = y + 14, th = h - 48, tx = x + 9, tw = 22;
 	{   // MUTE (G = global, M = pattern) and SOLO
 		int by = y + h - 31, pm = engMutedPat(t), gm = engMutedGlob(t), so = (gSolo >> t) & 1;
-		rect(x + 2, by, 17, 14, gm ? C_AMBER : pm ? 0xC8462A : 0x1E2532);
-		frame(x + 2, by, 17, 14, gm ? C_WHITE : pm ? 0xFF6A40 : C_LINE);
-		text7C(x + 11, by + 4, gm ? "G" : "M", gm ? C_BG : pm ? C_WHITE : C_DIM);
-		rect(x + 21, by, 17, 14, so ? 0xE8B21F : 0x1E2532); frame(x + 21, by, 17, 14, so ? 0xFACC15 : C_LINE); text7C(x + 30, by + 4, "S", so ? C_BG : C_DIM);
+		rect(x + 2, by, 17, 14, gm ? C_AMBER : pm ? C_REC : C_BTN);
+		frame(x + 2, by, 17, 14, gm ? C_WHITE : pm ? C_RECT : C_BTNE);
+		text7C(x + 11, by + 4, gm ? "G" : "M", gm ? C_DARK : pm ? C_WHITE : C_DIM);
+		rect(x + 21, by, 17, 14, so ? C_SOLO : C_BTN); frame(x + 21, by, 17, 14, so ? C_WHITE : C_BTNE); text7C(x + 30, by + 4, "S", so ? C_DARK : C_DIM);
 	}
-	rect(tx, ty, tw, th, 0x0B0E13);
+	rect(tx, ty, tw, th, C_BTN);
 	for (int k = 0; k <= 4; k++) { int yy = ty + th - 3 - k * (th - 6) / 4; rect(tx - 5, yy, 4, 1, C_DIM); }
 	int fh = (int)(*s.v * (float)(th - 6));
 	rect(tx + 3, ty + th - 3 - fh, tw - 6, fh, mix(C_BG, c, 0.5f));
-	rect(tx - 2, ty + th - 7 - fh, tw + 4, 7, c); rect(tx - 2, ty + th - 4 - fh, tw + 4, 1, C_BG);   // the cap
-	{ int mh = (int)(gLvl[t] * (float)th), ph = (int)(gPeakHold[t] * (float)th); rect(x + 34, ty, 4, th, 0x0B0E13); rect(x + 34, ty + th - mh, 4, mh, meterCol(gLvl[t], c)); if (ph > 0) rect(x + 34, ty + th - ph, 4, 1, C_WHITE); }   // level meter
+	rect(tx - 2, ty + th - 7 - fh, tw + 4, 7, C_CAP); rect(tx - 2, ty + th - 4 - fh, tw + 4, 1, c);   // the cap
+	{ int mh = (int)(gLvl[t] * (float)th), ph = (int)(gPeakHold[t] * (float)th); rect(x + 34, ty, 4, th, C_BTN); rect(x + 34, ty + th - mh, 4, mh, meterCol(gLvl[t], c)); if (ph > 0) rect(x + 34, ty + th - ph, 4, 1, C_WHITE); }   // level meter
 	char nm[8]; int k = 0; for (; s.name[k] && k < 5; k++) nm[k] = s.name[k]; nm[k] = 0;
 	text7C(x + 20, y + h - 12, nm, mut ? C_DIM : sel ? C_AMBER : C_DIM);
 }
@@ -447,10 +574,10 @@ static void drawStrip(void) {   // the knob pages side by side, slid by the bar 
 	}
 	// the bar: the pages' names, and the window you're looking at
 	int y = SC_Y, h = SCRH - SC_Y, n = stripN(), tw = BOTW / n;
-	rect(0, y, BOTW, h, 0x0B0E13);
+	rect(0, y, BOTW, h, C_BTN);
 	for (int p = 0; p < n; p++) { int x0 = p * BOTW / n; if (p) rect(x0, y + 3, 1, h - 6, C_LINE); text7C(x0 + BOTW / n / 2, y + 8, stripName(p), C_DIM); }
 	int tx = (int)(gScroll / (float)(NCOL - 8) * (float)(BOTW - tw));
-	rect(tx, y + 1, tw, h - 2, 0x1E2532);
+	rect(tx, y + 1, tw, h - 2, C_ROWSH);
 	rect(tx, y + 1, tw, 2, C_AMBER); rect(tx, y + h - 3, tw, 2, C_AMBER); rect(tx, y + 1, 2, h - 2, C_AMBER); rect(tx + tw - 2, y + 1, 2, h - 2, C_AMBER);
 	text7C(tx + tw / 2, y + 8, stripName((int)(gScroll / 8.f + 0.5f)), C_WHITE);
 }
@@ -461,8 +588,8 @@ static int gXYTouch; static float gXYtx, gXYty;
 static void drawXY(void) {
 	int x0 = 4, y0 = SL_Y + 2, w = BOTW - 8, h = XY_BTN_Y - y0 - 4;
 	rect(0, SL_Y, BOTW, SCRH - SL_Y, C_BG);
-	rect(x0, y0, w, h, 0x0B0E13);
-	for (int k = 1; k < 8; k++) { rect(x0 + k * w / 8, y0, 1, h, 0x161B24); rect(x0, y0 + k * h / 8, w, 1, 0x161B24); }
+	rect(x0, y0, w, h, C_BTN);
+	for (int k = 1; k < 8; k++) { rect(x0 + k * w / 8, y0, 1, h, C_PANEL); rect(x0, y0 + k * h / 8, w, 1, C_PANEL); }
 	rect(x0 + w / 2, y0, 1, h, C_LINE); rect(x0, y0 + h / 2, w, 1, C_LINE);
 	frame(x0, y0, w, h, gXYTouch ? C_AMBER : C_LINE);
 	int px = x0 + w / 2 + (int)(gXYx * (float)(w / 2 - 4)), py = y0 + h / 2 - (int)(gXYy * (float)(h / 2 - 4));
@@ -492,7 +619,7 @@ static void drawBottom(u32* bot) {
 	if (gStepPg * 16 >= len) gStepPg = 0;
 	for (int k = 0; k < 16; k++) {
 		int i = gStepPg * 16 + k, x = k * STEP_W, y = STEP_Y;
-		if (i >= len) { rect(x + 1, y, STEP_W - 2, STEP_H, 0x12161E); continue; }
+		if (i >= len) { rect(x + 1, y, STEP_W - 2, STEP_H, C_BG); continue; }
 		u32 bg = stepTint(C_CELL, k);
 		rect(x + 1, y, STEP_W - 2, STEP_H, bg);
 		if (st[i].on) {
@@ -509,7 +636,7 @@ static void drawBottom(u32* bot) {
 	}
 	{   // the page tab: 1 / 2 (only when the track is longer than 16)
 		int x = 16 * STEP_W, on = len > 16; u32 pc = on ? C_AMBER : C_LINE;
-		rect(x + 1, STEP_Y, BOTW - x - 1, STEP_H, on ? 0x1E2532 : 0x12161E);
+		rect(x + 1, STEP_Y, BOTW - x - 1, STEP_H, on ? C_ROWSH : C_BG);
 		char pg[2] = {(char)('1' + gStepPg), 0}; text7(x + 5, STEP_Y + 4, pg, on ? C_TEXT : C_DIM);
 		if (on) { int np = (len + 15) / 16; for (int q = 0; q < np; q++) rect(x + 2 + (q % 4) * 4, STEP_Y + 15 + (q / 4) * 5, 3, 3, q == gStepPg ? pc : gPlaying && gPlayStep[gTrk] / 16 == q ? C_WHITE : C_LINE); }   // a dot a page (the playhead's in white)
 	}
@@ -546,91 +673,112 @@ static void drawBottom(u32* bot) {
 
 static void rrect(int x, int y, int w, int h, u32 c) { rect(x + 1, y, w - 2, 1, c); rect(x, y + 1, w, h - 2, c); rect(x + 1, y + h - 1, w - 2, 1, c); }   // 1 px rounded corners
 static void rframe(int x, int y, int w, int h, u32 c) { rect(x + 1, y, w - 2, 1, c); rect(x + 1, y + h - 1, w - 2, 1, c); rect(x, y + 1, 1, h - 2, c); rect(x + w - 1, y + 1, 1, h - 2, c); }
-static void dimRect(int x, int y, int w, int h) { for (int j = y; j < y + h && j < SCRH; j++) for (int i = x; i < x + w && i < FW; i++) { u32 c = FB[j * FW + i]; FB[j * FW + i] = mix(0x06080C, c, 0.28f); } }
+static void dimRect(int x, int y, int w, int h) { for (int j = y; j < y + h && j < SCRH; j++) for (int i = x; i < x + w && i < FW; i++) { u32 c = FB[j * FW + i]; FB[j * FW + i] = mix(C_BTN, c, 0.28f); } }
 static void pill(int x, int y, const char* k, const char* l, u32 kc) {   // a hardware key hint: [X PLAY]
-	int w = (slen(k) + slen(l)) * 7 + 8; rrect(x, y, w, 10, C_BG); rframe(x, y, w, 10, C_LINE); text7(x + 3, y + 1, k, kc); text7(x + 4 + slen(k) * 7, y + 1, l, C_DIM);
+	int kw = textW(k), lw = textW(l), w = kw + lw + 10;
+	srect(x, y, w, 10, C_BTN); rframe(x, y, w, 10, C_BTNE);
+	text7(x + 3, y + 1, k, kc); text7(x + 6 + kw, y + 1, l, C_DIM);
 }
-static int drawPillW(const char* k, const char* l) { return (slen(k) + slen(l)) * 7 + 11; }
+static int drawPillW(const char* k, const char* l) { return textW(k) + textW(l) + 13; }
 static void drawContext(int x, int y, int w, int h); static int cockFooter(int fy); static void cockHeaderLoc(char* out, int max); static void cockInit(void);
+static void recessedFrame(int x, int y, int w, int h) {   // Braun Atelier smoked-acrylic recessed display bezel: dark inner top/left lip + subtle bottom/right catchlight
+	rect(x, y, w, 1, 0x100F0E);
+	rect(x, y, 1, h, 0x100F0E);
+	rect(x + 1, y + h - 1, w - 1, 1, 0x3E3D38);
+	rect(x + w - 1, y + 1, 1, h - 1, 0x3E3D38);
+}
 static void drawTop(u32* top) {
-	FB = top; FW = TOPW; rect(0, 0, TOPW, SCRH, C_BG);
-	// header (0..17): BTR, RUN/STP, persistent REC badge, pattern, BPM, Track pill, Row > Section, CPU
-	rect(0, 0, TOPW, 18, C_PANEL); rect(0, 18, TOPW, 1, C_LINE);
-	text7(4, 5, "BTR", C_AMBER);
+	FB = top; FW = TOPW; texRect(0, 0, TOPW, SCRH, SP_TEX_PANEL_PAL);
+	// header (0..18): subtle Braun top chassis hairline, isometric butter logo, LED + play icon, REC badge, pattern, BPM, Track pill, Row > Section, grille, CPU
+	rect(0, 0, TOPW, 1, 0x34332F);
+	rect(0, 18, TOPW, 1, C_LINE);
+	drawButterLogo(2, 0);
 	if (gPlaying) {
-		for (int k = 0; k < 7; k++) rect(27 + k, 5 + k / 2, 1, 8 - (k / 2) * 2, C_GREEN);
+		for (int k = 0; k < 7; k++) rect(35 + k, 5 + k / 2, 1, 8 - (k / 2) * 2, C_AMBER);
 	} else {
-		rect(27, 5, 7, 7, C_DIM);
+		rect(35, 5, 7, 7, C_DIM);
 	}
-	int hx = 37;
+	int hx = 46;
 	if (gRec) {
-		rrect(hx, 2, 26, 14, C_REC);
+		srect(hx, 2, 26, 14, C_REC);
 		text7C(hx + 13, 5, "REC", C_DARK);
 		hx += 29;
 	}
-	char b[32], n[8]; mm_itoa(gSong.curPat + 1, n); mm_str(b, 32, "P", n, 0); text7(hx, 5, b, gPlaying ? C_GREEN : C_TEXT);
-	hx += slen(b) * 7 + 3;
-	if (gQueuedPat >= 0) { mm_itoa(gQueuedPat + 1, n); mm_str(b, 32, ">", n, 0); text7(hx, 5, b, C_AMBER); hx += slen(b) * 7 + 3; }
-	mm_itoa((int)engBpm(), n); mm_str(b, 32, n, "\x0e", 0); text7(hx, 5, b, gVari != 1.f ? C_AMBER : C_TEXT); hx += slen(b) * 7 + 5;
-	if (gFill) { rrect(36, 2, 34, 14, C_AMBER); text7(39, 5, "FILL", C_DARK); }
-	{   // active track pill + active Row > Section badge + CPU
-		char l[48], n2[6]; mm_itoa(gTrk + 1, n2); mm_str(l, 48, "T", n2, " "); int k = slen(l); for (int q = 0; gSong.name[gTrk][q] && q < 5; q++) l[k++] = gSong.name[gTrk][q]; l[k] = 0;
-		int w = slen(l) * 7 + 8; rrect(hx, 2, w, 14, TCOL[gTrk]); text7(hx + 4, 5, l, C_DARK); hx += w + 5;
+	char b[32], n[8]; mm_itoa(gSong.curPat + 1, n); mm_str(b, 32, "P", n, 0); text7(hx, 5, b, gPlaying ? C_WHITE : C_TEXT);
+	hx += textW(b) + 6;
+	if (gQueuedPat >= 0) { mm_itoa(gQueuedPat + 1, n); mm_str(b, 32, ">", n, 0); text7(hx, 5, b, C_AMBER); hx += textW(b) + 4; }
+	mm_itoa((int)engBpm(), n); mm_str(b, 32, n, "\x0e", 0); text7(hx, 5, b, gVari != 1.f ? C_AMBER : C_TEXT); hx += textW(b) + 7;
+	if (gFill) { srect(43, 2, 34, 14, C_AMBER); text7C(60, 5, "FILL", C_DARK); }
+	{   // active track pill + active Row > Section badge + Braun perforated stereo grille + CPU
+		char l[48], n2[6]; mm_itoa(gTrk + 1, n2); mm_str(l, 48, "0", n2, " "); int k = slen(l); for (int q = 0; gSong.name[gTrk][q] && q < 5; q++) l[k++] = gSong.name[gTrk][q]; l[k] = 0;
+		int w = textW(l) + 10; srect(hx, 2, w, 14, TCOL[gTrk]); text7(hx + 5, 5, l, C_DARK); hx += w + 5;
 		cockHeaderLoc(l, 48);
-		w = slen(l) * 7 + 8; rrect(hx, 2, w, 14, C_ELEV); rframe(hx, 2, w, 14, C_AMBER); text7(hx + 4, 5, l, C_WHITE); hx += w;
-		int cpu = (int)(gCpuLoad * 100.f + 0.5f); mm_itoa(cpu, n2); mm_str(l, 48, "CPU ", n2, "%"); int cx0 = TOPW - 4 - slen(l) * 7;
-		if (cx0 > hx + 4) text7(cx0, 5, l, cpu > 85 ? C_REC : cpu > 65 ? C_AMBER : C_DIM);
-		if (gMasterMute && cx0 - 50 > hx + 4) { rrect(cx0 - 50, 2, 45, 14, C_REC); text7(cx0 - 47, 5, "MUTED", C_DARK); }
+		w = textW(l) + 10; srect(hx, 2, w, 14, C_BTN); rframe(hx, 2, w, 14, C_BTNE); rect(hx + 1, 14, w - 2, 2, C_AMBER); text7(hx + 5, 4, l, C_WHITE); hx += w;
+		int cpu = (int)(gCpuLoad * 100.f + 0.5f); mm_itoa(cpu, n2); mm_str(b, 32, n2, "%", 0);
+		int cw1 = textW("CPU "), cw2 = textW(b);
+		int cx0 = TOPW - 5 - cw1 - cw2;
+		int rightLim = gMasterMute ? cx0 - 50 : cx0 - 8;
+		if (rightLim - hx >= 24) {   // Braun T3 / Atelier perforated stereo speaker grille micro-dots in open header space
+			int gx0 = hx + 10, gx1 = rightLim - 4;
+			for (int gy = 4; gy <= 12; gy += 4) for (int gx = gx0; gx <= gx1; gx += 4) rect(gx, gy, 2, 2, 0x161513);
+		}
+		if (cx0 > hx + 4) { text7(cx0, 5, "CPU ", C_DIM); text7(cx0 + cw1, 5, b, cpu > 85 ? C_REC : cpu > 65 ? C_AMBER : C_TEXT); }
+		if (gMasterMute && cx0 - 46 > hx + 4) { srect(cx0 - 46, 2, 42, 14, C_REC); text7C(cx0 - 25, 5, "MUTED", C_DARK); }
 	}
 	// Top-mid (19..103): Left context telemetry (waveform+filter / structure / WT / mod / EFX) + Right 4x5 2D compass minimap
 	drawContext(0, 19, TOPW, 84);
 	rect(0, 104, TOPW, 1, C_LINE);
-	// Lower half (105..216): 8-track x 16-step live timeline (32 steps when any track is longer than 16) with white playhead + right-edge TCOL peak meters
+	// Lower half (105..216): 8-track x 16-step live timeline (32 steps when any track is longer than 16) with accent playhead + velocity-height hits
 	int NV = 16;
 	for (int t = 0; t < NTRK; t++) if (engTrackLen(t) > 16) NV = 32;
 	int CW = 16 * CELL_W / NV;
 	for (int t = 0; t < NTRK; t++) {
 		int y = ROW_Y + t * ROW_H, sel = t == gTrk, mut = engSilent(t), len = engTrackLen(t);
 		u32 c = TCOL[t];
-		rect(0, y, 46, ROW_H - 1, sel ? C_ELEV : C_BG);
-		rect(2, y + 1, 3, ROW_H - 3, (gSolo >> t) & 1 ? C_SOLO : engMutedGlob(t) ? C_AMBER : mut ? 0xFF6A40 : c);
+		if (sel) rect(0, y, TOPW, ROW_H - 1, C_ROWSH);
+		rect(2, y + 1, 2, ROW_H - 3, (gSolo >> t) & 1 ? C_SOLO : engMutedGlob(t) ? C_AMBER : mut ? C_REC : c);
+		char tn[2] = {(char)('1' + t), 0};
+		text7(5, y + 3, tn, mut ? C_DIM : c);
 		char nm[8]; int k = 0; for (; gSong.name[t][k] && k < 5; k++) nm[k] = gSong.name[t][k]; nm[k] = 0;
-		text7(8, y + 3, nm, sel ? C_WHITE : C_DIM);
-		if (mut) rect(7, y + 6, slen(nm) * 7 + 1, 1, sel ? C_WHITE : C_DIM);   // muted: struck through (readable, and not colour alone)
+		textFitC(30, y + 3, 35, nm, mut ? C_DIM : sel ? C_WHITE : C_TEXT);
+		if (mut) rect(13, y + 6, 33, 1, C_DIM);   // muted: struck through (readable, and not colour alone)
 		int ps = gPlaying ? gPlayStep[t] : 0;
 		if (sel && gEdit >= 0) ps = gEdit;
 		int base = len > NV ? (ps / NV) * NV : 0;
 		const Step* st = gSong.pat[gSong.curPat].s[t];
 		for (int i = 0; i < NV; i++) {
 			int si = base + i, x = GRID_X + i * CW, cw = CW - 1, ch = ROW_H - 1;
-			if (si >= len) { rect(x, y, cw, ch, 0x0B0E13); continue; }
-			u32 bg = stepTint(0x12161E, i);
+			if (si >= len) { rect(x, y, cw, ch, C_BG); continue; }
+			u32 bg = stepTint(C_ROWSH, i);
 			int head = gPlaying && gPlayStep[t] == si;
-			if (head) bg = mix(bg, C_WHITE, 0.12f);
-			rect(x, y, cw, ch, bg);
+			if (cw >= 8) { rect(x + 1, y + ch, cw - 2, 1, C_SHAD); rrect(x, y, cw, ch, bg); }
+			else rect(x, y, cw, ch, bg);
 			const Step* s = &st[si];
 			if (s->on) {
 				float vv = (float)s->vel / 127.f; int nx = (int)((float)s->nudge * (float)CW / 266.f);
-				u32 fc = mut ? mix(bg, c, 0.25f) : mix(bg, c, 0.45f + 0.55f * vv);
-				if (CW >= 16) rrect(x + 2 + nx, y + 2, cw - 4, ch - 4, fc); else rect(x + 1 + nx, y + 2, cw - 2, ch - 4, fc);
+				int vh = 3 + (int)(vv * (float)(ch - 3));
+				u32 fc = mut ? mix(bg, c, 0.28f) : c;
+				int fx = x + 1 + nx, fw = cw - 2;
+				if (fx < x) fx = x;
+				if (fx + fw > x + cw) fw = x + cw - fx;
+				if (fw > 0) rect(fx, y + ch - vh, fw, vh, fc);
 				int lk = engStepHasLocks(gSong.curPat, t, si); for (int q = 0; q < NL; q++) lk |= s->lock[q] != 0;
-				if (lk) rect(x + cw - (CW >= 16 ? 6 : 4) + nx, y + 3, 3, 3, C_DARK);
-				if (s->ratchet > 1) for (int r = 0; r < s->ratchet && r < (CW >= 16 ? 4 : 2); r++) rect(x + (CW >= 16 ? 4 : 2) + nx + r * 3, y + ch - 4, 2, 1, C_DARK);
-				if (s->chance > 100) rect(x + 1 + nx, y + ch - 3, cw - 2, 1, C_AMBER);
+				if (lk) rect(x + cw - (CW >= 16 ? 5 : 4) + nx, y + 2, 3, 3, C_WHITE);
+				if (s->ratchet > 1) for (int r = 0; r < s->ratchet && r < (CW >= 16 ? 4 : 2); r++) rect(x + (CW >= 16 ? 3 : 2) + nx + r * 3, y + ch - 3, 2, 1, C_DARK);
+				if (s->chance > 100) rect(x + 1 + nx, y + ch - 2, cw - 2, 1, C_AMBER);
 				if (s->note && CW >= 16) { char nn[6]; pitchName(t, s->note, nn); int q = 0; while (nn[q] && !(nn[q] >= '0' && nn[q] <= '9') && nn[q] != '-') q++; nn[q] = 0; text7C(x + cw / 2 + nx, y + 3, nn, C_DARK);
 					if (s->slide) rect(x - 2, y + ch / 2, 4, 1, C_WHITE); }
 				if (s->slide && CW < 16) rect(x - 2, y + ch / 2, 4, 1, C_WHITE);
 			}
-			if (head) rect(x, y, 2, ch, C_WHITE);
-			if (head && sel) frame(x, y, cw, ch, C_WHITE);
-			if (sel && si == gEdit) frame(x, y, cw, ch, C_AMBER);
+			if (head) frame(x, y, cw, ch, C_AMBER);
+			if (sel && si == gEdit) frame(x, y, cw, ch, C_WHITE);
 		}
 		if (len > NV) { char pg[4] = {(char)('1' + base / NV), '/', (char)('0' + (len + NV - 1) / NV), 0}; text7(GRID_X + 16 * CELL_W + 2, y + 3, pg, C_DIM); }
-		{ int mx = TOPW - 6, mt = ROW_H - 3, mh = (int)(gLvl[t] * (float)mt); rect(mx, y + 1, 4, mt, 0x12161E); rect(mx, y + 1 + mt - mh, 4, mh, meterCol(gLvl[t], c)); }
+		{ int mx = TOPW - 6, mt = ROW_H - 3, mh = (int)(gLvl[t] * (float)mt); rect(mx, y + 1, 4, mt, C_BG); rect(mx, y + 1 + mt - mh, 4, mh, meterCol(gLvl[t], c)); }
 	}
 	// footer (218..239): live parameter help / toast / Syrup key-hint pills + compact master scope
-	int fy = 218; rect(0, 217, TOPW, 1, C_LINE); rect(0, fy, TOPW, SCRH - fy, C_PANEL);
-	if (gNote1) { text7N(5, fy + 2, gNote1, 44, 0xFF453A); text7N(5, fy + 12, gNote2, 44, C_TEXT); }
+	int fy = 218; rect(0, 217, TOPW, 1, C_LINE); texRect(0, fy, TOPW, SCRH - fy, SP_TEX_PANEL_PAL);
+	if (gNote1) { text7N(5, fy + 2, gNote1, 44, C_REC); text7N(5, fy + 12, gNote2, 44, C_TEXT); }
 	else if (gToastT > 0) { text7N(5, fy + 2, gToast, 44, C_AMBER); }
 	if (!gNote1 && !cockFooter(fy)) {
 		if (gSel >= 0) {
@@ -641,8 +789,8 @@ static void drawTop(u32* top) {
 		else { if (gToastT <= 0) { char l[48]; mm_str(l, 48, gSong.name[gTrk], " - ", gEdit >= 0 ? "STEP EDIT" : PG_NAME[gPage]); text7(5, fy + 2, l, C_AMBER); }
 			int px = 5; pill(px, fy + 11, "B", "BACK", C_CYAN); px += drawPillW("B", "BACK"); pill(px, fy + 11, "SEL", "MENU", C_GREEN); }
 	}
-	{   // compact live master scope on the right
-		int x0 = 326, y0 = 220, w = 70, h = 18; rrect(x0, y0, w, h, C_BG); rframe(x0, y0, w, h, C_LINE); rect(x0 + 1, y0 + h / 2, w - 2, 1, C_ELEV);
+	{   // compact live master scope on the right (recessed smoked-acrylic Braun window)
+		int x0 = 326, y0 = 220, w = 70, h = 18; rect(x0, y0, w, h, 0x151412); recessedFrame(x0, y0, w, h); rect(x0 + 1, y0 + h / 2, w - 2, 1, C_ROWSH);
 		int wp = gScopeW, py = -1;
 		for (int i = 0; i < w - 4; i++) {
 			float v = gScope[(wp - (w - 4) + i) & 255];
@@ -654,7 +802,7 @@ static void drawTop(u32* top) {
 		}
 	}
 	if (gMenu) {   // the menu is open: show contextual top-screen card
-		int x0 = 64, y0 = 50, w = 272, h = 92; dimRect(0, 19, TOPW, 192); rrect(x0, y0, w, h, 0x131822); rframe(x0, y0, w, h, C_AMBER);
+		int x0 = 64, y0 = 50, w = 272, h = 92; dimRect(0, 19, TOPW, 192); srect(x0, y0, w, h, C_BG); rframe(x0, y0, w, h, C_AMBER);
 		if (gMenu == 7 || gMenu == 8) {
 			text7C(x0 + w / 2, y0 + 10, "SD LIBRARY", C_AMBER);
 			textC(x0 + w / 2, y0 + 26, "PATCH / KIT / PAT / EFX", C_WHITE);
@@ -662,7 +810,7 @@ static void drawTop(u32* top) {
 			text7C(x0 + w / 2, y0 + 64, "SAVED UNDER /3DS/BUTTER/", C_DIM);
 			text7C(x0 + w / 2, y0 + 78, "SELECT+L UNDOES ANY LOAD", C_DIM);
 		} else {
-			text7C(x0 + w / 2, y0 + 10, "SESSION", C_DIM); text(x0 + w / 2 - slen(gSong.title[0] ? gSong.title : "UNTITLED") * 4, y0 + 26, gSong.title[0] ? gSong.title : "UNTITLED", C_WHITE);
+			text7C(x0 + w / 2, y0 + 10, "SESSION", C_DIM); textC(x0 + w / 2, y0 + 26, gSong.title[0] ? gSong.title : "UNTITLED", C_WHITE);
 			char l[40], a[6]; if (gSong.slot) { mm_itoa(gSong.slot, a); mm_str(l, 40, "SLOT ", a, 0); } else mm_str(l, 40, "NOT SAVED TO A SLOT YET", 0, 0); text7C(x0 + w / 2, y0 + 48, l, C_TEXT);
 			text7C(x0 + w / 2, y0 + 64, "(IT ALSO SAVES ITSELF AS YOU GO)", C_DIM);
 			mm_itoa((int)engBpm(), a); mm_str(l, 40, a, " BPM", 0); text7C(x0 + w / 2, y0 + 78, l, C_DIM);
@@ -670,9 +818,17 @@ static void drawTop(u32* top) {
 	}
 	{ int cb = engCountBeat(); if (cb > 0) {   // the count-in, big over the grid
 		char cn[4]; mm_itoa(cb, cn); int x0 = 150, y0 = 60, w = 100, h = 48;
-		rrect(x0, y0, w, h, 0x5A1C1C); rframe(x0, y0, w, h, C_REC); text7C(x0 + w / 2, y0 + 8, "COUNT-IN", C_WHITE);
-		for (int k = 0; k < 4; k++) { int bx = x0 + 14 + k * 19; rect(bx, y0 + 24, 15, 15, 4 - k <= cb ? C_REC : 0x3A1414); }
+		srect(x0, y0, w, h, 0x3A1712); rframe(x0, y0, w, h, C_REC); text7C(x0 + w / 2, y0 + 8, "COUNT-IN", C_WHITE);
+		for (int k = 0; k < 4; k++) { int bx = x0 + 14 + k * 19; rect(bx, y0 + 24, 15, 15, 4 - k <= cb ? C_REC : 0x26120E); }
 		text7C(x0 + w / 2, y0 + 28, cn, C_WHITE); } }
+	if (gValOvrT > 0 && !gMenu && engCountBeat() <= 0) {   // Rule 7: centred semi-transparent value overlay on TOP screen
+		int w = 152, h = 60, x0 = (TOPW - w) / 2, y0 = (SCRH - h) / 2;
+		rect(x0 + 2, y0 + h, w - 4, 2, C_SHAD);
+		blendDarkRect(x0 + 1, y0 + 1, w - 2, h - 2);
+		rframe(x0, y0, w, h, gValOvrCol);
+		textFitC(x0 + w / 2, y0 + 10, w - 16, gValOvrNm, C_TEXT);
+		text2xC(x0 + w / 2, y0 + 28, gValOvrVal, C_WHITE, w - 14);
+	}
 }
 
 // ---------------------------------------------------------------- kits and beats (KITS page)
@@ -790,7 +946,7 @@ static void drawSong(void) {
 	}
 	for (int i = 0; i < 16; i++) {
 		int x = (i % 8) * 40 + 1, y = SC_Y2 + (i / 8) * 26, here = S->songOn && gPlaying && i == gSongIdx;
-		if (i >= S->chainN) { rect(x, y, 38, 24, 0x12161E); if (i == S->chainN) text7C(x + 19, y + 9, "+", C_DIM); continue; }
+		if (i >= S->chainN) { rect(x, y, 38, 24, C_BG); if (i == S->chainN) text7C(x + 19, y + 9, "+", C_DIM); continue; }
 		rect(x, y, 38, 24, here ? mix(C_PANEL, C_AMBER, 0.4f) : C_PANEL); frame(x, y, 38, 24, here ? C_WHITE : C_LINE);
 		char a[8], b2[8]; mm_itoa(S->chainPat[i] % NPAT + 1, a); char p[8]; mm_str(p, 8, "P", a, 0); text7C(x + 19, y + 3, p, C_TEXT);
 		int bars = S->chainRep[i] + 1; mm_itoa(bars, b2); char bb[10]; mm_str(bb, 10, "x", b2, 0); text7C(x + 19, y + 14, bb, C_DIM);
@@ -1048,14 +1204,14 @@ static void drawPads(void) {
 	mm_str(vb[0], 12, gRec ? "ON" : "OFF", 0, 0); mm_str(vb[1], 12, gRpt ? "ON" : "OFF", 0, 0); mm_str(vb[2], 12, TC_NAMES[gSong.tc], 0, 0);
 	{ int k = mm_itoa(gSong.tcStrength, vb[3]); vb[3][k++] = '%'; vb[3][k] = 0; }
 	for (int b = 0; b < 4; b++) { int x = b * 80 + 1, on = (b == 0 && gRec) || (b == 1 && gRpt);
-		u32 fc = on ? (b == 0 ? 0x5A1C1C : mix(C_PANEL, C_AMBER, 0.4f)) : C_PANEL;
+		u32 fc = on ? (b == 0 ? 0x3A1712 : mix(C_BTN, C_AMBER, 0.35f)) : C_BTN;
 		rect(x, PB_Y, 78, SCRH - PB_Y - 1, fc); frame(x, PB_Y, 78, SCRH - PB_Y - 1, b == 0 && gRec ? 0xEF4444 : C_AMBER);
 		char l[24]; mm_str(l, 24, BB[b], " ", vb[b]); text7C(x + 39, PB_Y + 11, l, C_TEXT); }
 }
 
 // ---------------------------------------------------------------- input
 static void closeStep(void);
-static void selectTrack(int t) { gTrk = (t + NTRK) % NTRK; gStepPg = 0; closeStep(); }
+static void selectTrack(int t) { gTrk = (t + NTRK) % NTRK; gStepPg = 0; gValOvrT = 0; closeStep(); }
 static float gScrollKeep;
 static void openStep(int i) {
 	Step* s = &gSong.pat[gSong.curPat].s[gTrk][i]; if (!s->on) { s->on = 1; if (!s->vel) s->vel = 100; if (!s->ratchet) s->ratchet = 1; }
@@ -1460,6 +1616,7 @@ void uiMenu(void);
 #define LIST_N 8   // slots shown at a time (the list scrolls)
 static void menuOpen(int m) {
 	gMenu = m;
+	gValOvrT = 0;
 	gMenuSel = (m == MN_MAIN || m == MN_EXP || m == MN_WAV || m == MN_LIB) ? 0 : m == MN_LIBTAG ? (gLibTagFilter >= 0 ? gLibTagFilter : libDefaultTag(gTrk)) : (gSong.slot ? gSong.slot - 1 : 0);
 	gMenuConfirm = -1;
 	gLibDelConfirm = -1;
@@ -1661,12 +1818,13 @@ static void drawArrow(int cx, int cy, int up, u32 c) { for (int r = 0; r < 12; r
 static void drawMenuSide(void) {   // UP, OK, DOWN on the right
 	static const int Y[3] = {RU_Y, RO_Y, RD_Y}, H[3] = {RU_H, RO_H, RD_H};
 	for (int b = 0; b < 3; b++) {
-		rect(RC_X, Y[b], RC_W, H[b], b == 1 ? mix(C_PANEL, C_AMBER, 0.3f) : C_PANEL); frame(RC_X, Y[b], RC_W, H[b], b == 1 ? C_AMBER : C_LINE);
+		srect(RC_X, Y[b], RC_W, H[b], C_BTN); rframe(RC_X, Y[b], RC_W, H[b], b == 1 ? C_AMBER : C_BTNE);
+		if (b == 1) rect(RC_X + 1, Y[b] + H[b] - 3, RC_W - 2, 2, C_AMBER);
 		if (b == 1) text7C(RC_X + RC_W / 2, Y[b] + H[b] / 2 - 3, "OK", C_WHITE); else drawArrow(RC_X + RC_W / 2, Y[b] + H[b] / 2, b == 0, C_TEXT);
 	}
 }
 static void drawMenu(u32* bot) { (void)bot;
-	rect(0, 0, BOTW, SCRH, 0x131822);
+	texRect(0, 0, BOTW, SCRH, SP_TEX_PANEL_PAL);
 	drawMenuSide();
 	if (gMenu == MN_MAIN) {
 		text7C(MB_X + MB_W / 2, 10, "BUTTER", C_AMBER);
@@ -1675,8 +1833,9 @@ static void drawMenu(u32* bot) { (void)bot;
 		text7C(MB_X + MB_W / 2, 21, t, C_DIM);
 		for (int i = 0; i < MN_N; i++) {
 			int y = MB_Y + i * (MB_H + 2), sel = i == gMenuSel, conf = i == gMenuConfirm;
-			u32 bg = conf ? 0x5A1C1C : sel ? mix(C_PANEL, C_AMBER, 0.45f) : C_PANEL;
-			rect(MB_X, y, MB_W, MB_H, bg); frame(MB_X, y, MB_W, MB_H, sel ? C_AMBER : C_LINE);
+			u32 bg = conf ? 0x3A1712 : C_BTN;
+			srect(MB_X, y, MB_W, MB_H, bg); rframe(MB_X, y, MB_W, MB_H, conf ? C_REC : C_BTNE);
+			if (sel) rect(MB_X + 1, y + MB_H - 3, MB_W - 2, 2, C_AMBER);
 			const char* l = MENU_N[i]; char b[32];
 			if (i == 2 && gSong.slot) { char n[4] = {(char)('0' + gSong.slot / 10), (char)('0' + gSong.slot % 10), 0}; mm_str(b, 32, "SAVE TO ", n, 0); l = b; }
 			if (conf) l = i == 1 ? "TAP AGAIN: START OVER" : "TAP AGAIN: QUIT";
@@ -1717,7 +1876,7 @@ static void drawMenu(u32* bot) { (void)bot;
 				int ty = 24, th = LIST_N * 23 - 2, bh = th * LIST_N / gWavN;
 				if (bh < 12) bh = 12;
 				int by = ty + (th - bh) * gMenuTop / (gWavN - LIST_N);
-				rect(MB_X + MB_W - 3, ty, 3, th, 0x1E2532); rect(MB_X + MB_W - 3, by, 3, bh, C_AMBER);
+				rect(MB_X + MB_W - 3, ty, 3, th, C_BG); rect(MB_X + MB_W - 3, by, 3, bh, C_AMBER);
 			}
 		}
 		rect(MB_X, SCRH - 24, 96, 20, C_PANEL); frame(MB_X, SCRH - 24, 96, 20, C_LINE); text7C(MB_X + 48, SCRH - 18, "BACK (B)", C_TEXT);
@@ -1761,9 +1920,10 @@ static void drawMenu(u32* bot) { (void)bot;
 				if (vi >= gLibViewN) break;
 				int raw = gLibMap[vi];
 				int x = MB_X, y = 44 + r * 23, w = MB_W - 6, sel = (vi == gMenuSel), conf = (vi == gLibDelConfirm);
-				u32 bg = conf ? 0x5A1C1C : sel ? mix(C_PANEL, C_AMBER, 0.45f) : C_PANEL;
-				rect(x, y, w, 21, bg);
-				frame(x, y, w, 21, conf ? C_REC : sel ? C_AMBER : C_LINE);
+				u32 bg = conf ? 0x3A1712 : C_BTN;
+				srect(x, y, w, 21, bg);
+				rframe(x, y, w, 21, conf ? C_REC : C_BTNE);
+				if (sel) rect(x + 1, y + 18, w - 2, 2, C_AMBER);
 				if (gLibKind == LIB_PATCH) {
 					int tg = gLibTags[raw] % NPTAG;
 					rrect(x + 3, y + 3, 28, 15, TCOL[tg]);
@@ -1777,7 +1937,7 @@ static void drawMenu(u32* bot) { (void)bot;
 				int ty = 44, th = LIST_LIB * 23 - 2, bh = th * LIST_LIB / gLibViewN;
 				if (bh < 12) bh = 12;
 				int by = ty + (th - bh) * gMenuTop / (gLibViewN - LIST_LIB);
-				rect(MB_X + MB_W - 3, ty, 3, th, 0x1E2532);
+				rect(MB_X + MB_W - 3, ty, 3, th, C_BG);
 				rect(MB_X + MB_W - 3, by, 3, bh, C_AMBER);
 			}
 		}
@@ -1793,7 +1953,7 @@ static void drawMenu(u32* bot) { (void)bot;
 		rrect(MB_X + 68, 212, 122, 22, mix(C_PANEL, C_AMBER, 0.35f));
 		rframe(MB_X + 68, 212, 122, 22, C_AMBER);
 		textFitC(MB_X + 129, 219, 114, sv, C_WHITE);
-		rrect(MB_X + 194, 212, 68, 22, gLibDelConfirm >= 0 ? 0x5A1C1C : C_PANEL);
+		srect(MB_X + 194, 212, 68, 22, gLibDelConfirm >= 0 ? 0x3A1712 : C_BTN);
 		rframe(MB_X + 194, 212, 68, 22, gLibViewN > 0 ? C_REC : C_LINE);
 		text7C(MB_X + 228, 219, gLibDelConfirm >= 0 ? "SURE?" : "DEL", gLibViewN > 0 ? C_WHITE : C_DIM);
 		return;
@@ -1820,13 +1980,14 @@ static void drawMenu(u32* bot) { (void)bot;
 	for (int r = 0; r < LIST_N; r++) {
 		int i = gMenuTop + r; if (i >= NSESS) break;
 		int k = i + 1, x = MB_X, y = 24 + r * 23, w = MB_W - 6, sel = i == gMenuSel, conf = i == gMenuConfirm, cur = k == gSong.slot;
-		u32 bg = conf ? 0x5A1C1C : sel ? mix(C_PANEL, C_AMBER, 0.45f) : gSessHas[k] ? C_PANEL : 0x12161E;
-		rect(x, y, w, 21, bg); frame(x, y, w, 21, sel ? C_AMBER : cur ? 0x00E5FF : C_LINE);
+		u32 bg = conf ? 0x3A1712 : gSessHas[k] ? C_BTN : C_BG;
+		srect(x, y, w, 21, bg); rframe(x, y, w, 21, conf ? C_REC : cur ? C_CYAN : C_BTNE);
+		if (sel) rect(x + 1, y + 18, w - 2, 2, C_AMBER);
 		char n[24]; sessName(k, n); textN(x + 8, y + 7, n, 30, gSessHas[k] ? (sel || conf ? C_WHITE : C_TEXT) : C_DIM);
 		if (cur) text7(x + w - 40, y + 7, "NOW", 0x00E5FF);
 	}
 	{ int ty = 24, th = LIST_N * 23 - 2, bh = th * LIST_N / NSESS, by = ty + (th - bh) * gMenuTop / (NSESS - LIST_N);   // where the list is
-	  rect(MB_X + MB_W - 3, ty, 3, th, 0x1E2532); rect(MB_X + MB_W - 3, by, 3, bh, C_AMBER); }
+	  rect(MB_X + MB_W - 3, ty, 3, th, C_BG); rect(MB_X + MB_W - 3, by, 3, bh, C_AMBER); }
 	rect(MB_X, SCRH - 24, 96, 20, C_PANEL); frame(MB_X, SCRH - 24, 96, 20, C_LINE); text7C(MB_X + 48, SCRH - 18, "BACK (B)", C_TEXT);
 	if (gMenu == MN_LOAD) {
 		int dx = MB_X + 102, dw = MB_W - 102;
@@ -1857,6 +2018,7 @@ int uiUpdate(const UiIn* in) {
 	// hit flashes
 	for (int t = 0; t < NTRK; t++) { if (gHitFlash[t]) { gFlash[t] = 1; gHitFlash[t] = 0; } else gFlash[t] -= dt * 5.f; if (gFlash[t] < 0) gFlash[t] = 0; }
 	if (gToastT > 0) gToastT -= dt;
+	if (gValOvrT > 0) { gValOvrT -= dt; if (gValOvrT < 0) gValOvrT = 0; }
 	if (!gScrollDrag) { float k = dt * 14.f; if (k > 1) k = 1; gScroll += (gScrollT - gScroll) * k; if (gScroll - gScrollT < 0.01f && gScrollT - gScroll < 0.01f) gScroll = gScrollT; }
 	if (stripPage()) { int pg = stripPg((int)((gScrollDrag ? gScroll : gScrollT) / 8.f + 0.5f)); gPage = pg == PG_STEP ? PG_TONE : pg; }
 	if (gEdit >= 0) stepToVals();

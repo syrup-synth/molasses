@@ -43,7 +43,7 @@ static void dragXY(int x0, int y0, int x1, int y1) {
 	for (int k = 1; k <= 10; k++) { in.tx = x0 + (x1 - x0) * k / 10; in.ty = y0 + (y1 - y0) * k / 10; step(1); }
 	in.touch = 0; step(1);
 }
-#define ROW(r) tap(16, (r) * 42 + 21, 2)
+#define ROW(r) tap(16, 24 + (r) * 33 + 16, 2)
 #define COL(c) tap(34 + (c) * 57 + 28, 10, 2)
 #define JUMP(r, c) do { ROW(r); COL(c); step(4); } while (0)
 static void sub(int k, int n) { int pw = 286 / n; tap(34 + k * pw + pw / 2, 230, 2); step(2); }   // the page slider, along the bottom
@@ -55,6 +55,12 @@ int main(int argc, char** argv) {
 	engInit(32728); uiInit(); const char* sc = argv[2];
 	press(K_X); step(40);   // Syrup DEVICE: X plays
 	if (!gPlaying) { fprintf(stderr, "X did not start playback\n"); return 1; }
+	if (!strcmp(sc, "snd")) {
+		tap(16, 10, 2);   // corner Play/Pause button toggles playback
+		if (gPlaying) { fprintf(stderr, "corner pause button did not stop playback\n"); return 1; }
+		tap(16, 10, 2);
+		if (!gPlaying) { fprintf(stderr, "corner play button did not resume playback\n"); return 1; }
+	}
 
 	if (!strcmp(sc, "snd")) {
 		JUMP(0, 0);   // SND > STRUC

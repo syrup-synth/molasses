@@ -394,7 +394,8 @@ static int gBrowse, gBrowseSel;
 
 // ---- geometry constants (Bottom 320x240)
 #define RAIL_W 34
-#define RAIL_RH 42
+#define RAIL_Y0 24
+#define RAIL_RH 33
 #define TOP_H 22
 #define VP_X 34
 #define VP_Y 22
@@ -428,6 +429,7 @@ static void winJump(int col, int row) {
 	gWin.dragSlot = -1;
 	gWin.funcOpen = 0;
 	gWin.pickOpen = 0;
+	gValOvrT = 0;
 	gCock = 1;
 	gBrowse = 0;
 }
@@ -663,6 +665,13 @@ static int cSlotBipolar(const Slot* s) {
 	return 0;
 }
 
+static void cFmt(const Slot* s, char* o);
+static void cSlotShowOvr(const Slot* s) {
+	if (!s || !s->v) return;
+	char ov[16];
+	cFmt(s, ov);
+	valOvrShow(s->name, ov, TCOL[gTrk]);
+}
 static void cSlotSet(const Slot* s, float v) {
 	if (s->kind == 32) {
 		v = v < 0 ? 0 : v > 1 ? 1 : v;
@@ -683,24 +692,28 @@ static void cSlotSet(const Slot* s, float v) {
 			gTiltAmt = v;
 		}
 		__sync_synchronize();
+		cSlotShowOvr(s);
 		return;
 	}
 	if (s->kind == 31) {
 		v = v < 0 ? 0 : v > 1 ? 1 : v;
-		if (s->idx == OPT_RVLC) { gSong.opt[s->idx] = (u8)(int)(v * 100.f + 0.5f); gChanged = 1; return; }
+		if (s->idx == OPT_RVLC) { gSong.opt[s->idx] = (u8)(int)(v * 100.f + 0.5f); gChanged = 1; cSlotShowOvr(s); return; }
 		if (s->idx == OPT_MUTE) {
 			gSong.opt[OPT_MUTE] = (u8)((gSong.opt[OPT_MUTE] & ~1u) | (v >= 0.5f ? 1u : 0u));
 			gChanged = 1;
+			cSlotShowOvr(s);
 			return;
 		}
 		if (s->idx == OPT_RVMUTE) {
 			gSong.opt[OPT_MUTE] = (u8)((gSong.opt[OPT_MUTE] & ~2u) | (v >= 0.5f ? 2u : 0u));
 			gChanged = 1;
+			cSlotShowOvr(s);
 			return;
 		}
 		int n = s->steps > 1 ? s->steps : 2;
 		gSong.opt[s->idx] = (u8)(int)(v * (float)(n - 1) + 0.5f);
 		gChanged = 1;
+		cSlotShowOvr(s);
 		return;
 	}
 	if (s->kind == 33) {
@@ -708,6 +721,7 @@ static void cSlotSet(const Slot* s, float v) {
 		if (s->idx == 0) gSong.tc = (u8)(int)(v * (float)(NTC - 1) + 0.5f);
 		else gSong.tcStrength = (u8)(int)(v * 100.f + 0.5f);
 		gChanged = 1;
+		cSlotShowOvr(s);
 		return;
 	}
 	if (s->kind == 0 && s->idx == P_STRUCT) {
@@ -718,10 +732,12 @@ static void cSlotSet(const Slot* s, float v) {
 			gChanged = 1;
 			if (!gPlaying) engAudition(gTrk, 0.85f);
 		}
+		cSlotShowOvr(s);
 		return;
 	}
 	slotSet(s, v);
 	if (s->kind == 9) __sync_synchronize();
+	cSlotShowOvr(s);
 }
 
 static void cFmt(const Slot* s, char* o) {
@@ -932,6 +948,7 @@ static const int BR_PG[NBR] = {PG_KITS, PG_SONG, PG_PADS, PG_XY, PG_LINK, -1, -3
 
 static void browseOpen(int i) {
 	gBrowse = 0;
+	gValOvrT = 0;
 	cockReset();
 	if (BR_PG[i] == -1) { menuOpen(MN_MAIN); return; }
 	if (BR_PG[i] == -2) { menuOpen(MN_EXP); return; }
@@ -1024,21 +1041,34 @@ static void gateWake(const UiSlot* us) {   // touching a sleeping control: switc
 	if (g.msg) toast(g.msg, 0);
 }
 
+// Braun Regie 510 / Atelier silk-screened 11-point radial graduation ticks (radius 24 px, -135..+135 deg, zero trig at runtime)
+static void drawKnobTicks(int cx, int cy, int bip, int off) {
+	static const s8 DX[11] = {-17, -22, -24, -22, -14,   0,  14,  22,  24,  22,  17};
+	static const s8 DY[11] = { 17,  10,   0, -10, -20, -24, -20, -10,   0,  10,  17};
+	u32 base = off ? C_LINE : 0x6C6860;
+	u32 stop = off ? C_LINE : C_DIM;
+	for (int k = 0; k < 11; k++) {
+		int px = cx + DX[k], py = cy + DY[k];
+		if (k == 5 && bip && !off) rect(px, py - 1, 1, 2, C_TEXT);   // crisp 12-o'clock bipolar centre detent
+		else if (k == 0 || k == 10) rect(px, py, 2, 1, stop);        // min/max stop marks
+		else pset(px, py, base);
+	}
+}
+
 static void drawCtrlCell(int x, int y, int w, int h, const UiSlot* us, int slotIdx, int compact) {
 	if (slotIdx >= 0 && slotIdx < 16) { gCellR[slotIdx].x = (short)x; gCellR[slotIdx].y = (short)y; gCellR[slotIdx].w = (short)w; gCellR[slotIdx].h = (short)h; gCellR[slotIdx].horiz = (short)compact; }
 	if (us->dom == DOM_NONE) return;
 	Slot s = wMakeSlot(us, slotIdx);
 	int sel = (gWin.focusSlot == slotIdx);
 	int drag = (gWin.dragSlot == slotIdx && (gTouchKind == 51 || gTouchKind == 52));
-	u32 col = slotAccent(&s);
-	u32 bg = drag ? 0x1B2230 : sel ? 0x151B26 : C_PANEL;
-	rrect(x + 1, y + 1, w - 2, h - 2, bg);
-	rframe(x + 1, y + 1, w - 2, h - 2, drag ? C_WHITE : (s.kind == 9 && s.locked) ? C_AMBER : sel ? C_AMBER : C_LINE);
+	u32 tc = TCOL[gTrk];
+	if (drag) rrect(x + 2, y + 2, w - 4, h - 4, C_ROWSH);
+	if (s.kind == 9 && s.locked) rframe(x + 2, y + 2, w - 4, h - 4, C_AMBER);
 
 	if (s.kind == 30) {
-		u32 bc = (s.idx >= A_SMP1 && s.idx <= A_SMP4 && engSampleState() >= 0 && engSampleState() < 100) ? 0x5A1C1C : C_ELEV;
-		rrect(x + 4, y + 4, w - 8, h - 8, bc);
-		rframe(x + 4, y + 4, w - 8, h - 8, C_AMBER);
+		u32 bc = (s.idx >= A_SMP1 && s.idx <= A_SMP4 && engSampleState() >= 0 && engSampleState() < 100) ? 0x3A1712 : C_BTN;
+		srect(x + 4, y + 4, w - 8, h - 8, bc);
+		rframe(x + 4, y + 4, w - 8, h - 8, sel ? C_AMBER : C_BTNE);
 		textFitC(x + w / 2, y + h / 2 - 4, w - 12, s.name, C_WHITE);
 		return;
 	}
@@ -1046,88 +1076,108 @@ static void drawCtrlCell(int x, int y, int w, int h, const UiSlot* us, int slotI
 
 	char val[16];
 	cFmt(&s, val);
-	int bip = cSlotBipolar(&s);
 	int hasLk = (s.kind == 0 && s.idx < NP && engParamHasLocks(gSong.curPat, gTrk, s.idx));
 	SlotGate gt;
 	int off = gateOff(us, &gt);   // asleep: grey, and the knob says why
-	if (off) col = 0x4A5468;
 
-	// header label
-	if (s.kind == 9 && s.locked) {
-		rrect(x + 4, y + 3, w - 8, 11, C_WHITE);
-		textFitC(x + w / 2, y + 5, w - 10, s.name, C_DARK);
-	} else {
-		textFitC(x + w / 2, y + (compact ? 3 : 5), w - 10, s.name, sel ? C_AMBER : C_DIM);
-	}
-	if (hasLk) rect(x + 4, y + 4, 3, 3, C_AMBER);
+	// header label: white label box inside the control area (Rule 3)
+	int ly = y + (compact ? 3 : 5);
+	lbox(x + w / 2, ly, w - 6, s.name, 0);
+	if (hasLk || (s.kind == 9 && s.locked)) rect(x + 4, ly + 1, 3, 3, C_AMBER);
 
 	float v = *s.v;
 	if (v < 0) v = 0;
 	if (v > 1) v = 1;
 
 	if (us->kind == UI_BTN) {
-		int by = y + (compact ? 14 : 22);
+		int by = y + (compact ? 15 : 22);
 		int bh = h - (compact ? 18 : 30);
 		if (bh < 16) bh = 16;
 		int active = (s.steps == 2 && v >= 0.5f) || (s.kind == 0 && s.idx == P_STRUCT && pstep(v, NSTRUCT) > 0)
 			|| (s.kind == 0 && s.idx == P_FTYPE && pstep(v, NFTYPE) > 0)
 			|| (s.kind == 32 && s.idx == 4 && gSnipOn);
 		int ck = chKind(&s), n = s.steps, cur = pstep(v, n > 1 ? n : 2);
-		if (ck == 1) {   // a few values: up / down arrows, the value between them
-			u32 up = cur < n - 1 ? C_WHITE : C_LINE, dn = cur > 0 ? C_WHITE : C_LINE;
+		if (ck == 1) {   // a few values: black up / down arrow buttons, white value box between them
+			u32 up = cur < n - 1 ? C_TEXT : C_LINE, dn = cur > 0 ? C_TEXT : C_LINE;
 			if (!compact && bh >= 54) {
-				int ah = 18, vy = by + ah + 2, vh = bh - 2 * ah - 4;
-				rrect(x + 4, by, w - 8, ah, C_ELEV); rframe(x + 4, by, w - 8, ah, C_LINE); tri(x + w / 2, by + ah / 2, 1, up);
-				rrect(x + 4, vy, w - 8, vh, mix(C_PANEL, col, 0.25f)); rframe(x + 4, vy, w - 8, vh, col);
-				textFitC(x + w / 2, vy + vh / 2 - 4, w - 12, val, C_WHITE);
-				rrect(x + 4, by + bh - ah, w - 8, ah, C_ELEV); rframe(x + 4, by + bh - ah, w - 8, ah, C_LINE); tri(x + w / 2, by + bh - ah / 2, 0, dn);
+				int ah = 17, vy = by + ah + 3, vh = bh - 2 * ah - 6;
+				if (vh < 13) vh = 13;
+				srect(x + 5, by, w - 10, ah, C_BTN); rframe(x + 5, by, w - 10, ah, C_BTNE); tri(x + w / 2, by + ah / 2, 1, up);
+				srect(x + 5, vy, w - 10, vh, off ? C_ROWSH : C_LBOX);
+				textFitC(x + w / 2, vy + vh / 2 - 4, w - 14, off ? gt.tag : val, off ? C_DIM : C_DARK);
+				srect(x + 5, by + bh - ah, w - 10, ah, C_BTN); rframe(x + 5, by + bh - ah, w - 10, ah, C_BTNE); tri(x + w / 2, by + bh - ah / 2, 0, dn);
 				gCellR[slotIdx & 15].horiz = 0;
-			} else {   // short cell: down on the left, up on the right
-				int aw = 18;
-				rrect(x + 4, by, aw, bh, C_ELEV); rframe(x + 4, by, aw, bh, C_LINE); tri(x + 4 + aw / 2, by + bh / 2, 0, dn);
-				rrect(x + w - 4 - aw, by, aw, bh, C_ELEV); rframe(x + w - 4 - aw, by, aw, bh, C_LINE); tri(x + w - 4 - aw / 2, by + bh / 2, 1, up);
-				textFitC(x + w / 2, by + bh / 2 - 4, w - 2 * aw - 12, val, C_WHITE);
+			} else {   // short cell: down on the left, white value in the middle, up on the right
+				int aw = 16;
+				srect(x + 4, by, aw, bh, C_BTN); rframe(x + 4, by, aw, bh, C_BTNE); tri(x + 4 + aw / 2, by + bh / 2, 0, dn);
+				srect(x + w - 4 - aw, by, aw, bh, C_BTN); rframe(x + w - 4 - aw, by, aw, bh, C_BTNE); tri(x + w - 4 - aw / 2, by + bh / 2, 1, up);
+				srect(x + 6 + aw, by + 2, w - 12 - 2 * aw, bh - 4, off ? C_ROWSH : C_LBOX);
+				textFitC(x + w / 2, by + bh / 2 - 4, w - 2 * aw - 14, off ? gt.tag : val, off ? C_DIM : C_DARK);
 				gCellR[slotIdx & 15].horiz = 1;
 			}
 			return;
 		}
-		rrect(x + 4, by, w - 8, bh, active ? mix(C_PANEL, col, 0.35f) : C_ELEV);
-		rframe(x + 4, by, w - 8, bh, active ? col : C_LINE);
-		textFitC(x + w / 2, by + bh / 2 - 4, w - 12, val, C_WHITE);
+		srect(x + 5, by, w - 10, bh, C_BTN);
+		rframe(x + 5, by, w - 10, bh, off ? C_LINE : active ? tc : C_BTNE);
+		if (active && !off) rect(x + 6, by + bh - 3, w - 12, 2, tc);
+		textFitC(x + w / 2, by + bh / 2 - 4, w - 14, off ? gt.tag : val, off ? C_DIM : C_WHITE);
 		if (ck == 2) {   // many values: the caret says "tap for the picker"
-			int dx = x + w - 12, dy = by + bh - 6;
+			int dx = x + w - 13, dy = by + bh - 7;
 			rect(dx, dy, 5, 1, C_DIM);
 			rect(dx + 1, dy + 1, 3, 1, C_DIM);
 			pset(dx + 2, dy + 2, C_DIM);
 		}
 		return;
 	}
-	if (us->kind == UI_HBAR || us->kind == UI_FADER) {   // a knob, its value inside; sized to its square
+	if (us->kind == UI_HBAR || us->kind == UI_FADER) {   // Rule 1: black knob, white value inside, track-colour pointer notch
 		int cx, cy, R;
-		if (compact) { R = (h - 16) / 2; if (R < 8) R = 8; cx = x + 6 + R; cy = y + 13 + R; }
-		else { int top = y + 15, bot = y + h - 4; R = (bot - top) / 2; if (R > (w - 12) / 2) R = (w - 12) / 2; if (R > 30) R = 30; if (R < 10) R = 10; cx = x + w / 2; cy = top + (bot - top) / 2; }
-		int th = R >= 20 ? 4 : 3, lit = (int)(v * 100.f + 0.5f);
-		int ro2 = R * R, ri2 = (R - th) * (R - th), rc2 = (R - th - 1) * (R - th - 1);
-		u32 ringOff = 0x2A3344, capC = drag ? 0x1E2635 : 0x141921;
-		for (int dy = -R; dy <= R; dy++) for (int dx = -R; dx <= R; dx++) {
-			int r2 = dx * dx + dy * dy;
-			if (r2 > ro2) continue;
-			if (r2 >= ri2) {
-				int ti = 16 + dx * 16 / R, tj = 16 + dy * 16 / R;
-				int a = gKA[tj < 0 ? 0 : tj > 32 ? 32 : tj][ti < 0 ? 0 : ti > 32 ? 32 : ti];
-				if (a < 0) continue;
-				int on = bip ? ((lit >= 50 && a >= 50 && a <= lit) || (lit < 50 && a <= 50 && a >= lit)) : a <= lit;
-				pset(cx + dx, cy + dy, on ? col : ringOff);
-			} else if (r2 <= rc2) pset(cx + dx, cy + dy, capC);
+		if (compact) {
+			R = (h - 18) / 2;
+			if (R < 8) R = 8;
+			if (R > 12) R = 12;
+			cx = x + 6 + R;
+			cy = y + 15 + R;
+		} else {
+			int top = y + 18, bot = y + h - 4;
+			R = (bot - top) / 2;
+			if (R > (w - 14) / 2) R = (w - 14) / 2;
+			if (R > 24) R = 24;
+			if (R < 10) R = 10;
+			cx = x + w / 2;
+			cy = top + (bot - top) / 2;
 		}
-		{   // the pointer: a notch through the ring
+		if (R == 24) {
+			blitSprite(cx - 24, cy - 24, SP_KNOB49_W, SP_KNOB49_H, SP_KNOB49_PX, SP_KNOB49_PAL);
+			drawKnobTicks(cx, cy, cSlotBipolar(&s), off);
+		} else if (R == 12) {
+			blitSprite(cx - 12, cy - 12, SP_KNOB25_W, SP_KNOB25_H, SP_KNOB25_PX, SP_KNOB25_PAL);
+		} else {
+			int ro2 = R * R, re2 = (R - 1) * (R - 1);
+			u32 edgeC = drag ? C_WHITE : off ? C_LINE : C_KNOBE;
+			for (int dy = -R; dy <= R + 1; dy++) for (int dx = -R; dx <= R; dx++) {
+				int r2 = dx * dx + dy * dy;
+				if (r2 > ro2) {
+					if (dy > 0 && dx * dx + (dy - 1) * (dy - 1) <= ro2) pset(cx + dx, cy + dy, C_SHAD);
+					continue;
+				}
+				pset(cx + dx, cy + dy, r2 > re2 ? edgeC : C_BTN);
+			}
+		}
+		{   // crisp inset pointer notch in current track's colour (or red during REC motion / dim when asleep)
+			u32 pcol = off ? C_LINE : (s.kind == 0 && gTouchKind == 51 && gWin.mPar == s.idx && gRec && gPlaying) ? C_REC : tc;
 			float an = -2.3562f + 4.7124f * v, sx = mm_sin(an), sy = -mm_sin(an + 1.5708f);
-			for (int k = R - th - 3; k <= R; k++) { int px = cx + (int)(sx * (float)k + (sx < 0 ? -0.5f : 0.5f)), py = cy + (int)(sy * (float)k + (sy < 0 ? -0.5f : 0.5f)); pset(px, py, C_WHITE); pset(px + 1, py, C_WHITE); pset(px, py + 1, C_WHITE); }
+			int k0 = R >= 16 ? R - 10 : R - 6, k1 = R >= 16 ? R - 6 : R - 4;
+			if (k0 < 2) k0 = 2;
+			for (int k = k0; k <= k1; k++) {
+				int px = cx + (int)(sx * (float)k + (sx < 0 ? -0.5f : 0.5f));
+				int py = cy + (int)(sy * (float)k + (sy < 0 ? -0.5f : 0.5f));
+				pset(px, py, pcol); pset(px + 1, py, pcol);
+			}
 		}
-		u32 vc = off ? C_DIM : sel || drag ? C_WHITE : C_TEXT;
+		u32 vc = off ? C_DIM : C_WHITE;
 		if (off) mm_str(val, sizeof(val), gt.tag, 0, 0);
 		if (compact) textFitC((cx + R + x + w) / 2 + 2, cy - 3, x + w - (cx + R) - 6, val, vc);
-		else if (R >= 16) textFitC(cx, cy - 3, 2 * (R - th) - 4, val, vc);
+		else if (R >= 16) textFitC(cx, cy - 3, 2 * R - 10, val, vc);
 		else textFitC(cx, cy + R + 2, w - 6, val, vc);
 		return;
 	}
@@ -1168,7 +1218,7 @@ static void drawViewStruc(const UiSub* sub, int by, int bh) {
 		Slot s = wMakeSlot(&us, slotIdx);
 		float v = s.v ? *s.v : 0.5f;
 		u32 col = (s.kind == 9) ? (s.locked ? C_WHITE : C_AMBER) : (gTouchKind == 53 && gWin.mPar == p && gRec && gPlaying) ? C_REC : st ? tc : C_DIM;
-		if (sel) rect(x + 1, fy, mw - 1, fh, 0x131924);
+		if (sel) rect(x + 1, fy, mw - 1, fh, C_ROWSH);
 		if (m > 0) rect(x, fy + 2, 1, fh - 4, C_LINE);
 		char nm[8];
 		const char* src = engMacroName(gTrk, m);
@@ -1176,20 +1226,25 @@ static void drawViewStruc(const UiSub* sub, int by, int bh) {
 		int k = 0;
 		for (; src[k] && k < 5; k++) nm[k] = src[k];
 		nm[k] = 0;
-		textFitC(x + mw / 2, fy + 3, mw - 2, nm, sel ? C_AMBER : st ? C_TEXT : C_DIM);
+		lbox(x + mw / 2, fy + 2, mw - 2, nm, 0);
 		if (engParamHasLocks(gSong.curPat, gTrk, p)) rect(x + 2, fy + 3, 3, 3, C_AMBER);
-		int tx = x + 6, ty = fy + 15, tw = mw - 12, th = fh - 32;
-		rect(tx, ty, tw, th, 0x0B0E13);
-		frame(tx, ty, tw, th, drag ? C_WHITE : sel ? col : C_LINE);
-		for (int q = 1; q <= 3; q++) rect(tx + 2, ty + th * q / 4, tw - 4, 1, 0x161D28);
-		int barH = (int)(v * (float)(th - 2));
-		if (barH > 0) rect(tx + 2, ty + th - 1 - barH, tw - 4, barH, mix(C_BG, col, st ? 0.72f : 0.25f));
-		int ky = ty + th - 4 - (int)(v * (float)(th - 8));
-		rrect(x + 4, ky - 3, mw - 8, 7, drag ? C_AMBER : C_WHITE);
-		rect(x + 6, ky, mw - 12, 1, C_DARK);
+		int tx = x + mw / 2 - 3, ty = fy + 16, tw = 6, th = fh - 34;
+		// Braun Audio 310 / Atelier calibrated 5-mark fader ruler ladder
+		for (int q = 0; q <= 4; q++) {
+			int ry = ty + 4 + (th - 8) * q / 4;
+			int len = (q == 0 || q == 2 || q == 4) ? 5 : 3;
+			u32 tc2 = (q == 2) ? C_DIM : C_KNOBE;
+			rect(tx - 2 - len, ry, len, 1, tc2);
+			rect(tx + tw + 2, ry, len, 1, tc2);
+		}
+		rect(tx, ty, tw, th, C_DARK);
+		recessedFrame(tx, ty, tw, th);
+		int ky = ty + th - 5 - (int)(v * (float)(th - 10));
+		blitSprite(x + 4, ky - 5, SP_CAP27_W, SP_CAP27_H, SP_CAP27_PX, SP_CAP27_PAL);
+		rect(x + 7, ky - 1, mw - 14, 2, drag ? C_AMBER : col);
 		char vl[8];
 		mm_itoa((int)(v * 100.f + 0.5f), vl);
-		textFitC(x + mw / 2, fy + fh - 12, mw - 2, vl, st ? C_WHITE : C_DIM);
+		lbox(x + mw / 2, fy + fh - 13, mw - 2, vl, 0);
 	}
 }
 
@@ -1313,9 +1368,9 @@ static void drawViewUsr(int by, int bh) {
 		for (int c = 0; c < 4; c++) {
 			int a = A[r * 4 + c];
 			int x = VP_X + c * cw + 2, y = ry + 14, w = cw - 4, h = rh - 18;
-			u32 bg = (r == 0 && st >= 0 && st < 100) ? 0x5A1C1C : C_ELEV;
+			u32 bg = (r == 0 && st >= 0 && st < 100) ? 0x3A1712 : C_BTN;
 			u32 br = r == 0 ? C_REC : r == 1 ? C_CYAN : C_AMBER;
-			rrect(x, y, w, h, bg);
+			srect(x, y, w, h, bg);
 			rframe(x, y, w, h, br);
 			text7C(x + w / 2, y + h / 2 - 4, ACT_N[a], C_WHITE);
 		}
@@ -1327,12 +1382,12 @@ static void drawViewSteps(int by, int bh) {
 	if (np < 1) np = 1;
 	int base = stepPgView() * 16 / spv * spv, pg = base / spv;
 	u32 tc = TCOL[gTrk];
-	// top strip (22 px): < PG 1/8 > | LEN | RATE | QTIZE | P-LOCK indicator
+	// top strip (26 px): < PG 1/8 > | LEN | RATE | QTIZE | P-LOCK indicator
 	int barH = 26;
-	rrect(VP_X + 2, by + 2, 22, barH - 4, C_ELEV); rframe(VP_X + 2, by + 2, 22, barH - 4, C_LINE); text7C(VP_X + 13, by + 9, "<", C_TEXT);
+	srect(VP_X + 3, by + 3, 21, barH - 5, C_BTN); rframe(VP_X + 3, by + 3, 21, barH - 5, C_BTNE); text7C(VP_X + 13, by + 9, "<", C_TEXT);
 	char pb[8]; pb[0] = (char)('1' + pg); pb[1] = '/'; pb[2] = (char)('0' + np); pb[3] = 0;
-	rrect(VP_X + 26, by + 2, 34, barH - 4, C_PANEL); rframe(VP_X + 26, by + 2, 34, barH - 4, C_LINE); text7C(VP_X + 43, by + 9, pb, C_WHITE);
-	rrect(VP_X + 62, by + 2, 22, barH - 4, C_ELEV); rframe(VP_X + 62, by + 2, 22, barH - 4, C_LINE); text7C(VP_X + 73, by + 9, ">", C_TEXT);
+	srect(VP_X + 26, by + 3, 34, barH - 5, C_LBOX); text7C(VP_X + 43, by + 9, pb, C_DARK);
+	srect(VP_X + 62, by + 3, 21, barH - 5, C_BTN); rframe(VP_X + 62, by + 3, 21, barH - 5, C_BTNE); text7C(VP_X + 72, by + 9, ">", C_TEXT);
 
 	char lb[14], rb[14], qb[14];
 	char v1[8], v2[8], v3[8];
@@ -1342,11 +1397,11 @@ static void drawViewSteps(int by, int bh) {
 	mm_str(lb, 14, "LN ", v1, 0);
 	mm_str(rb, 14, "RT ", v2, 0);
 	mm_str(qb, 14, "QT ", v3, 0);
-	rrect(VP_X + 88, by + 2, 62, barH - 4, C_PANEL); rframe(VP_X + 88, by + 2, 62, barH - 4, C_LINE); textFitC(VP_X + 119, by + 9, 56, lb, C_TEXT);
-	rrect(VP_X + 152, by + 2, 64, barH - 4, C_PANEL); rframe(VP_X + 152, by + 2, 64, barH - 4, C_LINE); textFitC(VP_X + 184, by + 9, 58, rb, C_TEXT);
-	rrect(VP_X + 218, by + 2, 66, barH - 4, gWin.lHeld ? 0x3A1730 : C_PANEL);
-	rframe(VP_X + 218, by + 2, 66, barH - 4, gWin.lHeld ? 0xFF2A85 : C_LINE);
-	textFitC(VP_X + 251, by + 9, 60, gWin.lHeld ? "P-LOCK" : qb, gWin.lHeld ? C_WHITE : C_TEXT);
+	srect(VP_X + 88, by + 3, 62, barH - 5, C_BTN); rframe(VP_X + 88, by + 3, 62, barH - 5, C_BTNE); textFitC(VP_X + 119, by + 9, 56, lb, C_TEXT);
+	srect(VP_X + 152, by + 3, 64, barH - 5, C_BTN); rframe(VP_X + 152, by + 3, 64, barH - 5, C_BTNE); textFitC(VP_X + 184, by + 9, 58, rb, C_TEXT);
+	srect(VP_X + 218, by + 3, 65, barH - 5, gWin.lHeld ? 0x3A1724 : C_BTN);
+	rframe(VP_X + 218, by + 3, 65, barH - 5, gWin.lHeld ? C_AMBER : C_BTNE);
+	textFitC(VP_X + 250, by + 9, 58, gWin.lHeld ? "P-LOCK" : qb, gWin.lHeld ? C_WHITE : C_TEXT);
 
 	// 2x8 (16 steps) or 4x8 (32 steps) velocity-bar step pads, 35 px wide
 	int gy = by + barH + 2;
@@ -1356,10 +1411,10 @@ static void drawViewSteps(int by, int bh) {
 	const Step* st = gSong.pat[gSong.curPat].s[gTrk];
 	for (int k = 0; k < spv; k++) {
 		int si = base + k;
-		int x = VP_X + (k % 8) * pw + 1;
+		int x = VP_X + (k % 8) * pw + 2;
 		int y = gy + (k / 8) * ph + 1;
-		int w = pw - 2, h = ph - 2;
-		if (si >= len) { rrect(x, y, w, h, 0x0B0E13); continue; }
+		int w = pw - 3, h = ph - 3;
+		if (si >= len) { rrect(x, y, w, h, C_BG); continue; }
 		int on = st[si].on;
 		int head = gPlaying && gPlayStep[gTrk] == si;
 		int lk = 0;
@@ -1367,15 +1422,15 @@ static void drawViewSteps(int by, int bh) {
 			lk = engStepHasLocks(gSong.curPat, gTrk, si);
 			for (int q = 0; q < NL; q++) lk |= st[si].lock[q] != 0;
 		}
-		u32 bg = stepTint(C_PANEL, k);
-		rrect(x, y, w, h, bg);
+		u32 bg = stepTint(C_ROWSH, k);
+		srect(x, y, w, h, bg);
 		if (on) {
 			float vv = (float)st[si].vel / 127.f;
 			int vh = 6 + (int)(vv * (float)(h - 10));
-			rect(x + 2, y + h - 2 - vh, w - 4, vh, mix(bg, tc, 0.45f + 0.55f * vv));
+			rect(x + 2, y + h - 2 - vh, w - 4, vh, mix(bg, tc, 0.55f + 0.45f * vv));
 			rect(x + 2, y + h - 2 - vh, w - 4, 2, C_WHITE);
 		}
-		rframe(x, y, w, h, head ? C_WHITE : (si == gEdit) ? C_AMBER : lk ? C_AMBER : on ? tc : C_LINE);
+		rframe(x, y, w, h, head ? C_AMBER : (si == gEdit) ? C_WHITE : lk ? C_AMBER : on ? tc : C_LINE);
 		char n[4]; mm_itoa(si + 1, n);
 		text7(x + 3, y + 3, n, on ? C_WHITE : C_DIM);
 		if (lk) { rrect(x + w - 11, y + 3, 9, 10, C_AMBER); text7(x + w - 10, y + 4, "P", C_DARK); }
@@ -1397,17 +1452,18 @@ static void drawViewLocks(const UiSub* sub, int by, int bh) {
 	if (gEdit < 0) openStep(stepPgShown() * 16);
 	stepToVals();
 	int barH = 22;
-	rrect(VP_X + 2, by + 2, 22, barH - 4, C_ELEV); rframe(VP_X + 2, by + 2, 22, barH - 4, C_LINE); text7C(VP_X + 13, by + 7, "<", C_TEXT);
+	srect(VP_X + 3, by + 3, 21, barH - 5, C_BTN); rframe(VP_X + 3, by + 3, 21, barH - 5, C_BTNE); text7C(VP_X + 13, by + 7, "<", C_TEXT);
 	char sb[12], sn[4]; mm_itoa(gEdit + 1, sn); mm_str(sb, 12, "ST ", sn, 0);
-	rrect(VP_X + 26, by + 2, 54, barH - 4, C_ELEV); rframe(VP_X + 26, by + 2, 54, barH - 4, TCOL[gTrk]); text7C(VP_X + 53, by + 7, sb, C_WHITE);
-	rrect(VP_X + 82, by + 2, 22, barH - 4, C_ELEV); rframe(VP_X + 82, by + 2, 22, barH - 4, C_LINE); text7C(VP_X + 93, by + 7, ">", C_TEXT);
+	srect(VP_X + 26, by + 3, 54, barH - 5, C_LBOX); text7C(VP_X + 53, by + 7, sb, C_DARK);
+	srect(VP_X + 82, by + 3, 21, barH - 5, C_BTN); rframe(VP_X + 82, by + 3, 21, barH - 5, C_BTNE); text7C(VP_X + 92, by + 7, ">", C_TEXT);
 	static const char* AB[4] = {"CLR", "CPY", "PST", "ON"};
 	Step* st = editStep();
 	for (int b = 0; b < 4; b++) {
 		int bx = VP_X + 108 + b * 44;
 		int on = (b == 3 && st && st->on);
-		rrect(bx, by + 2, 42, barH - 4, on ? mix(C_PANEL, TCOL[gTrk], 0.5f) : C_ELEV);
-		rframe(bx, by + 2, 42, barH - 4, on ? TCOL[gTrk] : C_LINE);
+		srect(bx, by + 3, 42, barH - 5, C_BTN);
+		rframe(bx, by + 3, 42, barH - 5, on ? TCOL[gTrk] : C_BTNE);
+		if (on) rect(bx + 1, by + barH - 5, 40, 2, TCOL[gTrk]);
 		text7C(bx + 21, by + 7, b == 3 ? (on ? "ON" : "OFF") : AB[b], C_WHITE);
 	}
 	drawViewSlots(sub, by + barH + 2, bh - barH - 2);
@@ -1418,33 +1474,34 @@ static void drawViewLBars(int by, int bh) {
 	static const int LP[4] = {P_POS, P_TUNE, P_DECAY, P_FM};
 	int barH = 22;
 	for (int l = 0; l < 4; l++) {
-		int x = VP_X + 2 + l * 52, on = gWin.lockLane == l;
-		rrect(x, by + 2, 50, barH - 4, on ? C_AMBER : C_PANEL);
-		rframe(x, by + 2, 50, barH - 4, on ? C_WHITE : C_LINE);
-		text7C(x + 25, by + 7, LN[l], on ? C_DARK : C_TEXT);
+		int x = VP_X + 3 + l * 52, on = gWin.lockLane == l;
+		srect(x, by + 3, 50, barH - 5, C_BTN);
+		rframe(x, by + 3, 50, barH - 5, C_BTNE);
+		if (on) rect(x + 1, by + barH - 5, 48, 2, C_AMBER);
+		text7C(x + 25, by + 7, LN[l], on ? C_WHITE : C_DIM);
 	}
 	int len = engTrackLen(gTrk), np = (len + 15) / 16;
 	if (np < 1) np = 1;
 	int pg = stepPgShown();
 	char pb[8]; pb[0] = 'P'; pb[1] = (char)('1' + pg); pb[2] = '/'; pb[3] = (char)('0' + np); pb[4] = 0;
-	rrect(VP_X + 214, by + 2, 70, barH - 4, C_ELEV); rframe(VP_X + 214, by + 2, 70, barH - 4, C_LINE);
-	text7C(VP_X + 249, by + 7, pb, C_TEXT);
+	srect(VP_X + 214, by + 3, 69, barH - 5, C_BTN); rframe(VP_X + 214, by + 3, 69, barH - 5, C_BTNE);
+	text7C(VP_X + 248, by + 7, pb, C_TEXT);
 
 	int gy = by + barH + 2, gh = bh - barH - 4, ph = gh / 2, pw = VP_W / 8;
 	const Step* st = gSong.pat[gSong.curPat].s[gTrk];
 	float base = gSong.p[gTrk][LP[gWin.lockLane]];
 	for (int k = 0; k < 16; k++) {
 		int si = pg * 16 + k;
-		int x = VP_X + (k % 8) * pw + 1, y = gy + (k / 8) * ph + 1, w = pw - 2, h = ph - 2;
-		if (si >= len) { rrect(x, y, w, h, 0x0B0E13); continue; }
+		int x = VP_X + (k % 8) * pw + 2, y = gy + (k / 8) * ph + 1, w = pw - 3, h = ph - 3;
+		if (si >= len) { rrect(x, y, w, h, C_BG); continue; }
 		int lv = st[si].lock[gWin.lockLane];
 		float v = lv ? (float)(lv - 1) / 254.f : base;
-		rrect(x, y, w, h, C_PANEL);
+		srect(x, y, w, h, C_ROWSH);
 		int vh = 4 + (int)(v * (float)(h - 8));
-		u32 fc = lv ? C_AMBER : mix(C_PANEL, TCOL[gTrk], st[si].on ? 0.35f : 0.12f);
+		u32 fc = lv ? C_AMBER : mix(C_ROWSH, TCOL[gTrk], st[si].on ? 0.42f : 0.14f);
 		rect(x + 2, y + h - 2 - vh, w - 4, vh, fc);
 		if (lv) rect(x + 2, y + h - 2 - vh, w - 4, 2, C_WHITE);
-		rframe(x, y, w, h, (gPlaying && gPlayStep[gTrk] == si) ? C_WHITE : lv ? C_AMBER : C_LINE);
+		rframe(x, y, w, h, (gPlaying && gPlayStep[gTrk] == si) ? C_AMBER : lv ? C_AMBER : C_LINE);
 		char n[4]; mm_itoa(si + 1, n);
 		text7(x + 3, y + 3, n, lv ? C_WHITE : C_DIM);
 	}
@@ -1453,36 +1510,36 @@ static void drawViewLBars(int by, int bh) {
 static void drawViewTrks(int by, int bh) {
 	int cw = VP_W / 4, ch = bh / 2;
 	for (int t = 0; t < NTRK; t++) {
-		int x = VP_X + (t % 4) * cw + 2;
-		int y = by + (t / 4) * ch + 2;
-		int w = cw - 4, h = ch - 4;
+		int x = VP_X + (t % 4) * cw + 3;
+		int y = by + (t / 4) * ch + 3;
+		int w = cw - 6, h = ch - 6;
 		int sel = (t == gTrk);
 		int pmut = engMutedPat(t), gmut = engMutedGlob(t), so = (gSolo >> t) & 1;
 		u32 tc = TCOL[t];
-		rrect(x, y, w, h, sel ? mix(C_PANEL, tc, 0.22f) : mix(C_PANEL, tc, gFlash[t] * 0.25f));
-		rframe(x, y, w, h, sel ? C_WHITE : tc);
-		// color header strip with dynamic track name
-		rect(x + 2, y + 2, w - 4, 14, sel ? tc : mix(C_PANEL, tc, 0.55f));
+		srect(x, y, w, h, sel ? C_ROWSH : mix(C_PANEL, tc, gFlash[t] * 0.18f));
+		rframe(x, y, w, h, sel ? tc : C_LINE);
+		// top 2 px drum-colour bar + white-boxed track name
+		rect(x + 3, y + 3, w - 6, 2, tc);
 		char hd[10], tn[4]; mm_itoa(t + 1, tn);
 		mm_str(hd, 10, tn, " ", gSong.name[t]);
-		textFitC(x + w / 2, y + 5, w - 6, hd, C_DARK);
+		lbox(x + w / 2, y + 7, w - 6, hd, (pmut || gmut) && !so);
 		// structure / layer tag + meter bar
 		int st = pstep(gSong.p[t][P_STRUCT], NSTRUCT);
-		textFitC(x + w / 2, y + 22, w - 8, st ? engStructShort(st) : "LAYERS", C_TEXT);
-		int mw = w - 12, mh = 6, my = y + 36;
-		rect(x + 6, my, mw, mh, 0x0B0E13);
+		textFitC(x + w / 2, y + 23, w - 8, st ? engStructShort(st) : "LAYERS", C_DIM);
+		int mw = w - 12, mh = 5, my = y + 36;
+		rect(x + 6, my, mw, mh, C_DARK);
 		int fill = (int)(gLvl[t] * (float)mw);
 		if (fill > mw) fill = mw;
 		if (fill > 0) rect(x + 6, my, fill, mh, engSilent(t) ? C_DIM : meterCol(gLvl[t], tc));
 		// M (tap=pattern, hold/L=global) and S (solo) buttons at bottom of card
-		int bY = y + h - 26, bH = 22, bW = (w - 10) / 2;
-		u32 mBg = gmut ? C_AMBER : pmut ? 0x3A2424 : C_ELEV;
-		rrect(x + 4, bY, bW, bH, mBg);
-		rframe(x + 4, bY, bW, bH, gmut ? C_WHITE : pmut ? C_REC : C_LINE);
-		textFitC(x + 4 + bW / 2, bY + 7, bW - 2, gmut ? "GLB" : pmut ? "MUT" : "M", (gmut) ? C_DARK : C_WHITE);
-		rrect(x + 6 + bW, bY, bW, bH, so ? C_SOLO : C_ELEV);
-		rframe(x + 6 + bW, bY, bW, bH, so ? C_WHITE : C_LINE);
-		text7C(x + 6 + bW + bW / 2, bY + 7, "S", so ? C_DARK : C_WHITE);
+		int bY = y + h - 25, bH = 21, bW = (w - 10) / 2;
+		u32 mBg = gmut ? C_AMBER : pmut ? C_TEXT : C_BTN;
+		srect(x + 4, bY, bW, bH, mBg);
+		rframe(x + 4, bY, bW, bH, gmut ? C_WHITE : pmut ? C_TEXT : C_BTNE);
+		textFitC(x + 4 + bW / 2, bY + 7, bW - 2, gmut ? "GLB" : pmut ? "MUT" : "M", (gmut || pmut) ? C_DARK : C_TEXT);
+		srect(x + 6 + bW, bY, bW, bH, so ? C_SOLO : C_BTN);
+		rframe(x + 6 + bW, bY, bW, bH, so ? C_WHITE : C_BTNE);
+		text7C(x + 6 + bW + bW / 2, bY + 7, "S", so ? C_DARK : C_TEXT);
 	}
 }
 
@@ -1494,20 +1551,21 @@ static void drawViewSong(int by, int bh) {
 	for (int p = 0; p < NPAT; p++) {
 		int x = VP_X + 4 + p * pw, y = by + 14;
 		int cur = (S->curPat == p), q = (gQueuedPat == p);
-		rrect(x + 1, y, pw - 2, 28, cur ? C_AMBER : q ? 0x263A24 : C_ELEV);
-		rframe(x + 1, y, pw - 2, 28, cur ? C_WHITE : q ? C_GREEN : C_LINE);
+		srect(x + 1, y, pw - 2, 27, C_BTN);
+		rframe(x + 1, y, pw - 2, 27, cur ? C_AMBER : q ? C_GREEN : C_BTNE);
+		if (cur) rect(x + 2, y + 24, pw - 4, 2, C_AMBER);
 		char pn[4] = {'P', (char)('1' + p), 0};
-		text7C(x + pw / 2, y + 10, pn, cur ? C_DARK : C_WHITE);
+		text7C(x + pw / 2, y + 10, pn, cur ? C_WHITE : q ? C_GREEN : C_TEXT);
 	}
 	// Per-pattern volume bar (y = by + 44..61): drag left/right to level-match P1-P8 (unity 100% at 75%)
 	{
 		int vx = VP_X + 4, vy = by + 44, vw = VP_W - 8, vh = 17;
 		float pv = (S->p[S->curPat][P_EXINIT] > 0.5f) ? S->p[S->curPat][P_PATVOL] : 0.75f;
-		rrect(vx, vy, vw, vh, 0x0B0E13);
-		rframe(vx, vy, vw, vh, gTouchKind == 65 ? C_WHITE : C_LINE);
+		srect(vx, vy, vw, vh, C_BTN);
+		rframe(vx, vy, vw, vh, gTouchKind == 65 ? C_WHITE : C_BTNE);
 		int ux = vx + (int)(0.75f * (float)(vw - 2));
 		int fw = (int)(pv * (float)(vw - 2));
-		if (fw > 0) rect(vx + 1, vy + 2, fw, vh - 4, mix(C_PANEL, C_AMBER, 0.55f));
+		if (fw > 0) rect(vx + 1, vy + 2, fw, vh - 4, mix(C_BTN, C_AMBER, 0.55f));
 		rect(ux, vy + 1, 1, vh - 2, C_WHITE);
 		char vl[24], pn[4], vn[8];
 		mm_itoa(S->curPat + 1, pn);
@@ -1522,8 +1580,9 @@ static void drawViewSong(int by, int bh) {
 	for (int b = 0; b < 5; b++) {
 		int x = VP_X + 4 + b * cw;
 		int on = (b == 0 && S->songOn) || (b == 1 && S->chainLoop);
-		rrect(x + 1, cy, cw - 2, 18, on ? mix(C_PANEL, C_AMBER, 0.5f) : C_PANEL);
-		rframe(x + 1, cy, cw - 2, 18, on ? C_AMBER : C_LINE);
+		srect(x + 1, cy, cw - 2, 18, C_BTN);
+		rframe(x + 1, cy, cw - 2, 18, on ? C_AMBER : C_BTNE);
+		if (on) rect(x + 2, cy + 15, cw - 4, 2, C_AMBER);
 		text7C(x + cw / 2, cy + 5, CB[b], on ? C_WHITE : C_TEXT);
 	}
 	int gy = by + 86, gw = (VP_W - 8) / 8;
@@ -1531,12 +1590,13 @@ static void drawViewSong(int by, int bh) {
 		int x = VP_X + 4 + (i % 8) * gw, y = gy + (i / 8) * 30;
 		int here = S->songOn && gPlaying && i == gSongIdx;
 		if (i >= S->chainN) {
-			rrect(x + 1, y, gw - 2, 27, 0x10141C);
+			rrect(x + 1, y, gw - 2, 27, C_BG);
 			if (i == S->chainN) text7C(x + gw / 2, y + 9, "+", C_DIM);
 			continue;
 		}
-		rrect(x + 1, y, gw - 2, 27, here ? mix(C_PANEL, C_AMBER, 0.45f) : C_PANEL);
-		rframe(x + 1, y, gw - 2, 27, here ? C_WHITE : C_LINE);
+		srect(x + 1, y, gw - 2, 27, C_BTN);
+		rframe(x + 1, y, gw - 2, 27, here ? C_AMBER : C_BTNE);
+		if (here) rect(x + 2, y + 24, gw - 4, 2, C_AMBER);
 		char p[4] = {'P', (char)('1' + S->chainPat[i] % NPAT), 0};
 		char b2[6]; b2[0] = 'x'; mm_itoa(S->chainRep[i] + 1, b2 + 1);
 		text7C(x + gw / 2, y + 3, p, C_WHITE);
@@ -1549,19 +1609,21 @@ static void drawViewSong(int by, int bh) {
 	for (int b = 0; b < 5; b++) {
 		int x = VP_X + 4 + b * cw;
 		int on = b < 4 ? (gStutLen == SL[b]) : gPerfRand;
-		rrect(x + 1, py, cw - 2, 32, on ? 0xC8462A : mix(C_PANEL, 0xC8462A, 0.16f));
-		rframe(x + 1, py, cw - 2, 32, on ? 0xFF6A40 : C_LINE);
-		text7C(x + cw / 2, py + 6, b < 4 ? "STUT" : "HOLD", on ? C_WHITE : C_DIM);
-		text7C(x + cw / 2, py + 18, PB[b], C_WHITE);
+		srect(x + 1, py, cw - 2, 32, on ? C_REC : C_BTN);
+		rframe(x + 1, py, cw - 2, 32, on ? C_RECT : C_BTNE);
+		text7C(x + cw / 2, py + 6, b < 4 ? "STUT" : "HOLD", on ? C_DARK : C_DIM);
+		text7C(x + cw / 2, py + 18, PB[b], on ? C_DARK : C_WHITE);
 	}
-	rrect(VP_X + 4, by + 188, VP_W - 8, 22, C_ELEV);
-	rframe(VP_X + 4, by + 188, VP_W - 8, 22, C_AMBER);
-	text7C(VP_X + VP_W / 2, by + 195, "OPEN FULL SONG & PERFORM", C_AMBER);
+	srect(VP_X + 4, by + 188, VP_W - 8, 22, C_BTN);
+	rframe(VP_X + 4, by + 188, VP_W - 8, 22, C_BTNE);
+	rect(VP_X + 5, by + 207, VP_W - 10, 2, C_AMBER);
+	text7C(VP_X + VP_W / 2, by + 195, "OPEN FULL SONG & PERFORM", C_WHITE);
 }
 
 static int gMmPrev;   // MASTER MUTE before this press (a hold is momentary: release puts it back)
 static void drawViewMix(int by, int bh) {
 	int fw = VP_W / 9;   // 8 track strips + MSTR
+	int ty = by + 44, th = bh - 82;
 	for (int t = 0; t < NTRK; t++) {
 		int x = VP_X + t * fw;
 		int sel = (t == gTrk);
@@ -1569,67 +1631,120 @@ static void drawViewMix(int by, int bh) {
 		int drag = (gTouchKind == 56 && gTouchIdx == t);
 		u32 tc = TCOL[t];
 		float v = gSong.p[t][P_LEVEL];
-		if (sel) rect(x + 1, by, fw - 1, bh, 0x131924);
-		if (t > 0) rect(x, by + 2, 1, bh - 4, C_LINE);
+		if (sel) rect(x + 1, by + 2, fw - 1, bh - 4, C_ROWSH);
+		if (t > 0) rect(x, by + 3, 1, bh - 6, C_LINE);
+		// top 2 px drum-colour bar + bone name pill (struck through when muted)
+		rect(x + 4, by + 3, fw - 8, 2, tc);
 		char nm[6]; int k = 0; for (; gSong.name[t][k] && k < 4; k++) nm[k] = gSong.name[t][k]; nm[k] = 0;
-		textFitC(x + fw / 2, by + 4, fw - 2, nm, sel ? C_WHITE : (mut && !so) ? C_DIM : tc);
-		int tx = x + 6, ty = by + 16, tw = fw - 12, th = bh - 42;
-		rect(tx, ty, tw, th, 0x0B0E13);
-		frame(tx, ty, tw, th, drag ? C_WHITE : sel ? tc : C_LINE);
-		for (int q = 1; q <= 3; q++) rect(tx + 2, ty + th * q / 4, tw - 4, 1, 0x161D28);
+		lbox(x + fw / 2, by + 6, fw - 2, nm, mut && !so);
+		// inline 25x25 matte Blender pan knob with white inset pointer notch + compact pan readout
+		{
+			int pcx = x + fw / 2, pcy = by + 30;
+			float pv = gSong.p[t][P_PAN];
+			blitSprite(pcx - 12, pcy - 12, SP_KNOB25_W, SP_KNOB25_H, SP_KNOB25_PX, SP_KNOB25_PAL);
+			float an = -2.3562f + 4.7124f * pv, sx = mm_sin(an), sy = -mm_sin(an + 1.5708f);
+			for (int q = 8; q <= 10; q++) {
+				int px = pcx + (int)(sx * (float)q + (sx < 0 ? -0.5f : 0.5f));
+				int py = pcy + (int)(sy * (float)q + (sy < 0 ? -0.5f : 0.5f));
+				pset(px, py, C_WHITE);
+			}
+			char pb[6];
+			int pi = (int)((pv - 0.5f) * 200.f + (pv >= 0.5f ? 0.5f : -0.5f));
+			if (pi > -3 && pi < 3) { pb[0] = 'C'; pb[1] = 0; }
+			else { pb[0] = pi < 0 ? 'L' : 'R'; mm_itoa(pi < 0 ? -pi : pi, pb + 1); }
+			textFitC(pcx, pcy - 3, 18, pb, C_WHITE);
+		}
+		// recessed fader slot + Braun calibrated dB ruler ladder + live meter + thick Blender cap with track-colour mark
+		int sx = x + fw / 2 - 5, sw = 5;
+		for (int q = 0; q <= 4; q++) {
+			int ry = ty + 4 + (th - 8) * q / 4;
+			int isUnity = (q == 1);
+			rect(sx - (isUnity ? 5 : 3), ry, isUnity ? 4 : 2, 1, isUnity ? C_DIM : C_KNOBE);
+			rect(sx + sw + 1, ry, isUnity ? 4 : 2, 1, isUnity ? C_DIM : C_KNOBE);
+		}
+		rect(sx, ty, sw, th, C_DARK);
+		recessedFrame(sx, ty, sw, th);
 		int barH = (int)(v * (float)(th - 2));
-		if (barH > 0) rect(tx + 1, ty + th - 1 - barH, tw - 6, barH, mix(C_BG, tc, (mut && !so) ? 0.25f : 0.68f));
+		if (barH > 0) rect(sx + 1, ty + th - 1 - barH, sw - 2, barH, mix(C_DARK, tc, (mut && !so) ? 0.25f : 0.65f));
 		int mh = (int)(gLvl[t] * (float)(th - 2));
 		if (mh > th - 2) mh = th - 2;
-		rect(tx + tw - 5, ty + 1, 4, th - 2, 0x10141C);
-		if (mh > 0) rect(tx + tw - 5, ty + th - 1 - mh, 4, mh, engSilent(t) ? C_DIM : meterCol(gLvl[t], tc));
-		int ky = ty + th - 4 - (int)(v * (float)(th - 8));
-		rrect(x + 4, ky - 3, fw - 8, 7, drag ? C_AMBER : C_WHITE);
-		rect(x + 6, ky, fw - 12, 1, C_DARK);
-		// bottom mute/level badge
-		int bY = by + bh - 22;
-		rrect(x + 2, bY, fw - 4, 18, so ? C_SOLO : gmut ? C_AMBER : pmut ? 0x3A2424 : C_ELEV);
-		rframe(x + 2, bY, fw - 4, 18, so ? C_WHITE : gmut ? C_WHITE : pmut ? C_REC : C_LINE);
-		char vl[6];
-		if (so) mm_str(vl, 6, "SOLO", 0, 0);
-		else if (gmut) mm_str(vl, 6, "GLOB", 0, 0);
-		else if (pmut) mm_str(vl, 6, "MUTE", 0, 0);
-		else mm_itoa((int)(v * 100.f + 0.5f), vl);
-		textFitC(x + fw / 2, bY + 5, fw - 6, vl, (so || gmut) ? C_DARK : C_TEXT);
+		rect(x + fw - 7, ty + 1, 3, th - 2, C_BG);
+		if (mh > 0) rect(x + fw - 7, ty + th - 1 - mh, 3, mh, engSilent(t) ? C_DIM : meterCol(gLvl[t], tc));
+		int ky = ty + th - 5 - (int)(v * (float)(th - 10));
+		blitSprite(x + 3, ky - 5, SP_CAP25_W, SP_CAP25_H, SP_CAP25_PX, SP_CAP25_PAL);
+		rect(x + 6, ky - 1, fw - 12, 2, drag ? C_AMBER : tc);
+		// bone level value pill + separate Ulm M and S keycaps underneath
+		{
+			char vl[6];
+			mm_itoa((int)(v * 100.f + 0.5f), vl);
+			lbox(x + fw / 2, by + bh - 35, fw - 4, vl, 0);
+		}
+		{
+			int bY = by + bh - 21, bW = (fw - 5) / 2;
+			u32 mBg = gmut ? C_AMBER : pmut ? C_TEXT : C_BTN;
+			u32 mBr = gmut ? C_WHITE : pmut ? C_TEXT : C_BTNE;
+			u32 mFg = (gmut || pmut) ? C_DARK : C_TEXT;
+			srect(x + 2, bY, bW, 16, mBg);
+			rframe(x + 2, bY, bW, 16, mBr);
+			text7C(x + 2 + bW / 2, bY + 4, gmut ? "G" : "M", mFg);
+			srect(x + 3 + bW, bY, bW, 16, so ? C_SOLO : C_BTN);
+			rframe(x + 3 + bW, bY, bW, 16, so ? C_WHITE : C_BTNE);
+			text7C(x + 3 + bW + bW / 2, bY + 4, "S", so ? C_DARK : C_TEXT);
+		}
 	}
-	{   // MSTR: the master volume, and MASTER MUTE (tap: on / off; hold: momentary)
+	{   // MSTR: master volume + MASTER MUTE (tap: on / off; hold: momentary)
 		int x = VP_X + 8 * fw, drag = gTouchKind == 67, mm = gMasterMute;
 		float v = gSong.m[M_VOL];
-		rect(x, by + 2, 1, bh - 4, C_LINE);
-		textFitC(x + fw / 2, by + 4, fw - 2, "MSTR", mm ? C_REC : C_WHITE);
-		int tx = x + 6, ty = by + 16, tw = fw - 12, th = bh - 42;
-		rect(tx, ty, tw, th, 0x0B0E13); frame(tx, ty, tw, th, drag ? C_WHITE : C_LINE);
-		for (int q = 1; q <= 3; q++) rect(tx + 2, ty + th * q / 4, tw - 4, 1, 0x161D28);
+		rect(x, by + 3, 1, bh - 6, C_LINE);
+		rect(x + 4, by + 3, fw - 6, 2, C_WHITE);
+		lbox(x + 2 + (fw - 2) / 2, by + 6, fw - 2, "MSTR", mm);
+		// stereo bus indicator aligned with track pan knobs
+		{
+			int pcx = x + fw / 2 + 1, pcy = by + 30;
+			blitSprite(pcx - 12, pcy - 12, SP_KNOB25_W, SP_KNOB25_H, SP_KNOB25_PX, SP_KNOB25_PAL);
+			text7C(pcx, pcy - 3, "ST", C_DIM);
+		}
+		int sx = x + fw / 2 - 2, sw = 5;
+		for (int q = 0; q <= 4; q++) {
+			int ry = ty + 4 + (th - 8) * q / 4;
+			int isUnity = (q == 1);
+			rect(sx - (isUnity ? 5 : 3), ry, isUnity ? 4 : 2, 1, isUnity ? C_DIM : C_KNOBE);
+			rect(sx + sw + 1, ry, isUnity ? 4 : 2, 1, isUnity ? C_DIM : C_KNOBE);
+		}
+		rect(sx, ty, sw, th, C_DARK);
+		recessedFrame(sx, ty, sw, th);
 		int barH = (int)(v * (float)(th - 2));
-		if (barH > 0) rect(tx + 1, ty + th - 1 - barH, tw - 2, barH, mm ? 0x3A2424 : mix(C_BG, C_WHITE, 0.45f));
-		int ky = ty + th - 4 - (int)(v * (float)(th - 8));
-		rrect(x + 4, ky - 3, fw - 8, 7, drag ? C_AMBER : C_WHITE); rect(x + 6, ky, fw - 12, 1, C_DARK);
-		int bY = by + bh - 22;
-		rrect(x + 1, bY, fw - 1, 18, mm ? C_REC : C_ELEV); rframe(x + 1, bY, fw - 1, 18, mm ? C_WHITE : C_LINE);
-		textFitC(x + fw / 2 + 1, bY + 5, fw - 1, "MUTE", mm ? C_DARK : C_TEXT);
+		if (barH > 0) rect(sx + 1, ty + th - 1 - barH, sw - 2, barH, mm ? 0x3A1712 : mix(C_DARK, C_WHITE, 0.45f));
+		int ky = ty + th - 5 - (int)(v * (float)(th - 10));
+		blitSprite(x + 3, ky - 5, SP_CAP26_W, SP_CAP26_H, SP_CAP26_PX, SP_CAP26_PAL);
+		rect(x + 6, ky - 1, fw - 11, 2, drag ? C_AMBER : C_DARK);
+		{
+			char vl[6];
+			mm_itoa((int)(v * 100.f + 0.5f), vl);
+			lbox(x + 2 + (fw - 2) / 2, by + bh - 35, fw - 4, vl, 0);
+		}
+		int bY = by + bh - 21;
+		srect(x + 2, bY, fw - 3, 16, mm ? C_REC : C_BTN);
+		rframe(x + 2, bY, fw - 3, 16, mm ? C_RECT : C_BTNE);
+		textFitC(x + 2 + (fw - 3) / 2, bY + 4, fw - 4, "MUTE", mm ? C_DARK : C_TEXT);
 	}
 }
 
 static void drawViewPanSnd(int by, int bh) {
 	int half = bh / 2;
 	int fw = VP_W / 8;
-	text7(VP_X + 4, by + 2, "PAN (DRAG LEFT / RIGHT)", C_DIM);
+	text7(VP_X + 4, by + 3, "PAN (DRAG LEFT / RIGHT)", C_DIM);
 	for (int t = 0; t < NTRK; t++) {
-		int x = VP_X + (t % 4) * (VP_W / 4) + 2;
+		int x = VP_X + (t % 4) * (VP_W / 4) + 3;
 		int y = by + 13 + (t / 4) * ((half - 15) / 2);
-		int w = VP_W / 4 - 4, h = (half - 17) / 2;
+		int w = VP_W / 4 - 6, h = (half - 17) / 2;
 		u32 tc = TCOL[t];
 		float p = gSong.p[t][P_PAN];
-		rrect(x, y, w, h, C_PANEL);
+		srect(x, y, w, h, t == gTrk ? C_ROWSH : C_PANEL);
 		rframe(x, y, w, h, t == gTrk ? tc : C_LINE);
 		text7(x + 4, y + 3, gSong.name[t], tc);
 		int bx = x + 4, bw = w - 8, by2 = y + h - 13, bh2 = 9;
-		rect(bx, by2, bw, bh2, 0x0B0E13);
+		rect(bx, by2, bw, bh2, C_DARK);
 		int mid = bx + bw / 2, px = bx + 1 + (int)(p * (float)(bw - 2));
 		rect(mid, by2 - 1, 1, bh2 + 2, C_DIM);
 		if (px >= mid) rect(mid, by2 + 1, px - mid, bh2 - 2, tc);
@@ -1642,15 +1757,16 @@ static void drawViewPanSnd(int by, int bh) {
 		int x = VP_X + t * fw;
 		u32 tc = TCOL[t];
 		float v = gSong.p[t][P_SEND];
-		int tx = x + 6, ty = sy + 12, tw = fw - 12, th = bh - half - 28;
-		rect(tx, ty, tw, th, 0x0B0E13);
+		int tx = x + fw / 2 - 3, ty = sy + 12, tw = 6, th = bh - half - 29;
+		rect(tx, ty, tw, th, C_DARK);
 		frame(tx, ty, tw, th, t == gTrk ? tc : C_LINE);
 		int fh = (int)(v * (float)(th - 2));
-		if (fh > 0) rect(tx + 2, ty + th - 1 - fh, tw - 4, fh, mix(C_BG, tc, 0.72f));
-		int ky = ty + th - 3 - (int)(v * (float)(th - 6));
-		rrect(x + 4, ky - 2, fw - 8, 5, C_WHITE);
+		if (fh > 0) rect(tx + 1, ty + th - 1 - fh, tw - 2, fh, mix(C_DARK, tc, 0.72f));
+		int ky = ty + th - 4 - (int)(v * (float)(th - 8));
+		srect(x + 4, ky - 3, fw - 8, 7, C_CAP);
+		rect(x + 6, ky, fw - 12, 1, tc);
 		char nm[5]; int k = 0; for (; gSong.name[t][k] && k < 4; k++) nm[k] = gSong.name[t][k]; nm[k] = 0;
-		textFitC(x + fw / 2, by + bh - 12, fw - 2, nm, tc);
+		lbox(x + fw / 2, by + bh - 14, fw - 2, nm, 0);
 	}
 }
 
@@ -1692,19 +1808,19 @@ static void padXY(int t, int x, int y) {   // X: the finger's place across the p
 static void drawView4D(int by, int bh) {   // 8 pads, 4 x 2: strike height = velocity (bottom loud); XY: X = P1, slide up / down = P2; NOTE: X = scale note, slide = glide; ROLL: X = speed, slide = roll velocity
 	int pw = VP_W / 4, ph = bh / 2, mode = gWin.subPage[gWin.row][gWin.col] % 3;
 	for (int t = 0; t < NTRK; t++) {
-		int x = VP_X + (t & 3) * pw + 1, y = by + (t >> 2) * ph + 2, w = pw - 2, h = ph - 3;
+		int x = VP_X + (t & 3) * pw + 2, y = by + (t >> 2) * ph + 2, w = pw - 4, h = ph - 4;
 		int sel = (t == gTrk), lat = (gWin.padLatch >> t) & 1, held = gTouchKind == 47 && gTouchIdx == t;
 		u32 tc = TCOL[t];
-		rrect(x, y, w, h, mix(C_PANEL, tc, gFlash[t] * 0.38f));
-		rframe(x, y, w, h, lat ? C_CYAN : sel ? C_WHITE : tc);
-		rect(x + 2, y + 2, w - 4, 13, lat ? C_CYAN : tc);
+		srect(x, y, w, h, mix(C_PANEL, tc, gFlash[t] * 0.30f));
+		rframe(x, y, w, h, lat ? C_CYAN : sel ? tc : C_LINE);
+		rect(x + 2, y + 2, w - 4, 2, lat ? C_CYAN : tc);
 		char nm[8]; int k = 0; for (; gSong.name[t][k] && k < 6; k++) nm[k] = gSong.name[t][k]; nm[k] = 0;
-		textFitC(x + w / 2, y + 5, w - 4, lat ? "HOLD" : nm, C_DARK);
-		int ax = x + 3, ay = y + 17, aw = w - 6, ah = h - 36, cx = ax + aw / 2, cy = ay + ah / 2;
-		rect(ax, ay, aw, ah, 0x0B0E13);
+		lbox(x + w / 2, y + 5, w - 4, lat ? "HOLD" : nm, 0);
+		int ax = x + 3, ay = y + 18, aw = w - 6, ah = h - 37, cx = ax + aw / 2, cy = ay + ah / 2;
+		rect(ax, ay, aw, ah, C_BTN);
 		if (mode == 0) {
-			rect(cx, ay + 1, 1, ah - 2, 0x1A2130);   // the centre cross: X zero
-			rect(ax + 1, cy, aw - 2, 1, 0x1A2130);
+			rect(cx, ay + 1, 1, ah - 2, C_LINE);   // the centre cross: X zero
+			rect(ax + 1, cy, aw - 2, 1, C_LINE);
 		} else {   // NOTE: 8 note lanes (the key's root brighter); ROLL: 4 speed lanes
 			int nz = mode == 1 ? 8 : 4, on = (held || lat) ? gPadI[t] : -1;
 			if (mode == 1 && (held || lat)) {   // the lane under the finger as it glides
@@ -1714,20 +1830,20 @@ static void drawView4D(int by, int bh) {   // 8 pads, 4 x 2: strike height = vel
 			}
 			for (int z = 0; z < nz; z++) {
 				int zx = ax + 1 + (aw - 2) * z / nz, zw = (aw - 2) * (z + 1) / nz - (aw - 2) * z / nz;
-				if (z == on) rect(zx, ay + 1, zw, ah - 2, mix(0x0B0E13, tc, 0.30f));
-				if (z) rect(zx, ay + 1, 1, ah - 2, (mode == 1 && padScaleNote(z) % 12 == gSong.opt[OPT_KEY] % 12) ? 0x3A4A66 : 0x1A2130);
+				if (z == on) rect(zx, ay + 1, zw, ah - 2, mix(C_BTN, tc, 0.30f));
+				if (z) rect(zx, ay + 1, 1, ah - 2, (mode == 1 && padScaleNote(z) % 12 == gSong.opt[OPT_KEY] % 12) ? C_DIM : C_LINE);
 			}
 			if (mode == 2) {
 				static const char* RL[4] = {"8", "16", "32", "64"};
 				for (int z = 0; z < 4; z++) textFitC(ax + 1 + (aw - 2) * (2 * z + 1) / 8, ay + 3, (aw - 2) / 4, RL[z], z == on ? C_WHITE : C_DIM);
 			}
 		}
-		for (int q = 1; q < 4; q++) rect(ax + 2, ay + ah * q / 4, 3, 1, 0x2A3344);   // velocity ticks down the left edge: soft at the top, loud at the bottom
+		for (int q = 1; q < 4; q++) rect(ax + 2, ay + ah * q / 4, 3, 1, C_KNOBE);   // velocity ticks down the left edge: soft at the top, loud at the bottom
 		if (held || lat || gPressXY[t]) {
 			int dx = (int)(gPress[t] * (float)(aw / 2 - 4)), fy = gPadFy[t] < ay + 2 ? ay + 2 : gPadFy[t] > ay + ah - 3 ? ay + ah - 3 : gPadFy[t];
 			int sy = gPadY0[t] < ay + 1 ? ay + 1 : gPadY0[t] > ay + ah - 2 ? ay + ah - 2 : gPadY0[t];
-			rect(ax + 1, sy, aw - 2, 1, mix(0x0B0E13, C_WHITE, 0.35f));   // the strike height (velocity)
-			if (mode != 1 || !(held || lat)) rect(cx + dx, ay + 1, 1, ah - 2, mix(0x0B0E13, tc, 0.45f));
+			rect(ax + 1, sy, aw - 2, 1, mix(C_BTN, C_WHITE, 0.35f));   // the strike height (velocity)
+			if (mode != 1 || !(held || lat)) rect(cx + dx, ay + 1, 1, ah - 2, mix(C_BTN, tc, 0.45f));
 			if (mode == 0 || mode == 2) { rrect(cx + dx - 4, fy - 4, 9, 9, tc); rframe(cx + dx - 4, fy - 4, 9, 9, C_WHITE); }
 		}
 		if (mode == 1) {   // NOTE: the note playing, and what up / down does
@@ -1757,15 +1873,15 @@ static void drawView4D(int by, int bh) {   // 8 pads, 4 x 2: strike height = vel
 static void drawViewXY(int by, int bh) {
 	int px = VP_X + 4, py = by + 4, pw = VP_W - 8, ph = bh - 36;
 	u32 tc = TCOL[gTrk];
-	rect(px, py, pw, ph, 0x0B0E13);
-	frame(px, py, pw, ph, gXYTouch ? C_WHITE : tc);
-	rect(px + pw / 2, py + 1, 1, ph - 2, 0x1A2130);
-	rect(px + 1, py + ph / 2, pw - 2, 1, 0x1A2130);
+	rect(px, py, pw, ph, C_BTN);
+	frame(px, py, pw, ph, gXYTouch ? C_WHITE : C_LINE);
+	rect(px + pw / 2, py + 1, 1, ph - 2, C_LINE);
+	rect(px + 1, py + ph / 2, pw - 2, 1, C_LINE);
 	int cx = px + (int)((gXYx + 1.f) * 0.5f * (float)pw);
 	int cy = py + (int)((1.f - gXYy) * 0.5f * (float)ph);
-	rect(cx, py + 1, 1, ph - 2, mix(0x0B0E13, tc, 0.4f));
-	rect(px + 1, cy, pw - 2, 1, mix(0x0B0E13, tc, 0.4f));
-	rrect(cx - 6, cy - 6, 13, 13, gXYTouch ? C_AMBER : tc);
+	rect(cx, py + 1, 1, ph - 2, mix(C_BTN, tc, 0.45f));
+	rect(px + 1, cy, pw - 2, 1, mix(C_BTN, tc, 0.45f));
+	srect(cx - 6, cy - 6, 13, 13, gXYTouch ? C_AMBER : tc);
 	rframe(cx - 6, cy - 6, 13, 13, C_WHITE);
 	int bY = py + ph + 4, bH = 24;
 	char lx[16], ly[16], sn[16];
@@ -1774,9 +1890,13 @@ static void drawViewXY(int by, int bh) {
 	engXyAxisName(gTrk, 0, lx, 16);
 	engXyAxisName(gTrk, 1, ly, 16);
 	mm_str(sn, 16, "SNIP ", SNIP_NAMES[gSnipDiv % NSNIP], 0);
-	rrect(px, bY, 92, bH, sx ? 0x241E12 : C_PANEL); rframe(px, bY, 92, bH, sx ? C_AMBER : C_LINE); textFitC(px + 46, bY + 8, 86, lx, sx ? C_AMBER : C_TEXT);
-	rrect(px + 96, bY, 92, bH, sy ? 0x241E12 : C_PANEL); rframe(px + 96, bY, 92, bH, sy ? C_AMBER : C_LINE); textFitC(px + 142, bY + 8, 86, ly, sy ? C_AMBER : C_TEXT);
-	rrect(px + 192, bY, pw - 192, bH, gSnipOn ? C_CYAN : C_ELEV);
+	srect(px, bY, 92, bH, C_BTN); rframe(px, bY, 92, bH, C_BTNE);
+	if (sx) rect(px + 1, bY + bH - 3, 90, 2, C_AMBER);
+	textFitC(px + 46, bY + 8, 86, lx, sx ? C_WHITE : C_TEXT);
+	srect(px + 96, bY, 92, bH, C_BTN); rframe(px + 96, bY, 92, bH, C_BTNE);
+	if (sy) rect(px + 97, bY + bH - 3, 90, 2, C_AMBER);
+	textFitC(px + 142, bY + 8, 86, ly, sy ? C_WHITE : C_TEXT);
+	srect(px + 192, bY, pw - 192, bH, gSnipOn ? C_CYAN : C_BTN);
 	rframe(px + 192, bY, pw - 192, bH, gSnipOn ? C_WHITE : C_CYAN);
 	textFitC(px + 192 + (pw - 192) / 2, bY + 8, pw - 198, sn, gSnipOn ? C_DARK : C_CYAN);
 }
@@ -1784,12 +1904,13 @@ static void drawViewXY(int by, int bh) {
 static void drawViewBrws(int by, int bh) {
 	int cw = VP_W / 2, ch = bh / 4;
 	for (int i = 0; i < NBR; i++) {
-		int x = VP_X + (i % 2) * cw + 3;
-		int y = by + (i / 2) * ch + 3;
-		int w = cw - 6, h = ch - 6;
+		int x = VP_X + (i % 2) * cw + 4;
+		int y = by + (i / 2) * ch + 4;
+		int w = cw - 8, h = ch - 8;
 		int sel = (gWin.focusSlot == i);
-		rrect(x, y, w, h, sel ? 0x2A2315 : C_ELEV);
-		rframe(x, y, w, h, sel ? C_AMBER : C_LINE);
+		srect(x, y, w, h, C_BTN);
+		rframe(x, y, w, h, C_BTNE);
+		if (sel) rect(x + 1, y + h - 3, w - 2, 2, C_AMBER);
 		textFitC(x + w / 2, y + h / 2 - 4, w - 10, BR_N[i], sel ? C_WHITE : C_TEXT);
 	}
 }
@@ -1799,45 +1920,43 @@ static void drawFuncOverlay(void) {
 	static const char* F[8] = {"COPY", "PASTE", "CLEAR", "MUTATE", "UNDO", "REDO", "FILL", "TAP BPM"};
 	dimRect(VP_X, VP_Y, VP_W, VP_H);
 	int bx = VP_X + 6, by = VP_Y + 8, bw = VP_W - 12, bh = VP_H - 16;
-	rrect(bx, by, bw, bh, 0x131822);
-	rframe(bx, by, bw, bh, C_CYAN);
-	rect(bx + 2, by + 2, bw - 4, 18, C_ELEV);
-	text7C(bx + bw / 2, by + 7, "FUNC (START / B: CLOSE)", C_CYAN);
+	srect(bx, by, bw, bh, C_PANEL);
+	rframe(bx, by, bw, bh, C_AMBER);
+	rect(bx + 2, by + 2, bw - 4, 18, C_BG);
+	text7C(bx + bw / 2, by + 7, "FUNC (START / B: CLOSE)", C_AMBER);
 	int cw = (bw - 12) / 4, ch = 52;
 	for (int b = 0; b < 8; b++) {
 		int x = bx + 6 + (b % 4) * cw + 2;
 		int y = by + 26 + (b / 4) * (ch + 4);
 		int on = (b == 6 && gFill);
-		rrect(x, y, cw - 4, ch, on ? C_CYAN : C_PANEL);
-		rframe(x, y, cw - 4, ch, C_CYAN);
+		srect(x, y, cw - 4, ch, on ? C_AMBER : C_BTN);
+		rframe(x, y, cw - 4, ch, on ? C_WHITE : C_BTNE);
 		textFitC(x + (cw - 4) / 2, y + 14, cw - 8, F[b], on ? C_DARK : C_WHITE);
-		textFitC(x + (cw - 4) / 2, y + 30, cw - 8, b < 2 ? (gEdit >= 0 ? "STEP" : "TRACK") : b == 2 ? "TRACK" : b == 6 ? "HOLD" : "", C_DIM);
+		textFitC(x + (cw - 4) / 2, y + 30, cw - 8, b < 2 ? (gEdit >= 0 ? "STEP" : "TRACK") : b == 2 ? "TRACK" : b == 6 ? "HOLD" : "", on ? C_DARK : C_DIM);
 	}
 	// bottom quick row: MARK | RELOAD | INIT PAT | SESSIONS | PANIC
 	static const char* Q[5] = {"MARK", "RELOAD", "INIT PAT", "SESSIONS", "PANIC"};
 	int qy = by + bh - 46, qw = (bw - 12) / 5;
 	for (int b = 0; b < 5; b++) {
 		int x = bx + 6 + b * qw + 2;
-		u32 br = b == 4 ? C_REC : C_AMBER;
-		rrect(x, qy, qw - 4, 34, b == 4 ? 0x3A1717 : C_ELEV);
+		u32 br = b == 4 ? C_REC : C_BTNE;
+		srect(x, qy, qw - 4, 34, C_BTN);
 		rframe(x, qy, qw - 4, 34, br);
-		textFitC(x + (qw - 4) / 2, qy + 13, qw - 8, Q[b], b == 4 ? C_REC : C_WHITE);
+		textFitC(x + (qw - 4) / 2, qy + 13, qw - 8, Q[b], b == 4 ? C_RECT : C_WHITE);
 	}
 }
 
 static void drawBrowse(void) {
 	dimRect(0, 22, BOTW, SCRH - 22);
-	rrect(BR_X, BR_Y, BR_W, BR_H, 0x131822);
+	srect(BR_X, BR_Y, BR_W, BR_H, C_PANEL);
 	rframe(BR_X, BR_Y, BR_W, BR_H, C_AMBER);
-	rframe(BR_X + 1, BR_Y + 1, BR_W - 2, BR_H - 2, C_AMBER);
-	rect(BR_X + 2, BR_Y + 2, BR_W - 4, 20, C_ELEV);
+	rect(BR_X + 2, BR_Y + 2, BR_W - 4, 20, C_BG);
 	text7C(BR_X + BR_W / 2, BR_Y + 8, "SELECT: OPEN", C_AMBER);
 	for (int i = 0; i < NBR; i++) {
 		int y = BR_Y + 26 + i * 21, sel = i == gBrowseSel;
-		if (sel) {
-			rrect(BR_X + 6, y, BR_W - 12, 19, 0x3A2A12);
-			rframe(BR_X + 6, y, BR_W - 12, 19, C_AMBER);
-		}
+		srect(BR_X + 6, y, BR_W - 12, 19, C_BTN);
+		rframe(BR_X + 6, y, BR_W - 12, 19, C_BTNE);
+		if (sel) rect(BR_X + 7, y + 16, BR_W - 14, 2, C_AMBER);
 		text7(BR_X + 12, y + 6, BR_N[i], sel ? C_WHITE : C_TEXT);
 	}
 	text7C(BR_X + BR_W / 2, BR_Y + BR_H - 10, "A: OPEN  B: CLOSE  HOLD SEL: SAVE", C_DIM);
@@ -1961,6 +2080,7 @@ static void pickOpenSlot(const UiSlot* us, int slotIdx, const Slot* s, int n) {
 	gWin.pickSel = cur;
 	gWin.pickPage = cur / pp;
 	gWin.funcOpen = 0;
+	gValOvrT = 0;
 }
 
 static void pickOpenCustom(int customId, int n, int cur) {
@@ -1976,6 +2096,7 @@ static void pickOpenCustom(int customId, int n, int cur) {
 	gWin.pickSel = cur;
 	gWin.pickPage = cur / pp;
 	gWin.funcOpen = 0;
+	gValOvrT = 0;
 }
 
 static void pickApply(int k) {
@@ -2023,10 +2144,9 @@ static void pickApply(int k) {
 
 static void drawPickModal(void) {
 	dimRect(0, 0, BOTW, SCRH);
-	rrect(PK_X, PK_Y, PK_W, PK_H, 0x131822);
+	srect(PK_X, PK_Y, PK_W, PK_H, C_PANEL);
 	rframe(PK_X, PK_Y, PK_W, PK_H, C_AMBER);
-	rframe(PK_X + 1, PK_Y + 1, PK_W - 2, PK_H - 2, C_AMBER);
-	rect(PK_X + 2, PK_Y + 2, PK_W - 4, 20, C_ELEV);
+	rect(PK_X + 2, PK_Y + 2, PK_W - 4, 20, C_BG);
 	int cols, rows, pp;
 	pickLayout(gWin.pickN, &cols, &rows, &pp);
 	int pages = (gWin.pickN + pp - 1) / pp;
@@ -2042,7 +2162,7 @@ static void drawPickModal(void) {
 		mm_str(pg, 16, "PG ", a, "/");
 		int k = slen(pg);
 		mm_str(pg + k, 16 - k, b, 0, 0);
-		text7(PK_X + PK_W - 8 - slen(pg) * 7, PK_Y + 8, pg, C_WHITE);
+		text7(PK_X + PK_W - 8 - textW(pg), PK_Y + 8, pg, C_WHITE);
 	} else {
 		text7(PK_X + PK_W - 62, PK_Y + 8, "B: CLOSE", C_DIM);
 	}
@@ -2057,101 +2177,166 @@ static void drawPickModal(void) {
 		int by = PK_GY + r * ch + 2;
 		int bw = cw - 4, bh = ch - 4;
 		int cur = (idx == gWin.pickCur), sel = (idx == gWin.pickSel);
-		u32 bg = cur ? acc : sel ? mix(C_PANEL, acc, 0.35f) : C_PANEL;
-		rrect(bx, by, bw, bh, bg);
-		rframe(bx, by, bw, bh, sel ? C_WHITE : cur ? C_WHITE : C_LINE);
+		srect(bx, by, bw, bh, cur ? acc : C_BTN);
+		rframe(bx, by, bw, bh, sel ? C_WHITE : cur ? C_WHITE : C_BTNE);
+		if (sel && !cur) rect(bx + 1, by + bh - 3, bw - 2, 2, C_AMBER);
 		char lbl[16];
 		pickFmtItem(idx, lbl);
 		textFitC(bx + bw / 2, by + bh / 2 - 4, bw - 6, lbl, cur ? C_DARK : C_WHITE);
 	}
 	int by = PK_Y + PK_H - 26;
 	if (pages > 1) {
-		rrect(PK_GX, by, 80, 22, C_PANEL); rframe(PK_GX, by, 80, 22, C_AMBER);
+		srect(PK_GX, by, 80, 22, C_BTN); rframe(PK_GX, by, 80, 22, C_BTNE);
 		text7C(PK_GX + 40, by + 7, "< PREV", C_WHITE);
-		rrect(PK_GX + 86, by, 116, 22, C_ELEV); rframe(PK_GX + 86, by, 116, 22, C_LINE);
+		srect(PK_GX + 86, by, 116, 22, C_BTN); rframe(PK_GX + 86, by, 116, 22, C_BTNE);
 		text7C(PK_GX + 144, by + 7, "CLOSE (B)", C_TEXT);
-		rrect(PK_GX + 208, by, 80, 22, C_PANEL); rframe(PK_GX + 208, by, 80, 22, C_AMBER);
+		srect(PK_GX + 208, by, 80, 22, C_BTN); rframe(PK_GX + 208, by, 80, 22, C_BTNE);
 		text7C(PK_GX + 248, by + 7, "NEXT >", C_WHITE);
 	} else {
-		rrect(PK_GX + 84, by, 120, 22, C_ELEV); rframe(PK_GX + 84, by, 120, 22, C_LINE);
+		srect(PK_GX + 84, by, 120, 22, C_BTN); rframe(PK_GX + 84, by, 120, 22, C_BTNE);
 		text7C(PK_GX + 144, by + 7, "CLOSE (B)", C_TEXT);
+	}
+}
+
+// ---- crisp Ulm nav icons (zero float, cheap rects/lines)
+static void drawSecIcon(int cx, int cy, int r, u32 c) {   // 11x9 section icon on left rail
+	if (r == 0) {   // SND: waveform
+		rect(cx - 5, cy, 2, 1, c);
+		lineTo(cx - 3, cy, cx - 2, cy - 3, c);
+		lineTo(cx - 2, cy - 3, cx, cy + 3, c);
+		lineTo(cx, cy + 3, cx + 2, cy - 3, c);
+		lineTo(cx + 2, cy - 3, cx + 3, cy, c);
+		rect(cx + 3, cy, 3, 1, c);
+	} else if (r == 1) {   // FXM: 3 mini sliders
+		rect(cx - 3, cy - 4, 1, 9, c); rect(cx - 4, cy - 2, 3, 1, c);
+		rect(cx, cy - 4, 1, 9, c);     rect(cx - 1, cy + 2, 3, 1, c);
+		rect(cx + 3, cy - 4, 1, 9, c); rect(cx + 2, cy - 1, 3, 1, c);
+	} else if (r == 2) {   // SEQ: 2x2 grid
+		frame(cx - 4, cy - 4, 4, 4, c); frame(cx + 1, cy - 4, 4, 4, c);
+		frame(cx - 4, cy + 1, 4, 4, c); frame(cx + 1, cy + 1, 4, 4, c);
+	} else {   // PRF: pad with inner ring
+		frame(cx - 4, cy - 4, 9, 9, c);
+		frame(cx - 1, cy - 1, 3, 3, c);
+	}
+}
+static void drawTabIcon(int x, int y, int r, int c, u32 col) {   // 7x7 micro-icon on top tabs
+	if (r == 0) {
+		if (c == 0) { rect(x, y + 1, 7, 1, col); rect(x, y + 3, 7, 1, col); rect(x, y + 5, 7, 1, col); }   // STRUC
+		else if (c == 1) { lineTo(x, y + 3, x + 2, y + 1, col); lineTo(x + 2, y + 1, x + 4, y + 5, col); lineTo(x + 4, y + 5, x + 6, y + 3, col); }   // OSC
+		else if (c == 2) { lineTo(x, y + 2, x + 3, y, col); lineTo(x + 3, y, x + 6, y + 2, col); lineTo(x, y + 5, x + 3, y + 3, col); lineTo(x + 3, y + 3, x + 6, y + 5, col); }   // LAYR
+		else if (c == 3) { rect(x, y + 2, 4, 1, col); lineTo(x + 3, y + 2, x + 6, y + 6, col); }   // FLT
+		else { lineTo(x, y + 6, x + 2, y, col); lineTo(x + 2, y, x + 4, y + 3, col); lineTo(x + 4, y + 3, x + 6, y + 6, col); }   // AMP
+	} else if (r == 1) {
+		if (c == 0) { lineTo(x, y + 6, x + 2, y + 1, col); lineTo(x + 2, y + 1, x + 6, y + 6, col); }   // M-ENV
+		else if (c == 1) { rect(x + 3, y, 1, 7, col); rect(x, y + 3, 7, 1, col); }   // V/PRS
+		else if (c == 2) { frame(x, y + 1, 3, 5, col); frame(x + 4, y + 1, 3, 5, col); pset(x + 3, y + 3, col); }   // INSFX
+		else if (c == 3) { rect(x + 1, y, 1, 7, col); rect(x + 3, y, 1, 7, col); rect(x + 5, y, 1, 7, col); pset(x, y + 2, col); pset(x + 4, y + 4, col); }   // MSTR
+		else { lineTo(x + 3, y, x + 6, y + 3, col); lineTo(x + 6, y + 3, x + 3, y + 6, col); lineTo(x + 3, y + 6, x, y + 3, col); lineTo(x, y + 3, x + 3, y, col); }   // COLOR
+	} else if (r == 2) {
+		if (c == 0) { rect(x, y + 3, 1, 4, col); rect(x + 2, y + 1, 1, 6, col); rect(x + 4, y + 4, 1, 3, col); rect(x + 6, y + 2, 1, 5, col); }   // STEPS
+		else if (c == 1) { frame(x + 1, y + 3, 5, 4, col); frame(x + 2, y + 1, 3, 3, col); }   // LOCKS
+		else if (c == 2) { lineTo(x, y + 4, x + 2, y + 2, col); lineTo(x + 2, y + 2, x + 4, y + 4, col); lineTo(x + 4, y + 4, x + 6, y + 2, col); }   // GROOV
+		else if (c == 3) { rect(x, y + 1, 3, 2, col); rect(x + 4, y + 1, 3, 2, col); rect(x, y + 4, 3, 2, col); rect(x + 4, y + 4, 3, 2, col); }   // TRKS
+		else { frame(x, y + 2, 4, 3, col); frame(x + 3, y + 2, 4, 3, col); }   // SONG
+	} else {
+		if (c == 0) { rect(x + 1, y, 1, 7, col); rect(x + 3, y, 1, 7, col); rect(x + 5, y, 1, 7, col); rect(x, y + 4, 3, 1, col); rect(x + 2, y + 2, 3, 1, col); }   // MIX
+		else if (c == 1) { frame(x, y, 3, 3, col); frame(x + 4, y, 3, 3, col); frame(x, y + 4, 3, 3, col); frame(x + 4, y + 4, 3, 3, col); }   // 4D
+		else if (c == 2) { frame(x, y, 7, 7, col); rect(x + 4, y + 2, 2, 2, col); }   // XY/SN
+		else if (c == 3) { frame(x, y + 2, 7, 5, col); rect(x, y + 1, 3, 1, col); }   // BRWS
+		else { frame(x + 2, y + 2, 3, 3, col); pset(x + 3, y, col); pset(x + 3, y + 6, col); pset(x, y + 3, col); pset(x + 6, y + 3, col); }   // CFG
 	}
 }
 
 static void drawCockpit(u32* bot) {
 	FB = bot;
 	FW = BOTW;
-	rect(0, 0, BOTW, SCRH, C_BG);
+	texRect(0, 0, BOTW, SCRH, SP_TEX_PANEL_PAL);
 
-	// ---- Left vertical quick-jump rail (x=0..33): 4 stacked rows + T# pill + pinned REC
-	// The navigation (this rail, the tabs, the page slider) is in steel blue: a frame round the controls, not one of them
-	rect(0, 0, RAIL_W, SCRH, C_NAV);
-	rect(RAIL_W - 1, 0, 1, SCRH, C_NAVL);
+	// ---- Left vertical quick-jump rail (x=0..33): top-left Play/Pause keycap + 4 section buttons + track box + REC
+	texRect(0, 0, RAIL_W, SCRH, SP_TEX_RAIL_PAL);
+	rect(RAIL_W - 2, TOP_H, 1, SCRH - TOP_H, 0x161513);
+	rect(RAIL_W - 1, 0, 1, SCRH, C_LINE);
+	// Corner Play/Pause button (0..32, 0..21): flush with top tab bar, #0E0D0C keycap with #E8B931 pause/play icon
+	rect(0, 0, RAIL_W - 1, TOP_H - 1, C_BTN);
+	rect(0, TOP_H - 1, RAIL_W - 1, 1, C_LINE);
+	if (gPlaying) {
+		rect(12, 6, 3, 10, C_AMBER);
+		rect(18, 6, 3, 10, C_AMBER);
+	} else {
+		for (int k = 0; k < 8; k++) rect(13 + k, 6 + k / 2, 1, 10 - (k / 2) * 2, C_AMBER);
+	}
 	for (int r = 0; r < WROWS; r++) {
-		int y = r * RAIL_RH + 1, on = (r == gWin.row);
-		rrect(1, y, RAIL_W - 3, RAIL_RH - 2, on ? C_AMBER : C_NAVB);
-		rframe(1, y, RAIL_W - 3, RAIL_RH - 2, on ? C_WHITE : C_NAVL);
-		if (on) rect(RAIL_W - 2, y + 4, 2, RAIL_RH - 10, C_AMBER);
-		textFitC(16, y + 16, 28, WR_N[r], on ? C_DARK : C_TEXT);
+		int y = RAIL_Y0 + r * RAIL_RH + 1, h = RAIL_RH - 2, on = (r == gWin.row);
+		u32 fg = on ? C_WHITE : C_TEXT;
+		srect(2, y, RAIL_W - 5, h, C_BTN);
+		rframe(2, y, RAIL_W - 5, h, C_BTNE);
+		if (on) rect(3, y + h - 3, RAIL_W - 7, 2, C_AMBER);
+		drawSecIcon(16, y + 9, r, fg);
+		textFitC(16, y + 18, 26, WR_N[r], fg);
 	}
-	// Track quick-pill (y=169..191)
+	// Track box (y=159..187): filled with current drum colour, dark text "TRK" + number (Rule 5)
 	{
-		char tb[4] = {'T', (char)('1' + gTrk), 0};
-		rrect(1, 169, RAIL_W - 3, 22, TCOL[gTrk]);
-		rframe(1, 169, RAIL_W - 3, 22, C_WHITE);
-		text7C(16, 176, tb, C_DARK);
+		char tb[4] = {'0', (char)('1' + gTrk), 0};
+		srect(2, 159, RAIL_W - 5, 29, TCOL[gTrk]);
+		textFitC(16, 163, 26, "TRK", C_DARK);
+		text7C(16, 174, tb, C_DARK);
 	}
-	// Pinned REC button (y=194..238) with hold-to-arm progress bar
+	// Pinned REC button (y=191..237): black with #D6452B outline, #F08A74 text, hold-to-arm progress bar
 	{
 		float hp = 0;
 		if (gTouchKind == 50 && !gWin.recTouchArm) hp = gWin.recTouchT / 0.35f;
 		else if ((gHeldKeys & (K_Y | K_ZL)) && !gWin.yArmUsed && !gRec) hp = gWin.yArmT / 0.35f;
 		if (hp > 1.f) hp = 1.f;
-		rrect(1, 194, RAIL_W - 3, 44, gRec ? 0x4A1414 : C_NAVB);
-		if (hp > 0) rect(2, 234, (int)(28.f * hp), 3, C_REC);
-		rframe(1, 194, RAIL_W - 3, 44, gRec ? C_REC : C_NAVL);
-		if (gRec) rect(5, 202, 4, 4, C_REC);
-		textFitC(16, gRec ? 210 : 207, 28, "REC", gRec ? C_REC : C_TEXT);
-		textFitC(16, 223, 28, gRec ? "ARM" : "HOLD", gRec ? C_WHITE : C_NAVT);
+		srect(2, 191, RAIL_W - 5, 46, gRec ? 0x2E1410 : C_BTN);
+		if (hp > 0) rect(3, 233, (int)(27.f * hp), 3, C_REC);
+		rframe(2, 191, RAIL_W - 5, 46, C_REC);
+		if (gRec) rect(6, 196, 4, 4, C_REC);
+		textFitC(16, gRec ? 206 : 204, 28, "REC", gRec ? C_WHITE : C_RECT);
+		textFitC(16, 220, 28, gRec ? "ARM" : "HOLD", gRec ? C_RECT : C_DIM);
 	}
 
-	// ---- Top horizontal quick-jump rail (x=34..319, y=0..21): 5 symmetrical 57px tabs
-	rect(VP_X, 0, VP_W, TOP_H, C_NAV);
-	rect(VP_X, TOP_H - 1, VP_W, 1, C_NAVL);
+	// ---- Top horizontal quick-jump rail (x=34..319, y=0..21): 5 black tabs with icons, active = 2 px accent underline
+	rect(VP_X, 0, VP_W, TOP_H, C_BTN);
+	rect(VP_X, TOP_H - 1, VP_W, 1, C_LINE);
 	for (int c = 0; c < WCOLS; c++) {
 		int x = VP_X + c * TAB_W, on = (c == gWin.col);
 		const UiSection* sc = &WGRID[gWin.row][c];
-		rect(x, 0, TAB_W - 1, TOP_H - 1, on ? C_AMBER : C_NAVB);
-		if (on) rect(x, TOP_H - 3, TAB_W - 1, 2, TCOL[gTrk]);
-		textFitC(x + TAB_W / 2, sc->nSub > 1 && on ? 4 : 6, TAB_W - 4, sc->id, on ? C_DARK : C_TEXT);
+		u32 fg = on ? C_WHITE : C_DIM;
+		if (c > 0) rect(x, 0, 1, TOP_H - 1, C_LINE);
+		if (on) rect(x + 1, TOP_H - 3, TAB_W - 2, 2, C_AMBER);
+		int lw = textFitW(sc->id, TAB_W - 14);
+		int tot = 9 + lw;
+		int ix = x + (TAB_W - tot) / 2;
+		drawTabIcon(ix, 7, gWin.row, c, fg);
+		textFitC(ix + 9 + lw / 2, 7, TAB_W - 14, sc->id, fg);
 		if (sc->nSub > 1) {
 			int sp = gWin.subPage[gWin.row][c] % sc->nSub;
-			int dw = sc->nSub * 5 - 2;
-			int dx0 = x + (TAB_W - 1 - dw) / 2;
+			int dw = sc->nSub * 4 - 2;
+			int dx0 = x + (TAB_W - dw) / 2;
 			for (int q = 0; q < sc->nSub; q++) {
-				rect(dx0 + q * 5, on ? 14 : 16, 3, 2, q == sp ? (on ? C_DARK : C_AMBER) : (on ? 0x9A6204 : C_NAVL));
+				rect(dx0 + q * 4, 2, 2, 2, q == sp ? (on ? C_AMBER : C_DIM) : C_LINE);
 			}
 		}
 	}
 
-	// ---- Sub-page pill strip (only rendered when current section has >1 sub-page, zero hidden navigation)
+	// ---- Bottom page slider (only rendered when current section has >1 sub-page): black segments, active = 2 px accent underline
 	const UiSection* sc = curSec();
 	const UiSub* sub = curSub();
 	if (sc->nSub > 1) {
 		int sp = gWin.subPage[gWin.row][gWin.col] % sc->nSub;
-		// the page slider: along the bottom, tap a page or slide along it
 		int pw = VP_W / sc->nSub, sy = SCRH - SUB_H;
-		rect(VP_X, sy, VP_W, SUB_H, C_NAV);
-		rect(VP_X, sy, VP_W, 1, C_NAVL);
+		texRect(VP_X, sy, VP_W, SUB_H, SP_TEX_PANEL_PAL);
+		rect(VP_X, sy, VP_W, 1, C_LINE);
 		for (int k = 0; k < sc->nSub; k++) {
-			int x = VP_X + k * pw + 2, on = (k == sp);
-			rrect(x, sy + 3, pw - 4, SUB_H - 5, on ? TCOL[gTrk] : C_NAVB);
-			if (!on) rframe(x, sy + 3, pw - 4, SUB_H - 5, C_NAVL);
-			textFitC(x + (pw - 4) / 2, sy + 8, pw - 6, sc->subs[k].subNm, on ? C_DARK : C_NAVT);
+			int x = VP_X + k * pw + 3, w = pw - 6, on = (k == sp);
+			srect(x, sy + 2, w, SUB_H - 4, C_BTN);
+			rframe(x, sy + 2, w, SUB_H - 4, C_BTNE);
+			if (on) rect(x + 1, sy + SUB_H - 5, w - 2, 2, C_AMBER);
+			textFitC(x + w / 2, sy + 6, w - 4, sc->subs[k].subNm, on ? C_WHITE : C_DIM);
 		}
 	}
 
-	// ---- Active 2D Viewport body
+	// ---- Active 2D Viewport body + 1 px drum-colour frame around the whole control area (Rule 5)
 	int by = vpBodyY(), bh = vpBodyH();
 	switch (sub->view) {
 	case VW_STRUC:  drawViewStruc(sub, by, bh); break;
@@ -2169,6 +2354,7 @@ static void drawCockpit(u32* bot) {
 	case VW_BRWS:   drawViewBrws(by, bh); break;
 	default:        drawViewSlots(sub, by, bh); break;
 	}
+	rframe(VP_X + 1, by + 1, VP_W - 2, bh - 2, TCOL[gTrk]);
 
 	if (gWin.funcOpen) drawFuncOverlay();
 	if (gWin.pickOpen) drawPickModal();
@@ -2348,20 +2534,24 @@ static void cTouchDown(int x, int y) {
 		return;
 	}
 
-	// ---- Left rail (x < 34)
+	// ---- Left rail (x < 34): Play/Pause corner button, 4 sections, Track box, REC
 	if (x < RAIL_W) {
-		if (y < WROWS * RAIL_RH) {
-			int r = y / RAIL_RH;
+		if (y < TOP_H) {
+			transport();
+			return;
+		}
+		if (y >= RAIL_Y0 && y < RAIL_Y0 + WROWS * RAIL_RH) {
+			int r = (y - RAIL_Y0) / RAIL_RH;
 			if (r >= WROWS) r = WROWS - 1;
 			winJump(gWin.col, r);
 			return;
 		}
-		if (y >= 169 && y < 192) {
+		if (y >= 159 && y < 189) {
 			selectTrack(gTrk + 1);
 			engAudition(gTrk, 0.85f);
 			return;
 		}
-		if (y >= 194) {
+		if (y >= 191) {
 			if (gRec) {
 				gRec = 0;
 				gWin.recTouchArm = 1;
@@ -2661,6 +2851,7 @@ static void cTouchDown(int x, int y) {
 			float v = (float)(x - (VP_X + 5)) / (float)(VP_W - 10);
 			engSetPatVol(gSong.curPat, v);
 			gChanged = 1;
+			{ char ov[16]; int k = mm_itoa((int)(engPatVol(gSong.curPat) / 0.75f * 100.f + 0.5f), ov); ov[k++] = '%'; ov[k] = 0; valOvrShow("PAT VOL", ov, C_AMBER); }
 			gTouchKind = 65;
 			return;
 		}
@@ -2695,14 +2886,25 @@ static void cTouchDown(int x, int y) {
 		int t = (x - VP_X) / fw;
 		if (t < 0) t = 0;
 		if (t > 8) t = 8;
+		int ty = by + 44, th = bh - 82;
 		if (t == 8) {   // MSTR
-			if (y >= by + bh - 24) { gMmPrev = gMasterMute; gMasterMute = !gMasterMute; gTouchKind = 66; toast("MASTER ", gMasterMute ? "MUTED" : "ON"); return; }
-			gTouchKind = 67; { int ty = by + 16, th = bh - 42; float nv = 1.f - (float)(y - ty) / (float)th; gSong.m[M_VOL] = nv < 0 ? 0 : nv > 1 ? 1 : nv; gChanged = 1; }
+			if (y >= by + bh - 23) { gMmPrev = gMasterMute; gMasterMute = !gMasterMute; gTouchKind = 66; toast("MASTER ", gMasterMute ? "MUTED" : "ON"); return; }
+			if (y < ty - 2) return;
+			gTouchKind = 67;
+			{ float nv = 1.f - (float)(y - ty) / (float)th; gSong.m[M_VOL] = nv < 0 ? 0 : nv > 1 ? 1 : nv; gChanged = 1; char ov[16]; engFmtMaster(M_VOL, gSong.m[M_VOL], ov, 16); valOvrShow("MSTR", ov, C_WHITE); }
 			return;
 		}
-		if (y >= by + bh - 24) {
-			if (gWin.lHeld) {
-				gWin.lUsed = 1;
+		if (y >= by + 18 && y < by + 43) {   // inline mixer pan knob (drag up/down)
+			selectTrack(t);
+			gTouchKind = 70;
+			gTouchIdx = t;
+			{ char ov[16]; engFmtParam(P_PAN, gSong.p[t][P_PAN], ov, 16); valOvrShow("PAN", ov, TCOL[t]); }
+			return;
+		}
+		if (y >= by + bh - 23) {   // separate M (left) and S (right) buttons
+			int sx0 = VP_X + t * fw;
+			if (x >= sx0 + fw / 2 || gWin.lHeld) {
+				if (gWin.lHeld) gWin.lUsed = 1;
 				gSolo ^= (u8)(1 << t);
 				toast(gSong.name[t], (gSolo >> t) & 1 ? " SOLO" : " SOLO OFF");
 				return;
@@ -2715,12 +2917,12 @@ static void cTouchDown(int x, int y) {
 		gTouchKind = 56;
 		gTouchIdx = t;
 		{
-			int ty = by + 16, th = bh - 42;
 			float nv = 1.f - (float)(y - ty) / (float)th;
 			if (nv < 0) nv = 0;
 			if (nv > 1) nv = 1;
 			gSong.p[t][P_LEVEL] = nv;
 			gChanged = 1;
+			{ char ov[16]; engFmtParam(P_LEVEL, nv, ov, 16); valOvrShow(gSong.name[t], ov, TCOL[t]); }
 		}
 		return;
 	}
@@ -2990,20 +3192,31 @@ static void cTouchHeld(int x, int y, float dt) {
 	}
 
 	if (gTouchKind == 67) {   // MSTR fader
-		int by = vpBodyY(), bh = vpBodyH(), ty = by + 16, th = bh - 42;
+		int by = vpBodyY(), bh = vpBodyH(), ty = by + 44, th = bh - 82;
 		float nv = 1.f - (float)(y - ty) / (float)th;
 		gSong.m[M_VOL] = nv < 0 ? 0 : nv > 1 ? 1 : nv;
 		gChanged = 1;
+		{ char ov[16]; engFmtMaster(M_VOL, gSong.m[M_VOL], ov, 16); valOvrShow("MSTR", ov, C_WHITE); }
 		return;
 	}
-	// MIX 8 vertical faders
+	// MIX 8 vertical faders + inline pan knobs
 	if (gTouchKind == 56) {
-		int by = vpBodyY(), bh = vpBodyH(), ty = by + 16, th = bh - 42;
+		int by = vpBodyY(), bh = vpBodyH(), ty = by + 44, th = bh - 82;
 		float nv = 1.f - (float)(y - ty) / (float)th;
 		if (nv < 0) nv = 0;
 		if (nv > 1) nv = 1;
 		gSong.p[gTouchIdx][P_LEVEL] = nv;
 		gChanged = 1;
+		{ char ov[16]; engFmtParam(P_LEVEL, nv, ov, 16); valOvrShow(gSong.name[gTouchIdx], ov, TCOL[gTouchIdx]); }
+		return;
+	}
+	if (gTouchKind == 70) {
+		int d = gTouchLastY - y;
+		gTouchLastY = y;
+		float nv = gSong.p[gTouchIdx][P_PAN] + (float)d / 64.f;
+		gSong.p[gTouchIdx][P_PAN] = nv < 0 ? 0 : nv > 1 ? 1 : nv;
+		gChanged = 1;
+		{ char ov[16]; engFmtParam(P_PAN, gSong.p[gTouchIdx][P_PAN], ov, 16); valOvrShow("PAN", ov, TCOL[gTouchIdx]); }
 		return;
 	}
 
@@ -3037,6 +3250,7 @@ static void cTouchHeld(int x, int y, float dt) {
 		float nv = gSong.p[gTouchIdx][P_PAN] + (float)d / 60.f;
 		gSong.p[gTouchIdx][P_PAN] = nv < 0 ? 0 : nv > 1 ? 1 : nv;
 		gChanged = 1;
+		{ char ov[16]; engFmtParam(P_PAN, gSong.p[gTouchIdx][P_PAN], ov, 16); valOvrShow("PAN", ov, TCOL[gTouchIdx]); }
 		return;
 	}
 	if (gTouchKind == 63) {
@@ -3045,12 +3259,14 @@ static void cTouchHeld(int x, int y, float dt) {
 		float nv = gSong.p[gTouchIdx][P_SEND] + (float)d / 64.f;
 		gSong.p[gTouchIdx][P_SEND] = nv < 0 ? 0 : nv > 1 ? 1 : nv;
 		gChanged = 1;
+		{ char ov[16]; engFmtParam(P_SEND, gSong.p[gTouchIdx][P_SEND], ov, 16); valOvrShow("SEND", ov, TCOL[gTouchIdx]); }
 		return;
 	}
 	if (gTouchKind == 65) {
 		float v = (float)(x - (VP_X + 5)) / (float)(VP_W - 10);
 		engSetPatVol(gSong.curPat, v);
 		gChanged = 1;
+		{ char ov[16]; int k = mm_itoa((int)(engPatVol(gSong.curPat) / 0.75f * 100.f + 0.5f), ov); ov[k++] = '%'; ov[k] = 0; valOvrShow("PAT VOL", ov, C_AMBER); }
 		return;
 	}
 
@@ -3074,6 +3290,7 @@ static void cTouchHeld(int x, int y, float dt) {
 				gChanged = 1;
 				char n[8]; mm_itoa(v, n);
 				toast("VELOCITY ", n);
+				valOvrShow("VELOCITY", n, TCOL[gTrk]);
 			}
 		} else if (!gTouchMoved && gTouchT >= 0.3f && gWin.holdStep < 0) {
 			openStep(gTouchIdx);
@@ -3599,8 +3816,8 @@ static void drawWave25(int x, int y, int w, int h, int tab, float pos, u32 c) {
 			py = yy;
 		}
 	}
-	int tw = slen(TABLE_SHORT[tab]) * 7 + 4;
-	rect(x, y + h - 11, tw, 10, 0x0B0E13);
+	int tw = textW(TABLE_SHORT[tab]) + 4;
+	rect(x, y + h - 11, tw, 10, C_BTN);
 	text7(x + 2, y + h - 10, TABLE_SHORT[tab], c);
 }
 
@@ -3614,15 +3831,15 @@ static void drawDiagram(int x, int y, int w, int h, const char* d, float lvl) {
 		if (*p == ']') {
 			if (tn < 0) tn = 0;
 			tok[tn] = 0;
-			int bw = tn * 7 + 6;
+			int bw = textW(tok) + 6;
 			if (bx + bw > x + w - 2) { bx = x + 3; by += 20; prevEnd = -1; }
 			if (prevEnd >= 0) {
 				lineTo(prevEnd, by + 7, bx - 1, by + 7, sep == '+' ? C_DIM : bc);
 				if (sep == '>') { pset(bx - 2, by + 6, bc); pset(bx - 2, by + 8, bc); }
 				else text7(bx - 8, by + 3, sep == '+' ? "+" : sep == '*' ? "*" : "", C_DIM);
 			}
-			rect(bx, by, bw, 15, 0x12161E);
-			frame(bx, by, bw, 15, bc);
+			srect(bx, by, bw, 15, C_BTN);
+			rframe(bx, by, bw, 15, bc);
 			text7(bx + 3, by + 4, tok, C_TEXT);
 			prevEnd = bx + bw;
 			bx += bw + 10;
@@ -3636,33 +3853,48 @@ static void drawDiagram(int x, int y, int w, int h, const char* d, float lvl) {
 	}
 }
 
-static void drawMinimap(int x, int y, int w, int h) {
-	rect(x, y, w, h, 0x0B0E13);
-	frame(x, y, w, h, C_LINE);
-	int pad = 3;
-	int cw = (w - pad * 2) / WCOLS;   // 31 px
-	int ch = (h - pad * 2) / WROWS;   // 19 px
+static void drawMinimap(int x, int y, int w, int h) {   // Ulm page map in recessed Braun smoked-acrylic window
+	rect(x, y, w, h, 0x151412);
+	recessedFrame(x, y, w, h);
+	int pad = 3, lw = 24;
+	int cw = (w - pad * 2 - lw) / WCOLS;   // 26 px per cell
+	int ch = 14;                            // 4 x 14 = 56 px, status sits cleanly above centered value overlay
 	for (int r = 0; r < WROWS; r++) {
+		int ry = y + pad + r * ch;
+		textFitC(x + pad + lw / 2 - 1, ry + 3, lw - 2, WR_N[r], r == gWin.row ? C_WHITE : C_DIM);
 		for (int c = 0; c < WCOLS; c++) {
-			int cx = x + pad + c * cw, cy = y + pad + r * ch;
+			int cx = x + pad + lw + c * cw, cy = ry;
 			int on = (r == gWin.row && c == gWin.col);
-			rrect(cx + 1, cy + 1, cw - 2, ch - 2, on ? mix(C_PANEL, TCOL[gTrk], 0.35f) : (r == gWin.row) ? 0x161D2A : 0x11151E);
-			frame(cx + 1, cy + 1, cw - 2, ch - 2, on ? C_AMBER : 0x202836);
-			textFitC(cx + cw / 2, cy + 5, cw - 4, WGRID[r][c].mini, on ? C_WHITE : (r == gWin.row) ? C_TEXT : C_DIM);
+			srect(cx + 1, cy + 1, cw - 2, ch - 2, on ? C_AMBER : C_MAPOFF);
+			textFitC(cx + cw / 2, cy + 3, cw - 2, WGRID[r][c].mini, on ? C_DARK : C_DIM);
 		}
 	}
-	// Smoothly eased bright active-cell frame (read-only spatial compass)
-	int fx = x + pad + (int)(gWin.camX * (float)cw + 0.5f);
-	int fy = y + pad + (int)(gWin.camY * (float)ch + 0.5f);
-	rframe(fx, fy, cw, ch, C_AMBER);
-	rframe(fx + 1, fy + 1, cw - 2, ch - 2, C_WHITE);
+	// bottom status lines inside map panel: "SND>FLT 1/2" + "01 KICK" in track colour
+	{
+		const UiSection* sc = curSec();
+		int sy = y + pad + WROWS * ch + 3;
+		char loc[24];
+		mm_str(loc, 24, WR_N[gWin.row], ">", sc->id);
+		if (sc->nSub > 1) {
+			int sp = gWin.subPage[gWin.row][gWin.col] % sc->nSub;
+			char pg[6] = {' ', (char)('1' + sp), '/', (char)('0' + sc->nSub), 0};
+			int k = slen(loc);
+			mm_str(loc + k, 24 - k, pg, 0, 0);
+		}
+		text7N(x + 4, sy, loc, 14, C_WHITE);
+		char tn[14], nb[4];
+		nb[0] = '0'; nb[1] = (char)('1' + gTrk); nb[2] = ' '; nb[3] = 0;
+		mm_str(tn, 14, nb, gSong.name[gTrk], 0);
+		int tw = textFitW(tn, 62);
+		textFitC(x + w - 4 - tw / 2, sy, 62, tn, TCOL[gTrk]);
+	}
 }
 
 static void drawContext(int x, int y, int w, int h) {
-	// Split top-mid band (400 x 84): Left 232px context-aware visualizer + Right 162px 4x5 spatial compass
+	// Split top-mid band (400 x 84): Left 232px smoked-acrylic Braun instrument display + Right 162px 4x5 Ulm page map
 	int lw = w - 166;
-	rect(x, y, lw, h, 0x0B0E13);
-	frame(x, y, lw, h, C_LINE);
+	rect(x, y, lw, h, 0x151412);
+	recessedFrame(x, y, lw, h);
 	drawMinimap(x + lw + 4, y, w - lw - 4, h);
 
 	const float* P = gSong.p[gTrk];
@@ -3710,7 +3942,7 @@ static void drawContext(int x, int y, int w, int h) {
 		for (int t = 0; t < NTRK; t++) {
 			int mx = x + lw - 68 + t * 8;
 			int mh = (int)(gLvl[t] * (float)(h - 8));
-			rect(mx, y + 4, 6, h - 8, 0x12161E);
+			rect(mx, y + 4, 6, h - 8, C_ROWSH);
 			rect(mx, y + h - 4 - mh, 6, mh, engSilent(t) ? C_DIM : meterCol(gLvl[t], TCOL[t]));
 		}
 		return;
@@ -3726,7 +3958,7 @@ static void drawContext(int x, int y, int w, int h) {
 			text7(x + 4, yy, SN[k], on ? C_TEXT : C_DIM);
 			text7N(x + 22, yy, on ? tn : "OFF", 9, on ? tc : C_DIM);
 			int bx = x + 92, bw = lw - 98, mid = bx + bw / 2;
-			rect(bx, yy + 3, bw, 2, 0x1E2532);
+			rect(bx, yy + 3, bw, 2, C_ROWSH);
 			rect(mid, yy, 1, 8, C_DIM);
 			if (on) {
 				int len = (int)(a * (float)(bw / 2));
@@ -3749,31 +3981,31 @@ static void drawContext(int x, int y, int w, int h) {
 		mm_str(s2, 16, "I2:", b, 0);
 		int rt = gSong.opt[OPT_EFXRT] % NEFXRT;
 		u32 bc = mix(C_LINE, C_AMBER, 0.35f + gLvlL * 0.65f);
-		rrect(x + 5, y + 6, 86, 17, 0x12161E); frame(x + 5, y + 6, 86, 17, pstep(gSong.fx[FX_E1T], NEFX) ? bc : C_LINE);
+		srect(x + 5, y + 6, 86, 17, C_BTN); rframe(x + 5, y + 6, 86, 17, pstep(gSong.fx[FX_E1T], NEFX) ? bc : C_BTNE);
 		textFitC(x + 48, y + 11, 80, s1, C_TEXT);
-		rrect(x + 5, y + 27, 86, 17, 0x12161E); frame(x + 5, y + 27, 86, 17, pstep(gSong.fx[FX_E2T], NEFX) ? bc : C_LINE);
+		srect(x + 5, y + 27, 86, 17, C_BTN); rframe(x + 5, y + 27, 86, 17, pstep(gSong.fx[FX_E2T], NEFX) ? bc : C_BTNE);
 		textFitC(x + 48, y + 32, 80, s2, C_TEXT);
 		lineTo(x + 91, y + 14, x + 104, y + 24, bc);
 		lineTo(x + 91, y + 35, x + 104, y + 24, bc);
-		rrect(x + 105, y + 16, 76, 17, 0x12161E); frame(x + 105, y + 16, 76, 17, bc);
+		srect(x + 105, y + 16, 76, 17, C_BTN); rframe(x + 105, y + 16, 76, 17, bc);
 		text7C(x + 143, y + 21, "REV/MFX", C_TEXT);
 		{
 			char rb[14]; mm_str(rb, 14, "RT:", EFXRT_NAMES[rt], 0);
-			rrect(x + 5, y + 54, 72, 16, C_ELEV); rframe(x + 5, y + 54, 72, 16, C_AMBER);
+			srect(x + 5, y + 54, 72, 16, C_BTN); rframe(x + 5, y + 54, 72, 16, C_AMBER);
 			text7C(x + 41, y + 58, rb, C_AMBER);
 		}
 		if (gSnipOn) {
 			char sb[16]; mm_str(sb, 16, "SNIP ", SNIP_NAMES[gSnipDiv % NSNIP], 0);
-			rrect(x + 82, y + 54, 96, 16, C_CYAN); rframe(x + 82, y + 54, 96, 16, C_WHITE);
+			srect(x + 82, y + 54, 96, 16, C_CYAN); rframe(x + 82, y + 54, 96, 16, C_WHITE);
 			text7C(x + 130, y + 58, sb, C_DARK);
 		}
 		int mx = x + lw - 34, mh = h - 18;
 		float gr = 1.f - gScGR;
-		rect(mx, y + 4, 10, mh, 0x12161E);
-		rect(mx, y + 4, 10, (int)(gr * (float)mh), 0xFF3D71);
+		rect(mx, y + 4, 10, mh, C_ROWSH);
+		rect(mx, y + 4, 10, (int)(gr * (float)mh), C_REC);
 		text7C(mx + 5, y + h - 11, "SC", C_DIM);
 		int ix = x + lw - 18, ih = (int)(gInMeter * (float)mh);
-		rect(ix, y + 4, 10, mh, 0x12161E);
+		rect(ix, y + 4, 10, mh, C_ROWSH);
 		rect(ix, y + 4 + mh - ih, 10, ih, C_CYAN);
 		text7C(ix + 5, y + h - 11, "IN", C_DIM);
 		return;
@@ -3781,7 +4013,7 @@ static void drawContext(int x, int y, int w, int h) {
 
 	// Default (FLT, LAYR, SEQ, PRF): Live master waveform + active filter response overlay!
 	{
-		rect(x + 2, y + h / 2, lw - 4, 1, 0x182030);
+		rect(x + 2, y + h / 2, lw - 4, 1, C_ROWSH);
 		// live scope waveform in track color
 		int wp = gScopeW, py = -1;
 		for (int i = 0; i < lw - 4; i++) {
@@ -3789,7 +4021,7 @@ static void drawContext(int x, int y, int w, int h) {
 			int yy = y + h / 2 - (int)(v * (float)(h / 2 - 6));
 			if (yy < y + 2) yy = y + 2;
 			if (yy > y + h - 3) yy = y + h - 3;
-			if (py >= 0) lineV(x + 2 + i, py, yy, mix(0x0B0E13, tc, 0.85f));
+			if (py >= 0) lineV(x + 2 + i, py, yy, mix(C_BG, tc, 0.85f));
 			py = yy;
 		}
 		// filter response curve overlay when filter is active
