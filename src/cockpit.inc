@@ -971,18 +971,6 @@ static void browseOpen(int i) {
 }
 
 // ---- 3 simple control primitives renderer (Fader, H-Bar, Btn) inside an arbitrary cell rect
-static u32 slotAccent(const Slot* s) {
-	if (s->kind == 9) return s->locked ? C_WHITE : mix(C_BG, C_AMBER, 0.55f);
-	if (s->kind == 0 && gTouchKind == 51 && gWin.mPar == s->idx && gRec && gPlaying) return C_REC;
-	if (s->kind == 1) return C_AMBER;
-	if (s->kind == 10) return 0xB98CFF;
-	if (s->kind == 7) return 0xE08A5A;
-	if (s->kind == 2) return C_GREEN;
-	if (s->kind == 5) return C_CYAN;
-	if (s->kind == 32) return C_CYAN;
-	if (gWin.row == WR_FXM && gWin.col <= 1) return C_GREEN;
-	return TCOL[gTrk];
-}
 
 // a choice control: 2 values toggle, a few step with up/down arrows, many open a pop-up list of them all
 #define CH_FEW 6
