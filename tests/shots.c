@@ -76,6 +76,9 @@ int main(int argc, char** argv) {
 		float c0 = gSong.p[0][P_FCUT];
 		drag(34 + 35, 80, 130); step(6);
 		if (fabsf(gSong.p[0][P_FCUT] - c0) < 0.05f) { fprintf(stderr, "FLT CUT knob drag did not move cutoff (%.2f -> %.2f)\n", c0, gSong.p[0][P_FCUT]); return 1; }
+		{ static Song d; engSongDefault(&d);   // double tap: back to the default
+		  tap(34 + 35, 80, 1); step(2); tap(34 + 35, 80, 1); step(2);
+		  if (fabsf(gSong.p[0][P_FCUT] - d.p[0][P_FCUT]) > 0.001f) { fprintf(stderr, "double tap did not reset CUT (%.2f, default %.2f)\n", gSong.p[0][P_FCUT], d.p[0][P_FCUT]); return 1; } }
 	}
 	if (!strcmp(sc, "mod")) {
 		JUMP(1, 1);   // FX/M > V/PRS
@@ -174,6 +177,11 @@ int main(int argc, char** argv) {
 			tap(34 + 35, 80, 2);   // touching CUT switches the filter on (LPF)
 			if (pstep(gSong.p[2][P_FTYPE], NFTYPE) != 1) { fprintf(stderr, "touching CUT did not wake the filter\n"); return 1; }
 		}
+	}
+	if (!strcmp(sc, "tap")) {
+		JUMP(3, 4); sub(2, 3);   // PRF > CFG > TAP: tap source, sensitivity, shake-to-mutate
+		int s0 = gTapSrc; tap(34 + 35, 60, 2);   // the up arrow of TAP (3 values)
+		if (gTapSrc == s0 && s0 != 2) { fprintf(stderr, "CFG TAP arrow did not change the tap source\n"); return 1; }
 	}
 	if (!strcmp(sc, "browse")) { press(K_SELECT); step(2); }
 	if (!strcmp(sc, "recguard")) {

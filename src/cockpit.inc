@@ -310,6 +310,10 @@ static const UiSub SUB_CFG[] = {
 		{0, DOM_LINK, 2, UI_BTN}, {0, DOM_LINK, 3, UI_BTN},
 		{0, DOM_LINK, 4, UI_BTN}, {0, DOM_LINK, 5, UI_BTN},
 		{0, DOM_LINK, 6, UI_BTN}, {"M.NOTE", DOM_TRK, P_MNOTE, UI_HBAR}
+	}},
+	{"TAP", "TAP: HIT THE CONSOLE OR THE MIC = A HIT AT THAT VELOCITY", VW_SLOTS, 3, {
+		{0, DOM_PERF, 9, UI_BTN}, {0, DOM_PERF, 10, UI_FADER},
+		{0, DOM_PERF, 11, UI_BTN}
 	}}
 };
 
@@ -340,7 +344,7 @@ static const UiSection WGRID[WROWS][WCOLS] = {
 		{"4D",    "4D",  1, SUB_4D},
 		{"XY/SN", "XY",  2, SUB_XY},
 		{"BRWS",  "BRW", 1, SUB_BRWS},
-		{"CFG",   "CFG", 2, SUB_CFG}
+		{"CFG",   "CFG", 3, SUB_CFG}
 	}
 };
 
@@ -615,6 +619,9 @@ static Slot wMakeSlot(const UiSlot* us, int slotIdx) {
 		else if (i == 4) { gWin.optBuf[bi] = (float)(gSnipOn != 0); s.name = "LOOP"; s.help = "SNIP LOOP: CAPTURE & REPEAT AUDIO (OR SEL+X)"; s.steps = 2; }
 		else if (i == 5) { gWin.optBuf[bi] = gSnipDepth; s.name = "DEPTH"; s.help = "SNIP DEPTH: GATE INSIDE EACH SLICE"; }
 		else if (i == 6) { gWin.optBuf[bi] = gSnipBal; s.name = "BAL"; s.help = "SNIP BALANCE: DRY (D63) TO WET (W63)"; }
+		else if (i == 9) { gWin.optBuf[bi] = (float)(gTapSrc % 3) / 2.f; s.name = "TAP"; s.help = gTapAvail ? "TAP: HIT THE CONSOLE (SHAKE) OR TAP THE MIC; HOW HARD = VELOCITY" : "TAP: ON THE 3DS / 2DS"; s.steps = 3; }
+		else if (i == 10) { gWin.optBuf[bi] = gTapSens; s.name = "SENS"; s.help = "TAP SENSITIVITY: HIGHER HEARS SOFTER HITS"; }
+		else if (i == 11) { gWin.optBuf[bi] = (float)(gMutate != 0); s.name = "MUTATE"; s.help = "SHAKE TO MUTATE: A LONG SHAKE REWRITES THE TRACK (SELECT+L UNDOES)"; s.steps = 2; }
 		else if (i == 7) { gWin.optBuf[bi] = (float)(gTiltMode % 4) / 3.f; s.name = "TILT"; s.help = "3DS TILT MOD: OFF, PRESS, M.FILT, OR XY PAD"; s.steps = 4; }
 		else { gWin.optBuf[bi] = gTiltAmt; s.name = "T.AMT"; s.help = "3DS TILT MODULATION DEPTH"; }
 		return s;
@@ -664,6 +671,9 @@ static void cSlotSet(const Slot* s, float v) {
 		else if (s->idx == 4) { gWin.snipLatch = v >= 0.5f ? 1 : 0; gSnipOn = gWin.snipLatch; }
 		else if (s->idx == 5) gSnipDepth = v;
 		else if (s->idx == 6) gSnipBal = v;
+		else if (s->idx == 9) gTapSrc = (int)(v * 2.f + 0.5f) % 3;
+		else if (s->idx == 10) gTapSens = v < 0.05f ? 0.05f : v;
+		else if (s->idx == 11) gMutate = v >= 0.5f;
 		else if (s->idx == 7) {
 			gTiltMode = (int)(v * 3.f + 0.5f) % 4;
 			if (!gTiltMode) { gPerfFilt = 0; gXYx = 0; gXYy = 0; }
@@ -765,6 +775,9 @@ static void cFmt(const Slot* s, char* o) {
 			return;
 		}
 		if (s->idx == 8) { int k = mm_itoa((int)(gTiltAmt * 100.f + 0.5f), o); o[k++] = '%'; o[k] = 0; return; }
+		if (s->idx == 9) { static const char* TP[3] = {"OFF", "SHAKE", "MIC"}; mm_str(o, 12, gTapAvail ? TP[gTapSrc % 3] : "3DS", 0, 0); return; }
+		if (s->idx == 10) { int k = mm_itoa((int)(gTapSens * 100.f + 0.5f), o); o[k++] = '%'; o[k] = 0; return; }
+		if (s->idx == 11) { mm_str(o, 12, !gTapAvail ? "3DS" : gMutate ? "ON" : "OFF", 0, 0); return; }
 		int bi = (int)((gSnipBal - 0.5f) * 126.f + (gSnipBal >= 0.5f ? 0.5f : -0.5f));
 		if (bi == 0) { mm_str(o, 12, "CTR", 0, 0); return; }
 		o[0] = bi > 0 ? 'W' : 'D';
@@ -2083,6 +2096,19 @@ static void drawCockpit(u32* bot) {
 }
 
 // ---- touch handling for 4x5 2D Window
+// ---- double tap: a control back to its default (the factory song's value for this track / the master)
+static float gDblClk, gDblT = -1.f;
+static int gDblSlot = -1;
+static const UiSlot* gDblUs;
+static int slotDefault(const Slot* s, float* out) {
+	static Song def; static int made;
+	const char *a = (const char*)s->v, *g0 = (const char*)&gSong;
+	if (!s->v || a < g0 || a + sizeof(float) > g0 + sizeof(Song)) return 0;   // not a song value (live perf, step edits)
+	if (!made) { engSongDefault(&def); made = 1; }
+	*out = *(const float*)((const char*)&def + (a - g0));
+	return 1;
+}
+
 static void startSlotTouch(const UiSlot* us, int slotIdx, int x, int y) {
 	if (us->dom == DOM_NONE) return;
 	Slot s = wMakeSlot(us, slotIdx);
@@ -2100,6 +2126,18 @@ static void startSlotTouch(const UiSlot* us, int slotIdx, int x, int y) {
 		toast("LOCKS CLEARED: ", s.name);
 		return;
 	}
+	if (!(gHeldKeys & K_L) && us == gDblUs && slotIdx == gDblSlot && gDblClk - gDblT < 0.35f) {   // the second tap of a double tap
+		float d;
+		gDblT = -1.f;
+		if (slotDefault(&s, &d)) {
+			cSlotSet(&s, d);
+			gChanged = 1;
+			toast("DEFAULT: ", s.name);
+			gTouchKind = 0;
+			return;
+		}
+	}
+	gDblUs = us; gDblSlot = slotIdx; gDblT = gDblClk;
 	if (!(gHeldKeys & K_L)) gateWake(us);   // asleep: wake what it needs (not while p-locking)
 	if (us->kind == UI_BTN) {
 		gTouchKind = 58;
@@ -3389,6 +3427,7 @@ static int cockpitUpdate(const UiIn* in) {
 		}
 	}
 	if (gWin.helpT > 0) gWin.helpT -= dt;
+	gDblClk += dt;
 
 	// ---- Touch dispatch
 	static int was;
