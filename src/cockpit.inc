@@ -875,6 +875,7 @@ static int stepPgShown(void) {
 	gStepPg = gWin.stepPage;
 	return gWin.stepPage;
 }
+static int stepsPerView(void) { return engTrackLen(gTrk) > 16 ? 32 : 16; }   // the step editor shows 32 pads (4 x 8) for longer tracks
 static int stepPgView(void) {
 	int pg = stepPgShown();
 	if (gPlaying && gWin.holdStep < 0 && gEdit < 0 && engTrackLen(gTrk) > 16) pg = gPlayStep[gTrk] / 16;
@@ -1320,9 +1321,9 @@ static void drawViewUsr(int by, int bh) {
 }
 
 static void drawViewSteps(int by, int bh) {
-	int len = engTrackLen(gTrk), np = (len + 15) / 16;
+	int len = engTrackLen(gTrk), spv = stepsPerView(), np = (len + spv - 1) / spv;
 	if (np < 1) np = 1;
-	int pg = stepPgView();
+	int base = stepPgView() * 16 / spv * spv, pg = base / spv;
 	u32 tc = TCOL[gTrk];
 	// top strip (22 px): < PG 1/8 > | LEN | RATE | QTIZE | P-LOCK indicator
 	int barH = 26;
@@ -1345,14 +1346,14 @@ static void drawViewSteps(int by, int bh) {
 	rframe(VP_X + 218, by + 2, 66, barH - 4, gWin.lHeld ? 0xFF2A85 : C_LINE);
 	textFitC(VP_X + 251, by + 9, 60, gWin.lHeld ? "P-LOCK" : qb, gWin.lHeld ? C_WHITE : C_TEXT);
 
-	// 2x8 WYSIWYG velocity-bar step pads (35 x 94 px)
+	// 2x8 (16 steps) or 4x8 (32 steps) velocity-bar step pads, 35 px wide
 	int gy = by + barH + 2;
 	int gh = bh - barH - 4;
-	int ph = gh / 2;
+	int ph = gh / (spv / 8);
 	int pw = VP_W / 8;   // 35 px
 	const Step* st = gSong.pat[gSong.curPat].s[gTrk];
-	for (int k = 0; k < 16; k++) {
-		int si = pg * 16 + k;
+	for (int k = 0; k < spv; k++) {
+		int si = base + k;
 		int x = VP_X + (k % 8) * pw + 1;
 		int y = gy + (k / 8) * ph + 1;
 		int w = pw - 2, h = ph - 2;
@@ -1911,7 +1912,10 @@ static void pickApply(int k) {
 			static const int LS[5] = {8, 16, 32, 64, 128};
 			gSong.p[gTrk][P_LEN] = (float)(LS[k % 5] - 1) / (float)(NSTEP - 1);
 		} else if (gWin.pickCustom == 1) {
+			int old = pstep(gSong.p[gTrk][P_RATE], NRATE);   // halving the step (1/16 > 1/32, 1/8 > 1/16, ...): spread the steps so the groove stays put
+			int half = (k == old + 2 && old >= 3 && old <= 9) ? engTrackSpread(gTrk) : 0;
 			gSong.p[gTrk][P_RATE] = (float)k / (float)(NRATE - 1);
+			if (half) { char nb[8]; mm_itoa(half, nb); toast("SAME GROOVE, FINER STEPS: LEN ", nb); pickFmtItem(k, vl); gChanged = 1; gWin.pickOpen = 0; return; }
 		} else if (gWin.pickCustom == 2) {
 			static const float QV[3] = {0.f, 0.5f, 1.f};
 			gSong.p[gTrk][P_QTIZE] = QV[k % 3];
@@ -2396,10 +2400,10 @@ static void cTouchDown(int x, int y) {
 	case VW_STEPS: {
 		int barH = 26;
 		if (y < by + barH) {
-			int len = engTrackLen(gTrk), np = (len + 15) / 16;
+			int len = engTrackLen(gTrk), spv = stepsPerView(), np = (len + spv - 1) / spv, cur = stepPgShown() * 16 / spv;
 			if (np < 1) np = 1;
-			if (x < VP_X + 26) { gWin.stepPage = (gWin.stepPage + np - 1) % np; gStepPg = gWin.stepPage; return; }
-			if (x < VP_X + 86) { gWin.stepPage = (gWin.stepPage + 1) % np; gStepPg = gWin.stepPage; return; }
+			if (x < VP_X + 26) { gWin.stepPage = (cur + np - 1) % np * spv / 16; gStepPg = gWin.stepPage; return; }
+			if (x < VP_X + 86) { gWin.stepPage = (cur + 1) % np * spv / 16; gStepPg = gWin.stepPage; return; }
 			if (x < VP_X + 151) {
 				static const int LS[5] = {8, 16, 32, 64, 128};
 				int cl = engTrackLen(gTrk), ci = 1;
@@ -2418,12 +2422,13 @@ static void cTouchDown(int x, int y) {
 			}
 			return;
 		}
-		int gy = by + barH + 2, gh = bh - barH - 4, ph = gh / 2, pw = VP_W / 8;
+		int spv = stepsPerView(), rows = spv / 8;
+		int gy = by + barH + 2, gh = bh - barH - 4, ph = gh / rows, pw = VP_W / 8;
 		int col = (x - VP_X) / pw;
 		if (col > 7) col = 7;
 		int row = (y - gy) / ph;
-		if (row > 1) row = 1;
-		int si = stepPgView() * 16 + row * 8 + col;
+		if (row > rows - 1) row = rows - 1;
+		int si = stepPgView() * 16 / spv * spv + row * 8 + col;
 		if (si >= engTrackLen(gTrk)) return;
 		if (gWin.lHeld) {
 			openStep(si);

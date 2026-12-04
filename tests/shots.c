@@ -183,6 +183,22 @@ int main(int argc, char** argv) {
 		int s0 = gTapSrc; tap(34 + 35, 60, 2);   // the up arrow of TAP (3 values)
 		if (gTapSrc == s0 && s0 != 2) { fprintf(stderr, "CFG TAP arrow did not change the tap source\n"); return 1; }
 	}
+	if (!strcmp(sc, "rate32")) {
+		JUMP(2, 0);   // SEQ > STEPS: RT picker 1/16 -> 1/32 spreads the steps (same groove), length 16 -> 32
+		const Step* r = gSong.pat[gSong.curPat].s[0];
+		int on0 = r[0].on, len0 = engTrackLen(0);
+		tap(34 + 184, 22 + 10, 2);   // RT
+		press(K_DRIGHT); step(1); press(K_DRIGHT); step(1); press(K_A); step(2);   // picker: 1/16 -> two right -> 1/32, A
+		if (pstep(gSong.p[0][P_RATE], NRATE) != 9) { fprintf(stderr, "RT picker did not pick 1/32 (%d)\n", pstep(gSong.p[0][P_RATE], NRATE)); return 1; }
+		if ((engTrackLen(0) != len0 * 2 || r[0].on != on0)) { fprintf(stderr, "1/32 did not spread the steps (len %d -> %d)\n", len0, engTrackLen(0)); return 1; }
+	}
+	if (!strcmp(sc, "steps32")) {
+		gSong.p[0][P_LEN] = 31.f / (float)(NSTEP - 1);   // T1: 32 steps
+		JUMP(2, 0);   // SEQ > STEPS: 4 rows of 8 pads
+		int was = gSong.pat[gSong.curPat].s[0][24].on;
+		tap(34 + 17, 22 + 26 + 2 + 3 * 47 + 20, 2);   // bottom row, first pad = step 25
+		if (gSong.pat[gSong.curPat].s[0][24].on == was) { fprintf(stderr, "32-step editor: tapping step 25 did nothing\n"); return 1; }
+	}
 	if (!strcmp(sc, "browse")) { press(K_SELECT); step(2); }
 	if (!strcmp(sc, "recguard")) {
 		// Pinned bottom-left REC button: short tap does NOT arm, hold 0.35s arms

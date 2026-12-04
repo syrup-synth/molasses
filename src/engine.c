@@ -512,6 +512,30 @@ int engTrackDouble(int pat, int trk) {   // double track length (up to NSTEP), c
 	__sync_synchronize();
 	return nlen;
 }
+int engTrackSpread(int trk) {   // finer steps, same groove: every pattern's step i moves to 2i (its locks too), length x2
+	int len = engTrackLen(trk);
+	if (trk < 0 || trk >= NTRK || len * 2 > NSTEP) return 0;
+	for (int pat = 0; pat < NPAT; pat++) {
+		Step* row = gSong.pat[pat].s[trk];
+		for (int i = len - 1; i >= 0; i--) { row[2 * i] = row[i]; mm_set(&row[2 * i + 1], 0, sizeof(Step)); }
+		for (int i = 0; i < len; i++) { Step* e = &row[2 * i + 1]; e->vel = 100; e->ratchet = 1; e->chance = 100; }
+		Lock* L = gSong.locks[pat];
+		for (int i = 0; i < gSong.nlocks[pat]; i++) if (L[i].trk == trk) L[i].step = (u8)(L[i].step * 2);
+		for (int i = 0; i < len; i++) {   // a step is half as long now: nudges and gates double (in steps), a big nudge lands on the new step beside it
+			Step* e = &row[2 * i];
+			if (e->gate) e->gate = (u8)(e->gate * 2 > 255 ? 255 : e->gate * 2);
+			int n = e->nudge * 2, to = 2 * i;
+			if (n > 37 && to + 1 < len * 2 && !row[to + 1].on) { to++; n -= 75; }
+			else if (n < -37 && to > 0 && !row[to - 1].on) { to--; n += 75; }
+			e->nudge = (s8)(n > 60 ? 60 : n < -60 ? -60 : n);
+			if (to != 2 * i) { row[to] = *e; mm_set(e, 0, sizeof(Step)); e->vel = 100; e->ratchet = 1; e->chance = 100;
+				for (int k = 0; k < gSong.nlocks[pat]; k++) if (L[k].trk == trk && L[k].step == 2 * i) L[k].step = (u8)to; }
+		}
+	}
+	gSong.p[trk][P_LEN] = (float)(len * 2 - 1) / (float)(NSTEP - 1);
+	__sync_synchronize();
+	return len * 2;
+}
 int engPageCopy(int pat, int trk, int srcPage, int dstPage) {
 	if (pat < 0 || pat >= NPAT || trk < 0 || trk >= NTRK) return 0;
 	if (srcPage < 0 || srcPage >= 8 || dstPage < 0 || dstPage >= 8 || srcPage == dstPage) return 0;

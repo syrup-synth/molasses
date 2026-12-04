@@ -318,6 +318,7 @@ int engLockSet(int pat, int trk, int step, int par, float v);   // 0 = the pool 
 void engLockClear(int pat, int trk, int step, int par);      // step -1: whole track; par -1: every lock on the step
 int engStepHasLocks(int pat, int trk, int step);
 int engParamHasLocks(int pat, int trk, int par);
+int engTrackSpread(int trk);                                  // finer steps, same groove: step i -> 2i in every pattern (locks too), length x2; 0 if it would pass 128
 int engTrackDouble(int pat, int trk);                        // double track length (up to 128), copying steps + locks
 int engPageCopy(int pat, int trk, int srcPage, int dstPage); // copy 16-step page (0..7) + its locks to dstPage, extending length if needed
 int engTrackSwap(int tA, int tB);                            // swap two tracks (sounds, names, mutes, steps & locks across all patterns)

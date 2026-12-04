@@ -585,7 +585,10 @@ static void drawTop(u32* top) {
 	// Top-mid (19..103): Left context telemetry (waveform+filter / structure / WT / mod / EFX) + Right 4x5 2D compass minimap
 	drawContext(0, 19, TOPW, 84);
 	rect(0, 104, TOPW, 1, C_LINE);
-	// Lower half (105..216): 8-track x 16-step live timeline with white playhead + right-edge TCOL peak meters
+	// Lower half (105..216): 8-track x 16-step live timeline (32 steps when any track is longer than 16) with white playhead + right-edge TCOL peak meters
+	int NV = 16;
+	for (int t = 0; t < NTRK; t++) if (engTrackLen(t) > 16) NV = 32;
+	int CW = 16 * CELL_W / NV;
 	for (int t = 0; t < NTRK; t++) {
 		int y = ROW_Y + t * ROW_H, sel = t == gTrk, mut = engSilent(t), len = engTrackLen(t);
 		u32 c = TCOL[t];
@@ -596,10 +599,10 @@ static void drawTop(u32* top) {
 		if (mut) rect(7, y + 6, slen(nm) * 7 + 1, 1, sel ? C_WHITE : C_DIM);   // muted: struck through (readable, and not colour alone)
 		int ps = gPlaying ? gPlayStep[t] : 0;
 		if (sel && gEdit >= 0) ps = gEdit;
-		int base = len > 16 ? (ps / 16) * 16 : 0;
+		int base = len > NV ? (ps / NV) * NV : 0;
 		const Step* st = gSong.pat[gSong.curPat].s[t];
-		for (int i = 0; i < 16; i++) {
-			int si = base + i, x = GRID_X + i * CELL_W, cw = CELL_W - 1, ch = ROW_H - 1;
+		for (int i = 0; i < NV; i++) {
+			int si = base + i, x = GRID_X + i * CW, cw = CW - 1, ch = ROW_H - 1;
 			if (si >= len) { rect(x, y, cw, ch, 0x0B0E13); continue; }
 			u32 bg = stepTint(0x12161E, i);
 			int head = gPlaying && gPlayStep[t] == si;
@@ -607,21 +610,22 @@ static void drawTop(u32* top) {
 			rect(x, y, cw, ch, bg);
 			const Step* s = &st[si];
 			if (s->on) {
-				float vv = (float)s->vel / 127.f; int nx = (int)((float)s->nudge * (float)CELL_W / 266.f);
+				float vv = (float)s->vel / 127.f; int nx = (int)((float)s->nudge * (float)CW / 266.f);
 				u32 fc = mut ? mix(bg, c, 0.25f) : mix(bg, c, 0.45f + 0.55f * vv);
-				rrect(x + 2 + nx, y + 2, cw - 4, ch - 4, fc);
+				if (CW >= 16) rrect(x + 2 + nx, y + 2, cw - 4, ch - 4, fc); else rect(x + 1 + nx, y + 2, cw - 2, ch - 4, fc);
 				int lk = engStepHasLocks(gSong.curPat, t, si); for (int q = 0; q < NL; q++) lk |= s->lock[q] != 0;
-				if (lk) rect(x + cw - 6 + nx, y + 3, 3, 3, C_DARK);
-				if (s->ratchet > 1) for (int r = 0; r < s->ratchet && r < 4; r++) rect(x + 4 + nx + r * 3, y + ch - 4, 2, 1, C_DARK);
-				if (s->chance > 100) rect(x + 3 + nx, y + ch - 3, cw - 6, 1, C_AMBER);
-				if (s->note) { char nn[6]; pitchName(t, s->note, nn); int q = 0; while (nn[q] && !(nn[q] >= '0' && nn[q] <= '9') && nn[q] != '-') q++; nn[q] = 0; text7C(x + cw / 2 + nx, y + 3, nn, C_DARK);
+				if (lk) rect(x + cw - (CW >= 16 ? 6 : 4) + nx, y + 3, 3, 3, C_DARK);
+				if (s->ratchet > 1) for (int r = 0; r < s->ratchet && r < (CW >= 16 ? 4 : 2); r++) rect(x + (CW >= 16 ? 4 : 2) + nx + r * 3, y + ch - 4, 2, 1, C_DARK);
+				if (s->chance > 100) rect(x + 1 + nx, y + ch - 3, cw - 2, 1, C_AMBER);
+				if (s->note && CW >= 16) { char nn[6]; pitchName(t, s->note, nn); int q = 0; while (nn[q] && !(nn[q] >= '0' && nn[q] <= '9') && nn[q] != '-') q++; nn[q] = 0; text7C(x + cw / 2 + nx, y + 3, nn, C_DARK);
 					if (s->slide) rect(x - 2, y + ch / 2, 4, 1, C_WHITE); }
+				if (s->slide && CW < 16) rect(x - 2, y + ch / 2, 4, 1, C_WHITE);
 			}
 			if (head) rect(x, y, 2, ch, C_WHITE);
 			if (head && sel) frame(x, y, cw, ch, C_WHITE);
 			if (sel && si == gEdit) frame(x, y, cw, ch, C_AMBER);
 		}
-		if (len > 16) { char pg[4] = {(char)('1' + base / 16), '/', (char)('0' + (len + 15) / 16), 0}; text7(GRID_X + 16 * CELL_W + 2, y + 3, pg, C_DIM); }
+		if (len > NV) { char pg[4] = {(char)('1' + base / NV), '/', (char)('0' + (len + NV - 1) / NV), 0}; text7(GRID_X + 16 * CELL_W + 2, y + 3, pg, C_DIM); }
 		{ int mx = TOPW - 6, mt = ROW_H - 3, mh = (int)(gLvl[t] * (float)mt); rect(mx, y + 1, 4, mt, 0x12161E); rect(mx, y + 1 + mt - mh, 4, mh, meterCol(gLvl[t], c)); }
 	}
 	// footer (218..239): live parameter help / toast / Syrup key-hint pills + compact master scope
