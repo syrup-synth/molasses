@@ -29,6 +29,7 @@ build kits tests/kits.c $ENG;              check "kits: every voice ok" sh -c "'
 build midi tests/midi.c $ENG;              check "midi + click ok"      sh -c "'$out/midi' > '$out/midi.txt'"
 build bass tests/bass.c $ENG;              check "303 ok"               sh -c "'$out/bass' > '$out/bass.txt'"
 build perf tests/perf.c $ENG;              check "song + perf ok"       sh -c "'$out/perf' > '$out/perf.txt'"
+build clip tests/clip.c $ENG;              check "clips ok"             sh -c "'$out/clip' > '$out/clip.txt'"
 build seq -DMOL_TEST tests/seq.c $ENG;     check "sequencer ok"         sh -c "'$out/seq' > '$out/seq.txt'"
 build p1 tests/p1.c $ENG;                  check "phase 1 sound ok"     sh -c "'$out/p1' > '$out/p1.txt'"
 build efx tests/efx.c $ENG;                check "effects ok"           sh -c "'$out/efx' > '$out/efx.txt'"
@@ -40,7 +41,7 @@ build fx tests/fx.c $ENG; "$out/fx"
 build render tests/render.c $ENG; "$out/render" "$out/groove.wav"
 build shots tests/shots.c $UI $ENG
 if [ "${SAN:-0}" != 1 ]; then
-	for s in snd snd2 cfg osc flt mod amp efx mix func plock stephold mute pad4d browse recguard subpage kits song xy link menu menuload lib picker pads sleep wake tap steps32 rate32 initpat note4d roll4d recpad; do
+	for s in snd snd2 cfg osc flt mod amp efx mix func plock stephold mute pad4d browse recguard subpage kits song clips xy link menu menuload lib picker pads sleep wake tap steps32 rate32 initpat note4d roll4d recpad; do
 		"$out/shots" "$out/$s.ppm" $s
 		python3 -c "from PIL import Image; Image.open('$out/$s.ppm').save('$out/$s.png')"
 	done

@@ -35,7 +35,32 @@ static unsigned long long gClock;     // samples since start
 static u32 gSeed = 0x1234567, gRunSeed = 1;
 static volatile float gAud[NTRK];
 volatile u8 gSolo;   // soloed tracks (not saved): while any is soloed, only they play
-int engMutedPat(int t) { return (gSong.patMute[gSong.curPat % NPAT] >> t) & 1; }
+// Ableton / FL Style 8x8 Clip Launcher state
+const char* CLQ_NAMES[NCLQ] = {"FREE", "1/4", "1/2", "1B", "2B", "4B"};
+const char* CLM_NAMES[NCLM] = {"LATCH", "HOLD", "1-SH", "LEGA", "MRCH"};
+static const double CLQ_G[NCLQ] = {0.0, 4.0, 8.0, 16.0, 32.0, 64.0};
+volatile u8 gClipMode;
+volatile u8 gClipQuant = CLQ_1BAR;
+volatile u8 gClipTrig = CLM_LATCH;
+volatile u8 gClipEmptyStop = 1;
+volatile s8 gClipPlay[NTRK];
+volatile s8 gClipQueue[NTRK] = {-2, -2, -2, -2, -2, -2, -2, -2};
+volatile s8 gClipPrev[NTRK] = {-1, -1, -1, -1, -1, -1, -1, -1};
+volatile u8 gClipOneShot[NTRK];
+volatile s8 gClipSceneQ = -1;
+static double gClipOrig[NTRK];
+static volatile u8 gClipHoldMask;
+
+int engActivePat(int t) {
+	if (t < 0 || t >= NTRK) return gSong.curPat;
+	if (!gClipMode) return gSong.curPat;
+	return (int)gClipPlay[t];
+}
+int engMutedPat(int t) {
+	int cp = engActivePat(t);
+	if (cp < 0) return 0;
+	return (gSong.patMute[cp % NPAT] >> t) & 1;
+}
 int engMutedGlob(int t) { return (gSong.mute >> t) & 1; }
 int engSilent(int t) { return engMutedPat(t) || engMutedGlob(t) || (gSolo && !((gSolo >> t) & 1)); }
 static volatile int gAudNote[NTRK], gAudSlide[NTRK], gAudHold[NTRK], gNoteOff[NTRK];
@@ -438,8 +463,48 @@ void engFmtColor(int idx, float v, char* o, int n) { if ((idx == X_BITS || idx =
 float engBpm(void) { return (float)(40 + pstep(gSong.m[M_BPM], 201)); }
 void engSetBpm(int bpm) { if (bpm >= 40 && bpm <= 240) gSong.m[M_BPM] = (float)(bpm - 40) / 200.f; }
 int engTrackLen(int t) { return pstep(gSong.p[t][P_LEN], NSTEP) + 1; }
+// Per-clip independent length (0 = inherit track P_LEN, 1..128 = custom) packed in exact base-129 integers across P_SN3..P_SN5
+int engClipLenRaw(int pat, int trk) {
+	if (pat < 0 || pat >= NPAT || trk < 0 || trk >= NTRK) return 0;
+	int slot = pat < 3 ? P_SN3 : pat < 6 ? P_SN4 : P_SN5;
+	int sub = pat < 3 ? pat : pat < 6 ? pat - 3 : pat - 6;
+	int v = (int)(gSong.p[trk][slot] + 0.5f);
+	if (v <= 0) return 0;
+	for (int k = 0; k < sub; k++) v /= 129;
+	int len = v % 129;
+	return (len >= 1 && len <= NSTEP) ? len : 0;
+}
+int engClipLen(int pat, int trk) {
+	if (pat < 0 || pat >= NPAT || trk < 0 || trk >= NTRK) return engTrackLen(trk < 0 ? 0 : trk >= NTRK ? NTRK - 1 : trk);
+	int raw = engClipLenRaw(pat, trk);
+	return raw > 0 ? raw : engTrackLen(trk);
+}
+void engSetClipLen(int pat, int trk, int len) {
+	if (pat < 0 || pat >= NPAT || trk < 0 || trk >= NTRK) return;
+	if (len < 0) len = 0;
+	if (len > NSTEP) len = NSTEP;
+	int slot = pat < 3 ? P_SN3 : pat < 6 ? P_SN4 : P_SN5;
+	int base = pat < 3 ? 0 : pat < 6 ? 3 : 6;
+	int cnt = pat < 6 ? 3 : 2;
+	int vals[3] = {0, 0, 0};
+	for (int k = 0; k < cnt; k++) vals[k] = engClipLenRaw(base + k, trk);
+	vals[pat - base] = len;
+	int packed = vals[0] + vals[1] * 129 + vals[2] * 129 * 129;
+	gSong.p[trk][slot] = (float)packed;
+	__sync_synchronize();
+}
+int engClipHasHits(int pat, int trk) {
+	if (pat < 0 || pat >= NPAT || trk < 0 || trk >= NTRK) return 0;
+	int len = engClipLen(pat, trk);
+	const Step* s = gSong.pat[pat].s[trk];
+	for (int i = 0; i < len; i++) {
+		if (s[i].on) return 1;
+	}
+	return 0;
+}
 int engPlayLen(int t) {
-	int len = engTrackLen(t);
+	int cp = engActivePat(t);
+	int len = cp >= 0 ? engClipLen(cp, t) : engTrackLen(t);
 	float f = gPerfLen;
 	if (f >= 0.995f) return len;
 	if (f < 0.01f) f = 0.01f;
@@ -447,6 +512,203 @@ int engPlayLen(int t) {
 	if (n < 1) n = 1;
 	if (n > len) n = len;
 	return n;
+}
+static void clipApplyTrack(int t, int pat, double atPos, int trigMode) {
+	if (t < 0 || t >= NTRK) return;
+	if (trigMode == CLM_HOLD || trigMode == CLM_1SHOT) {
+		if (!gClipOneShot[t] && !((gClipHoldMask >> t) & 1)) {
+			gClipPrev[t] = gClipPlay[t];
+		}
+	}
+	gClipPlay[t] = (s8)pat;
+	gClipQueue[t] = -2;
+	gClipOneShot[t] = (u8)(trigMode == CLM_1SHOT && pat >= 0);
+	if (trigMode != CLM_LEGATO) gClipOrig[t] = atPos;
+	if (pat < 0) engNoteOff(t);
+}
+void engClipInit(void) {
+	gClipMode = 0;
+	gClipQuant = CLQ_1BAR;
+	gClipTrig = CLM_LATCH;
+	gClipEmptyStop = 1;
+	gClipSceneQ = -1;
+	gClipHoldMask = 0;
+	for (int t = 0; t < NTRK; t++) {
+		gClipPlay[t] = (s8)(gSong.curPat % NPAT);
+		gClipQueue[t] = -2;
+		gClipPrev[t] = -1;
+		gClipOneShot[t] = 0;
+		gClipOrig[t] = 0.0;
+	}
+	__sync_synchronize();
+}
+void engClipEnter(void) {
+	if (gClipMode) return;
+	int cur = gSong.curPat % NPAT;
+	for (int t = 0; t < NTRK; t++) {
+		gClipPlay[t] = (s8)cur;
+		gClipQueue[t] = -2;
+		gClipPrev[t] = (s8)cur;
+		gClipOneShot[t] = 0;
+		gClipOrig[t] = 0.0;
+	}
+	gClipSceneQ = -1;
+	gClipHoldMask = 0;
+	gSong.songOn = 0;
+	gQueuedPat = -1;
+	__sync_synchronize();
+	gClipMode = 1;
+}
+void engClipLaunch(int t, int pat) {
+	if (t < 0 || t >= NTRK) return;
+	engClipEnter();
+	int tm = gClipTrig;
+	if (tm == CLM_MARCH && pat >= 0 && pat == gClipPlay[t]) {
+		for (int k = 1; k < NPAT; k++) {
+			int np = (pat + k) % NPAT;
+			if (engClipHasHits(np, t)) { pat = np; break; }
+		}
+	}
+	if (pat >= 0 && !engClipHasHits(pat, t) && gClipEmptyStop) pat = -1;
+	if (pat < -1) pat = -1;
+	if (pat >= NPAT) pat = NPAT - 1;
+	if (tm == CLM_HOLD && pat >= 0) {
+		if (!((gClipHoldMask >> t) & 1)) gClipPrev[t] = gClipPlay[t];
+		gClipHoldMask |= (u8)(1u << t);
+	}
+	if (!gPlaying || gClipQuant == CLQ_FREE) {
+		clipApplyTrack(t, pat, gPlaying ? gPos16 : 0.0, tm);
+		__sync_synchronize();
+		return;
+	}
+	if (gClipQueue[t] == pat && tm != CLM_HOLD) {
+		gClipQueue[t] = -2;   // second tap cancels pending launch
+	} else {
+		gClipQueue[t] = (s8)pat;
+	}
+	__sync_synchronize();
+}
+void engClipRelease(int t) {
+	if (t < 0 || t >= NTRK) return;
+	if (!((gClipHoldMask >> t) & 1)) return;
+	gClipHoldMask &= (u8)~(1u << t);
+	int prev = gClipPrev[t];
+	if (!gPlaying || gClipQuant == CLQ_FREE) {
+		gClipPlay[t] = (s8)prev;
+		gClipQueue[t] = -2;
+		gClipOneShot[t] = 0;
+		if (prev < 0) engNoteOff(t);
+	} else {
+		gClipQueue[t] = (s8)prev;
+	}
+	__sync_synchronize();
+}
+void engClipStop(int t, int immediate) {
+	if (t < 0 || t >= NTRK) return;
+	engClipEnter();
+	gClipHoldMask &= (u8)~(1u << t);
+	if (immediate || !gPlaying || gClipQuant == CLQ_FREE) {
+		clipApplyTrack(t, -1, gPlaying ? gPos16 : 0.0, CLM_LATCH);
+	} else {
+		gClipQueue[t] = (gClipQueue[t] == -1) ? -2 : -1;
+	}
+	__sync_synchronize();
+}
+void engClipStopAll(int immediate) {
+	engClipEnter();
+	gClipSceneQ = -1;
+	gClipHoldMask = 0;
+	for (int t = 0; t < NTRK; t++) {
+		if (immediate || !gPlaying || gClipQuant == CLQ_FREE) {
+			clipApplyTrack(t, -1, gPlaying ? gPos16 : 0.0, CLM_LATCH);
+		} else {
+			gClipQueue[t] = -1;
+		}
+	}
+	__sync_synchronize();
+}
+void engSceneLaunch(int scene) {
+	if (scene < 0 || scene >= NPAT) return;
+	engClipEnter();
+	gSong.curPat = scene;
+	gClipHoldMask = 0;
+	int imm = (!gPlaying || gClipQuant == CLQ_FREE);
+	gClipSceneQ = imm ? -1 : (s8)scene;
+	for (int t = 0; t < NTRK; t++) {
+		int target = -2;
+		if (engClipHasHits(scene, t)) target = scene;
+		else if (gClipEmptyStop) target = -1;
+		if (target == -2) continue;
+		if (imm) clipApplyTrack(t, target, gPlaying ? gPos16 : 0.0, gClipTrig == CLM_LEGATO ? CLM_LEGATO : CLM_LATCH);
+		else gClipQueue[t] = (s8)target;
+	}
+	__sync_synchronize();
+}
+void engClipCopy(int trk, int srcPat, int dstPat) {
+	if (trk < 0 || trk >= NTRK || srcPat < 0 || srcPat >= NPAT || dstPat < 0 || dstPat >= NPAT || srcPat == dstPat) return;
+	mm_cpy(gSong.pat[dstPat].s[trk], gSong.pat[srcPat].s[trk], sizeof(Step) * NSTEP);
+	engSetClipLen(dstPat, trk, engClipLenRaw(srcPat, trk));
+	engLockClear(dstPat, trk, -1, -1);
+	int nl = gSong.nlocks[srcPat];
+	for (int i = 0; i < nl; i++) {
+		const Lock* L = &gSong.locks[srcPat][i];
+		if (L->trk == trk) engLockSet(dstPat, trk, L->step, L->par, (float)L->val / 255.f);
+	}
+	__sync_synchronize();
+}
+void engClipClear(int trk, int pat) {
+	if (trk < 0 || trk >= NTRK || pat < 0 || pat >= NPAT) return;
+	for (int i = 0; i < NSTEP; i++) {
+		Step* d = &gSong.pat[pat].s[trk][i];
+		mm_set(d, 0, sizeof(*d));
+		d->vel = 100;
+		d->ratchet = 1;
+		d->chance = 100;
+	}
+	engLockClear(pat, trk, -1, -1);
+	engSetClipLen(pat, trk, 0);
+	__sync_synchronize();
+}
+int engClipCapture(int dstScene) {
+	if (dstScene < 0) {
+		for (int p = 0; p < NPAT; p++) {
+			int any = 0;
+			for (int t = 0; t < NTRK; t++) {
+				if (engClipHasHits(p, t)) { any = 1; break; }
+			}
+			if (!any) { dstScene = p; break; }
+		}
+		if (dstScene < 0) return -1;
+	}
+	if (dstScene >= NPAT) return -1;
+	for (int t = 0; t < NTRK; t++) {
+		int src = engActivePat(t);
+		if (src < 0) engClipClear(t, dstScene);
+		else if (src != dstScene) engClipCopy(t, src, dstScene);
+	}
+	return dstScene;
+}
+float engClipQuantPhase(void) {
+	if (!gPlaying) return 0.f;
+	double q = CLQ_G[gClipQuant % NCLQ];
+	if (q <= 0.5) return 0.f;
+	double rem = gPos16 - floorx(gPos16 / q) * q;
+	float f = (float)(rem / q);
+	return f < 0.f ? 0.f : f > 1.f ? 1.f : f;
+}
+float engClipProgress(int t) {
+	if (t < 0 || t >= NTRK) return 0.f;
+	int cp = engActivePat(t);
+	if (cp < 0) return 0.f;
+	int len = engPlayLen(t);
+	if (len <= 1) return 0.f;
+	float rm = RATE_M[pstep(gSong.p[t][P_RATE], NRATE)];
+	double rel = (gPlaying ? gPos16 : 0.0) - (gClipMode ? gClipOrig[t] : 0.0);
+	if (rel < 0.0) rel = 0.0;
+	double span = (double)len * (double)rm;
+	double pos = rel - floorx(rel / span) * span;
+	float f = (float)(pos / span);
+	return f < 0.f ? 0.f : f > 1.f ? 1.f : f;
 }
 float engPatVol(int pat) {
 	if (pat < 0 || pat >= NPAT) return 1.f;
@@ -1286,11 +1548,12 @@ static void voiceCtrl(Voice* v) {
 	if (v->bs.on) bassCtrl(v);
 }
 
-static void voiceStart(int t, float vel, const Step* st, int si) {
+static void voiceStart(int t, float vel, const Step* st, int si, int pat) {
 	if (!st && (gSong.opt[OPT_MUTE] & 1) && engSilent(t)) return;   // SND mute mode: pads / MIDI stay silent while muted
+	int cp = (pat >= 0 && pat < NPAT) ? pat : (gSong.curPat % NPAT);
 	float Pl[NP]; for (int k = 0; k < NP; k++) Pl[k] = gSong.p[t][k];
 	if (si >= 0) {   // this step's parameter locks
-		const Lock* L = gSong.locks[gSong.curPat]; int nl = gSong.nlocks[gSong.curPat];
+		const Lock* L = gSong.locks[cp]; int nl = gSong.nlocks[cp];
 		for (int k = 0; k < nl; k++) if (L[k].trk == t && L[k].step == si && L[k].par < NP) Pl[L[k].par] = (float)L[k].val / 255.f;
 	}
 	if (si < 0 && !st && gOvrPar[t] >= 0 && gOvrPar[t] < NP) Pl[gOvrPar[t]] = gOvrVal[t];   // a held 16-LEVELS pad
@@ -1425,7 +1688,7 @@ static void voiceStart(int t, float vel, const Step* st, int si) {
 		int gate, g = st && st->gate ? st->gate : pstep(P[P_GATE], 33);
 		float rm = RATE_M[pstep(gSong.p[t][P_RATE], NRATE)];
 		if (st && si >= 0) {
-			int len = engTrackLen(t); const Step* nx = &gSong.pat[gSong.curPat].s[t][(si + 1) % len];
+			int len = engClipLen(cp, t); const Step* nx = &gSong.pat[cp].s[t][(si + 1) % len];
 			if (nx->on && nx->slide) gate = (int)(1.04f * rm / stepsPerSample());   // tied into a slide
 			else gate = (int)((g ? (float)g * 0.25f : 0.5f) * rm / stepsPerSample());
 			if (g && !(nx->on && nx->slide)) v->offAt = (unsigned)((float)g * 0.25f * rm / stepsPerSample()) + 1;   // GATE: drums let go too
@@ -2230,7 +2493,7 @@ static void fxMaster(float* l, float* r, int n) {
 }
 
 // ---------------------------------------------------------------- clock and sequencer
-typedef struct { int off, t, si; float vel; const Step* st; double at; } Ev;
+typedef struct { int off, t, si, pat; float vel; const Step* st; double at; } Ev;
 
 static float stepsPerSample(void) { float v = (gSong.opt[OPT_VARIP] & 1) ? 1.f : gVari; v = v < 0.5f ? 0.5f : v > 2.f ? 2.f : v; return engBpm() * v * 4.f / 60.f / SR; }   // TAPE: tapeOut speeds the clock
 
@@ -2294,15 +2557,30 @@ static int gatherEvents2(double from, double p0, double p1, float sps16, Ev* ev,
 	int ne = 0;
 	if (!gPlaying) return 0;
 	for (int t = 0; t < NTRK; t++) {
+		int cp = engActivePat(t);
+		if (cp < 0) continue;   // clip-stopped track
 		float ts = gSong.p[t][P_TSWING], swing = ts < 0.02f ? gSong.m[M_SWING] * 0.5f : (ts - 0.02f) / 0.98f * 0.5f;   // the track's own, or the FX page's
 		float rm = RATE_M[pstep(gSong.p[t][P_RATE], NRATE)]; int len = engPlayLen(t);
 		float qt = gSong.p[t][P_QTIZE];
+		long origJ = gClipMode ? (long)floorx(gClipOrig[t] / rm + 0.5) : 0;
 		long j0 = (long)(from / rm) - 2, j1 = (long)(p1 / rm) + 2;
 		if (j0 < 0) j0 = 0;
 		for (long j = j0; j <= j1; j++) {
-			// the pattern playing at this step's bar
-			const Pattern* pat = &gSong.pat[gSong.curPat];
-			int si = engStepIdx(t, j, len); const Step* st = &pat->s[t][si];
+			long relJ = j - origJ;
+			if (relJ < 0) continue;
+			if (gClipMode && gClipOneShot[t] && relJ >= len) {
+				int prev = gClipPrev[t];
+				gClipPlay[t] = (s8)prev;
+				gClipOneShot[t] = 0;
+				gClipOrig[t] = (double)j * rm;
+				cp = prev;
+				if (cp < 0) { engNoteOff(t); break; }
+				len = engPlayLen(t);
+				origJ = j;
+				relJ = 0;
+			}
+			const Pattern* pat = &gSong.pat[cp];
+			int si = engStepIdx(t, relJ, len); const Step* st = &pat->s[t][si];
 			if (!st->on) continue;
 			double tm = (double)j * rm + ((j & 1) ? swing * rm : 0) + (double)st->nudge * (1.0 - (double)qt) / 133.3 * rm;
 			float dr = gSong.p[t][P_DRIFT];
@@ -2311,12 +2589,12 @@ static int gatherEvents2(double from, double p0, double p1, float sps16, Ev* ev,
 			for (int r = 0; r < R; r++) {
 				double e = tm + (double)r * rm / R;
 				if (e < from || e >= p1) continue;
-				if (st->chance != 100 && !stepPlays(t, j, len, pat, 0)) break;
+				if (st->chance != 100 && !stepPlays(t, relJ, len, pat, 0)) break;
 				if (!r && !diceOk(t, j)) break;
 				if (engSilent(t)) continue;
 				float vel = (float)st->vel / 127.f * (r ? 0.85f : 1.f);
 				if (dr > 0.01f) { u32 hv = hash2((u32)t * 4999u + (u32)r * 131u + 97u, (u32)j ^ (gRunSeed << 20)); vel = clampf(vel + ((float)(hv & 0xFFFF) / 65535.f - 0.5f) * 0.55f * dr, 0.08f, 1.f); }   // DRIFT: velocity
-				if (ne < maxEv) { ev[ne].off = (int)floorx((e - p0) / sps16 + 0.5); ev[ne].t = t; ev[ne].vel = vel; ev[ne].st = st; ev[ne].at = e; ev[ne].si = si; ne++; }
+				if (ne < maxEv) { ev[ne].off = (int)floorx((e - p0) / sps16 + 0.5); ev[ne].t = t; ev[ne].vel = vel; ev[ne].st = st; ev[ne].at = e; ev[ne].si = si; ev[ne].pat = cp; ne++; }
 			}
 		}
 	}
@@ -2327,7 +2605,7 @@ static int gatherEvents2(double from, double p0, double p1, float sps16, Ev* ev,
 		for (long k = k0; (double)k * g < p1; k++) {
 			double e = (double)k * g;
 			if (engSilent(t)) continue;
-			if (ne < maxEv) { ev[ne].off = (int)floorx((e - p0) / sps16 + 0.5); ev[ne].t = t; ev[ne].vel = gRptVel[t]; ev[ne].st = 0; ev[ne].at = e; ev[ne].si = -1; ne++;
+			if (ne < maxEv) { ev[ne].off = (int)floorx((e - p0) / sps16 + 0.5); ev[ne].t = t; ev[ne].vel = gRptVel[t]; ev[ne].st = 0; ev[ne].at = e; ev[ne].si = -1; ev[ne].pat = engActivePat(t); ne++;
 				RptHit* h = &gRptLog[gRptW & 63]; h->t = t; h->at = e; __sync_synchronize(); gRptW++; }
 		}
 	}
@@ -2451,7 +2729,7 @@ static void midiDrain(void) {
 		}
 		if (inCh < 16 && (st & 15) != inCh) continue;
 		switch (st & 0xF0) {
-		case 0x90: if (b) { int t = engMidiTrackOf(a); if (t >= 0) { voiceStart(t, (float)b / 127.f, 0, -1);
+		case 0x90: if (b) { int t = engMidiTrackOf(a); if (t >= 0) { voiceStart(t, (float)b / 127.f, 0, -1, engActivePat(t));
 				MidiHit* h = &gMidiLog[gMidiLogW & 63]; h->t = t; h->at = gPlaying ? gPos16 : -1; h->vel = (float)b / 127.f; __sync_synchronize(); gMidiLogW++; } } break;
 		case 0xA0: { int t = engMidiTrackOf(a); if (t >= 0) gPress[t] = (float)b / 127.f; break; }   // poly aftertouch: that note's track
 		case 0xD0: for (int t = 0; t < NTRK; t++) gPress[t] = (float)a / 127.f; break;   // channel pressure: every track
@@ -2556,7 +2834,7 @@ static void renderChunk(float* l, float* r, int n) {
 	inputPull(n);
 	midiDrain();
 	for (int t = 0; t < NTRK; t++) {
-		if (gAud[t] > 0) { voiceStart(t, gAud[t], 0, -1); gAud[t] = 0; gAudNote[t] = 0; gAudSlide[t] = 0; }
+		if (gAud[t] > 0) { voiceStart(t, gAud[t], 0, -1, engActivePat(t)); gAud[t] = 0; gAudNote[t] = 0; gAudSlide[t] = 0; }
 		if (gNoteOff[t]) { gNoteOff[t] = 0; gAudHold[t] = 0; for (int k = 0; k < 2; k++) { Voice* v = &gV[t][k]; v->bs.held = 0;
 			if (v->on && v->stt && !v->dying && (v->stt == 21 || pstep(gSong.p[t][P_LEGATO], 2))) { v->dying = 1; v->fadeC = coef60(v->relT, 1); } } }   // a held synth lets go (A.REL)
 	}
@@ -2575,7 +2853,7 @@ static void renderChunk(float* l, float* r, int n) {
 			double g = gRptG16 > 0.1f ? gRptG16 : 1.0;
 			if (!((was >> t) & 1)) cnt[t] = g;   // just pressed: the next hit is one roll step away
 			cnt[t] -= (double)sps16 * n;
-			if (cnt[t] <= 0) { if (!engSilent(t)) { voiceStart(t, gRptVel[t], 0, -1); gRptFreeN++; } cnt[t] += g; if (cnt[t] <= 0) cnt[t] = g; }
+			if (cnt[t] <= 0) { if (!engSilent(t)) { voiceStart(t, gRptVel[t], 0, -1, engActivePat(t)); gRptFreeN++; } cnt[t] += g; if (cnt[t] <= 0) cnt[t] = g; }
 		}
 		was = m;
 	}
@@ -2597,7 +2875,19 @@ static void renderChunk(float* l, float* r, int n) {
 		if (!stOn || stL != (double)gStutLen) { double L = gStutLen; if (!stOn) stReal = gPos16; stOn = 1; stL = L; stA = floorx((stOn ? stReal : gPos16) / L) * L; if (gPos16 < stA || gPos16 >= stA + L) { gPos16 = stA; gDoneTo = stA; } }
 	} else if (stOn) { stOn = 0; if (gPlaying) { gPos16 = stReal; gDoneTo = gPos16; } }
 	double p0 = gPos16, p1 = gPos16 + (double)sps16 * n;
-	if (gPlaying && !stOn && (long)(p1 / 16.0) > (long)(p0 / 16.0)) {   // a bar line: the queued pattern, or SONG's next
+	if (gPlaying && !stOn && gClipMode) {
+		double q = CLQ_G[gClipQuant % NCLQ];
+		int fire = (q <= 0.5) || ((long)(p1 / q) > (long)(p0 / q));
+		if (fire) {
+			double boundary = q <= 0.5 ? p0 : (double)(long)(p1 / q) * q;
+			int tm = gClipTrig;
+			for (int t = 0; t < NTRK; t++) {
+				int qp = gClipQueue[t];
+				if (qp != -2) clipApplyTrack(t, qp, boundary, tm);
+			}
+			gClipSceneQ = -1;
+		}
+	} else if (gPlaying && !stOn && (long)(p1 / 16.0) > (long)(p0 / 16.0)) {   // a bar line: the queued pattern, or SONG's next
 		if (gSong.songOn && gSong.chainN) songBar();
 		else if (gQueuedPat >= 0) { gSong.curPat = gQueuedPat; gQueuedPat = -1; }
 	}
@@ -2638,7 +2928,7 @@ static void renderChunk(float* l, float* r, int n) {
 #ifdef MOL_TEST
 			if (gHitN < 256) { gHitVel[gHitN] = ev[e].vel; gHitLog[gHitN++] = (long)gClock + at; }
 #endif
-			voiceStart(ev[e].t, ev[e].vel, ev[e].st, ev[e].si);
+			voiceStart(ev[e].t, ev[e].vel, ev[e].st, ev[e].si, ev[e].pat);
 			if (ev[e].st) midiOutHit(ev[e].t, ev[e].vel, at, ev[e].st);
 		}
 	}
@@ -2649,7 +2939,13 @@ static void renderChunk(float* l, float* r, int n) {
 	if (gPlaying) {
 		gPos16 = p1;
 		if (stOn) { stReal += p1 - p0; if (gPos16 >= stA + stL) { gPos16 -= stL; gDoneTo -= stL; } }   // round the stutter loop
-		for (int t = 0; t < NTRK; t++) { float rm = RATE_M[pstep(gSong.p[t][P_RATE], NRATE)]; int len = engPlayLen(t); gPlayStep[t] = engStepIdx(t, (long)(gPos16 / rm), len); }
+		for (int t = 0; t < NTRK; t++) {
+			float rm = RATE_M[pstep(gSong.p[t][P_RATE], NRATE)];
+			int len = engPlayLen(t);
+			long origJ = gClipMode ? (long)floorx(gClipOrig[t] / rm + 0.5) : 0;
+			long relJ = (long)(gPos16 / rm) - origJ;
+			gPlayStep[t] = engStepIdx(t, relJ < 0 ? 0 : relJ, len);
+		}
 	}
 	inputRun(n, gSong.fx[FX_SCD] > 0.005f && anyKeyTrack());
 	{
@@ -2760,8 +3056,15 @@ void engAuditionNote(int t, float vel, int note, int slide) { if (t < 0 || t >= 
 void engNoteOff(int t) { if (t >= 0 && t < NTRK) gNoteOff[t] = 1; }
 void engTransport(int play) {
 	gCountReq = -1;
-	if (play) { gPos16 = 0; gDoneTo = 0; gRunSeed++; if (gQueuedPat >= 0) { gSong.curPat = gQueuedPat; gQueuedPat = -1; } songStart(); gPlaying = 1; }
-	else gPlaying = 0;
+	if (play) {
+		gPos16 = 0; gDoneTo = 0; gRunSeed++;
+		for (int t = 0; t < NTRK; t++) gClipOrig[t] = 0.0;
+		if (gQueuedPat >= 0) { gSong.curPat = gQueuedPat; gQueuedPat = -1; }
+		songStart();
+		gPlaying = 1;
+	} else {
+		gPlaying = 0;
+	}
 }
 void engPanic(void) {
 	gCountReq = -1;
@@ -3291,6 +3594,7 @@ void engInit(float sampleRate) {
 	genTables(); fxInit();
 	mm_set(gV, 0, sizeof(gV));
 	engSongFix();
+	engClipInit();
 }
 int engSongValid(const void* buf, int len) {   // a save engSongFix can bring up to date (older ones are shorter)
 	if (len < 4) return 0;

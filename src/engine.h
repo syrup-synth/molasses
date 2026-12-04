@@ -310,9 +310,40 @@ void engFmtParam(int idx, float v, char* out, int n);
 void engFmtMaster(int idx, float v, char* out, int n);
 float engBpm(void);
 int engTrackLen(int t);
-int engPlayLen(int t);   // live playback length (engTrackLen scaled by gPerfLen)
+int engPlayLen(int t);   // live playback length (active clip length scaled by gPerfLen)
 float engPatVol(int pat);             // per-pattern gain multiplier (0.0 .. 1.333, default 1.0)
 void engSetPatVol(int pat, float v);  // set raw 0..1 per-pattern volume (0.75 = 1.0x)
+// Ableton / FL Style 8x8 Clip Launcher (zero sizeof(Song) change; per-clip independent lengths packed in P_SN3..P_SN5)
+enum { CLQ_FREE, CLQ_BEAT, CLQ_HALF, CLQ_1BAR, CLQ_2BAR, CLQ_4BAR, NCLQ };
+enum { CLM_LATCH, CLM_HOLD, CLM_1SHOT, CLM_LEGATO, CLM_MARCH, NCLM };
+extern const char* CLQ_NAMES[NCLQ];
+extern const char* CLM_NAMES[NCLM];
+extern volatile u8 gClipMode;          // 0 = linked pattern (classic), 1 = independent 8x8 clips
+extern volatile u8 gClipQuant;         // CLQ_* (default CLQ_1BAR)
+extern volatile u8 gClipTrig;          // CLM_* (default CLM_LATCH)
+extern volatile u8 gClipEmptyStop;     // 1 = Ableton default (empty scene slot stops track), 0 = keep
+extern volatile s8 gClipPlay[NTRK];    // -1 = stopped, 0..7 = active pattern slot per track
+extern volatile s8 gClipQueue[NTRK];   // -2 = none, -1 = queued stop, 0..7 = queued slot
+extern volatile s8 gClipPrev[NTRK];    // return slot for HOLD / 1-SHOT
+extern volatile u8 gClipOneShot[NTRK]; // 1 while playing a 1-SHOT clip
+extern volatile s8 gClipSceneQ;        // -1 = none, 0..7 = queued scene
+int engActivePat(int t);                       // playing pattern for track t (-1 = clip-stopped)
+int engClipLenRaw(int pat, int trk);           // 0 = inherit track LEN, 1..128 = independent length
+int engClipLen(int pat, int trk);              // effective clip length 1..128
+void engSetClipLen(int pat, int trk, int len); // 0 = AUTO/inherit, 1..128 = independent
+int engClipHasHits(int pat, int trk);          // 1 if clip has any active step within engClipLen
+void engClipInit(void);
+void engClipEnter(void);
+void engClipLaunch(int t, int pat);
+void engClipRelease(int t);                    // FL HOLD mode release -> return to gClipPrev[t]
+void engClipStop(int t, int immediate);
+void engClipStopAll(int immediate);
+void engSceneLaunch(int scene);
+int engClipCapture(int dstScene);              // Ableton Capture Scene (-1 = first empty scene); returns slot or -1
+void engClipCopy(int trk, int srcPat, int dstPat);
+void engClipClear(int trk, int pat);
+float engClipQuantPhase(void);                 // 0..1 progress to next quantize launch boundary
+float engClipProgress(int t);                  // 0..1 playback progress within track t's active clip
 unsigned long long engSampleClock(void);
 void engSetBpm(int bpm);                             // 40..240
 int engStepNow(void);                                // the transport's 16th count mod 256, or -1 when stopped

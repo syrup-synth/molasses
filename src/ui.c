@@ -731,27 +731,39 @@ static void drawTop(u32* top) {
 	// Top-mid (19..103): Left context telemetry (waveform+filter / structure / WT / mod / EFX) + Right 4x5 2D compass minimap
 	drawContext(0, 19, TOPW, 84);
 	rect(0, 104, TOPW, 1, C_LINE);
-	// Lower half (105..216): 8-track x 16-step live timeline (32 steps when any track is longer than 16) with accent playhead + velocity-height hits
+	// Lower half (105..216): 8-track x 16-step live timeline (32 steps when any active clip is longer than 16) with accent playhead + velocity-height hits
 	int NV = 16;
-	for (int t = 0; t < NTRK; t++) if (engTrackLen(t) > 16) NV = 32;
+	for (int t = 0; t < NTRK; t++) {
+		int cp = engActivePat(t);
+		int cl = cp >= 0 ? engClipLen(cp, t) : engTrackLen(t);
+		if (cl > 16) NV = 32;
+	}
 	int CW = 16 * CELL_W / NV;
 	for (int t = 0; t < NTRK; t++) {
-		int y = ROW_Y + t * ROW_H, sel = t == gTrk, mut = engSilent(t), len = engTrackLen(t);
+		int cp = engActivePat(t);
+		int clipStop = (gClipMode && cp < 0);
+		int y = ROW_Y + t * ROW_H, sel = t == gTrk, mut = engSilent(t) || clipStop;
+		int len = clipStop ? engTrackLen(t) : engClipLen(cp, t);
 		u32 c = TCOL[t];
 		if (sel) rect(0, y, TOPW, ROW_H - 1, C_ROWSH);
-		rect(2, y + 1, 2, ROW_H - 3, (gSolo >> t) & 1 ? C_SOLO : engMutedGlob(t) ? C_AMBER : mut ? C_REC : c);
-		char tn[2] = {(char)('1' + t), 0};
-		text7(5, y + 3, tn, mut ? C_DIM : c);
+		rect(2, y + 1, 2, ROW_H - 3, (gSolo >> t) & 1 ? C_SOLO : engMutedGlob(t) ? C_AMBER : clipStop ? C_LINE : mut ? C_REC : c);
+		if (gClipMode) {
+			char tn[2] = {clipStop ? '-' : (char)('1' + cp), 0};
+			text7(5, y + 3, tn, clipStop ? C_DIM : C_AMBER);
+		} else {
+			char tn[2] = {(char)('1' + t), 0};
+			text7(5, y + 3, tn, mut ? C_DIM : c);
+		}
 		char nm[8]; int k = 0; for (; gSong.name[t][k] && k < 5; k++) nm[k] = gSong.name[t][k]; nm[k] = 0;
 		textFitC(30, y + 3, 35, nm, mut ? C_DIM : sel ? C_WHITE : C_TEXT);
-		if (mut) rect(13, y + 6, 33, 1, C_DIM);   // muted: struck through (readable, and not colour alone)
+		if (mut && !clipStop) rect(13, y + 6, 33, 1, C_DIM);   // muted: struck through (readable, and not colour alone)
 		int ps = gPlaying ? gPlayStep[t] : 0;
 		if (sel && gEdit >= 0) ps = gEdit;
 		int base = len > NV ? (ps / NV) * NV : 0;
-		const Step* st = gSong.pat[gSong.curPat].s[t];
+		const Step* st = clipStop ? 0 : gSong.pat[cp].s[t];
 		for (int i = 0; i < NV; i++) {
 			int si = base + i, x = GRID_X + i * CW, cw = CW - 1, ch = ROW_H - 1;
-			if (si >= len) { rect(x, y, cw, ch, C_BG); continue; }
+			if (clipStop || si >= len) { rect(x, y, cw, ch, C_BG); continue; }
 			u32 bg = stepTint(C_ROWSH, i);
 			int head = gPlaying && gPlayStep[t] == si;
 			if (cw >= 8) { rect(x + 1, y + ch, cw - 2, 1, C_SHAD); rrect(x, y, cw, ch, bg); }
@@ -765,7 +777,7 @@ static void drawTop(u32* top) {
 				if (fx < x) fx = x;
 				if (fx + fw > x + cw) fw = x + cw - fx;
 				if (fw > 0) rect(fx, y + ch - vh, fw, vh, fc);
-				int lk = engStepHasLocks(gSong.curPat, t, si); for (int q = 0; q < NL; q++) lk |= s->lock[q] != 0;
+				int lk = engStepHasLocks(cp, t, si); for (int q = 0; q < NL; q++) lk |= s->lock[q] != 0;
 				if (lk) rect(x + cw - (CW >= 16 ? 5 : 4) + nx, y + 2, 3, 3, C_WHITE);
 				if (s->ratchet > 1) for (int r = 0; r < s->ratchet && r < (CW >= 16 ? 4 : 2); r++) rect(x + (CW >= 16 ? 3 : 2) + nx + r * 3, y + ch - 3, 2, 1, C_DARK);
 				if (s->chance > 100) rect(x + 1 + nx, y + ch - 2, cw - 2, 1, C_AMBER);
@@ -776,7 +788,7 @@ static void drawTop(u32* top) {
 			if (head) frame(x, y, cw, ch, C_AMBER);
 			if (sel && si == gEdit) frame(x, y, cw, ch, C_WHITE);
 		}
-		if (len > NV) { char pg[4] = {(char)('1' + base / NV), '/', (char)('0' + (len + NV - 1) / NV), 0}; text7(GRID_X + 16 * CELL_W + 2, y + 3, pg, C_DIM); }
+		if (!clipStop && len > NV) { char pg[4] = {(char)('1' + base / NV), '/', (char)('0' + (len + NV - 1) / NV), 0}; text7(GRID_X + 16 * CELL_W + 2, y + 3, pg, C_DIM); }
 		{ int mx = TOPW - 6, mt = ROW_H - 3, mh = (int)(gLvl[t] * (float)mt); rect(mx, y + 1, 4, mt, C_BG); rect(mx, y + 1 + mt - mh, 4, mh, meterCol(gLvl[t], c)); }
 	}
 	// footer (218..239): live parameter help / toast / Syrup key-hint pills + compact master scope
@@ -839,11 +851,13 @@ static int gKitSel = 0, gBeatSel = -1;
 static void markTake(void); static float gMarkFlash;
 static void kitLoad(int k) {   // the sounds change; the steps, lengths, rates and pattern volumes stay
 	for (int t = 0; t < NTRK; t++) {
-		float len = gSong.p[t][P_LEN], rate = gSong.p[t][P_RATE], pv = gSong.p[t][P_PATVOL], exi = gSong.p[t][P_EXINIT], seq[16];
+		float len = gSong.p[t][P_LEN], rate = gSong.p[t][P_RATE], pv = gSong.p[t][P_PATVOL], exi = gSong.p[t][P_EXINIT], seq[16], cln[3];
 		mm_cpy(seq, &gSong.p[t][P_DIR], sizeof(seq));   // (and the SEQ settings, BUS, SC, SC.RCV, M.NOTE)
+		cln[0] = gSong.p[t][P_SN3]; cln[1] = gSong.p[t][P_SN4]; cln[2] = gSong.p[t][P_SN5];
 		if (k == 0) engKitPreset(&gSong, t, t);
 		else { for (int i = 0; i < NP; i++) gSong.p[t][i] = KIT_P[k - 1][t][i]; mm_str(gSong.name[t], 8, KIT_TRACK[k - 1][t], 0, 0); }
 		gSong.p[t][P_LEN] = len; gSong.p[t][P_RATE] = rate; mm_cpy(&gSong.p[t][P_DIR], seq, sizeof(seq));
+		gSong.p[t][P_SN3] = cln[0]; gSong.p[t][P_SN4] = cln[1]; gSong.p[t][P_SN5] = cln[2];
 		if (exi > 0.5f) { gSong.p[t][P_PATVOL] = pv; gSong.p[t][P_EXINIT] = 1.f; }
 	}
 	gKitSel = k; toast("KIT: ", k ? KIT_NAMES[k - 1] : "BUTTER"); gChanged = 1; markTake(); gMarkFlash = 0;

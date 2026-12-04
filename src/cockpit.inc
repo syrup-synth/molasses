@@ -80,6 +80,7 @@ typedef enum {
 	VW_LOCKS,
 	VW_LBARS,
 	VW_TRKS,
+	VW_CLIPS,
 	VW_SONG,
 	VW_MIX,
 	VW_PANSND,
@@ -274,8 +275,9 @@ static const UiSub SUB_GROOV[] = {
 static const UiSub SUB_TRKS[] = {
 	{"TRKS", "8 TRACKS: SELECT, PATTERN/GLOBAL MUTE, SOLO", VW_TRKS, 0, {{0, DOM_NONE, 0, 0}}}
 };
-static const UiSub SUB_SONG[] = {
-	{"SONG", "PATTERNS P1-P8 & SONG CHAIN LAUNCHER", VW_SONG, 0, {{0, DOM_NONE, 0, 0}}}
+static const UiSub SUB_CLIPS[] = {
+	{"CLIPS", "8x8 ABLETON / FL CLIP & SCENE LAUNCHER", VW_CLIPS, 0, {{0, DOM_NONE, 0, 0}}},
+	{"CHAIN", "PATTERNS P1-P8, PAT VOL & SONG CHAIN", VW_SONG, 0, {{0, DOM_NONE, 0, 0}}}
 };
 
 // ---- Row 3: PRF (MIX | 4D | XY/SN | BRWS | CFG)
@@ -339,7 +341,7 @@ static const UiSection WGRID[WROWS][WCOLS] = {
 		{"LOCKS", "LCK", 2, SUB_LOCKS},
 		{"GROOV", "GRV", 2, SUB_GROOV},
 		{"TRKS",  "TRK", 1, SUB_TRKS},
-		{"SONG",  "SNG", 1, SUB_SONG}
+		{"CLIPS", "CLP", 2, SUB_CLIPS}
 	},
 	{
 		{"MIX",   "MIX", 2, SUB_MIX},
@@ -385,6 +387,13 @@ typedef struct {
 	int    pickCur;
 	int    pickSel;
 	int    pickPage;
+	// Clip Launcher state (8x8 Ableton / FL session grid)
+	int    clipBank;                // 0 = scenes 1-4, 1 = scenes 5-8
+	int    clipCurT;                // focused track column 0..7
+	int    clipCurP;                // focused scene row 0..7
+	int    clipDragT;               // drag-copy source track (-1 = none)
+	int    clipDragP;               // drag-copy source pattern
+	float  clipStopClk;             // double-tap timer for instant STOP ALL
 } Window2DState;
 
 static Window2DState gWin;
@@ -1378,7 +1387,7 @@ static void drawViewUsr(int by, int bh) {
 }
 
 static void drawViewSteps(int by, int bh) {
-	int len = engTrackLen(gTrk), spv = stepsPerView(), np = (len + spv - 1) / spv;
+	int len = engClipLen(gSong.curPat, gTrk), spv = stepsPerView(), np = (len + spv - 1) / spv;
 	if (np < 1) np = 1;
 	int base = stepPgView() * 16 / spv * spv, pg = base / spv;
 	u32 tc = TCOL[gTrk];
@@ -1543,23 +1552,189 @@ static void drawViewTrks(int by, int bh) {
 	}
 }
 
+static void drawViewClips(int by, int bh) {
+	(void)bh;
+	int bank = gWin.clipBank & 1;
+	int baseP = bank * 4;
+	// 1. Compact Ulm / Braun top toolbar (y = by + 3 .. by + 20)
+	{
+		int ty = by + 3, th = 17;
+		char qb[12], bb[8], lb[12];
+		mm_str(qb, 12, "Q:", CLQ_NAMES[gClipQuant % NCLQ], 0);
+		srect(VP_X + 3, ty, 47, th, C_BTN);
+		rframe(VP_X + 3, ty, 47, th, C_BTNE);
+		textFitC(VP_X + 26, ty + 5, 43, qb, C_WHITE);
+
+		srect(VP_X + 52, ty, 54, th, C_BTN);
+		rframe(VP_X + 52, ty, 54, th, gClipTrig != CLM_LATCH ? C_AMBER : C_BTNE);
+		if (gClipTrig != CLM_LATCH) rect(VP_X + 53, ty + th - 3, 52, 2, C_AMBER);
+		textFitC(VP_X + 79, ty + 5, 50, CLM_NAMES[gClipTrig % NCLM], gClipTrig != CLM_LATCH ? C_AMBER : C_WHITE);
+
+		mm_str(bb, 8, bank ? "S5-8" : "S1-4", 0, 0);
+		srect(VP_X + 108, ty, 42, th, C_BTN);
+		rframe(VP_X + 108, ty, 42, th, bank ? C_AMBER : C_BTNE);
+		if (bank) rect(VP_X + 109, ty + th - 3, 40, 2, C_AMBER);
+		textFitC(VP_X + 129, ty + 5, 38, bb, C_WHITE);
+
+		int ct = gWin.clipCurT & 7, cp = gWin.clipCurP & 7;
+		int rawL = engClipLenRaw(cp, ct), effL = engClipLen(cp, ct);
+		char ln[6]; mm_itoa(effL, ln);
+		mm_str(lb, 12, "LN:", ln, rawL ? "*" : 0);
+		srect(VP_X + 152, ty, 58, th, C_BTN);
+		rframe(VP_X + 152, ty, 58, th, rawL ? C_AMBER : C_BTNE);
+		textFitC(VP_X + 181, ty + 5, 54, lb, rawL ? C_AMBER : C_TEXT);
+
+		srect(VP_X + 212, ty, 71, th, C_BTN);
+		rframe(VP_X + 212, ty, 71, th, gWin.lHeld ? C_AMBER : C_BTNE);
+		textFitC(VP_X + 247, ty + 5, 67, gWin.lHeld ? (gClipEmptyStop ? "EMP:STP" : "EMP:KIP") : "CAPT", gWin.lHeld ? C_AMBER : C_TEXT);
+	}
+
+	// 2. Track headers (9 columns, fw = 31 px, matching MIX)
+	int fw = VP_W / 9;
+	int hy = by + 23;
+	for (int t = 0; t < NTRK; t++) {
+		int x = VP_X + t * fw;
+		u32 tc = TCOL[t];
+		rect(x + 3, hy, fw - 6, 2, tc);
+		char nm[6]; int k = 0; for (; gSong.name[t][k] && k < 4; k++) nm[k] = gSong.name[t][k]; nm[k] = 0;
+		lbox(x + fw / 2, hy + 3, fw - 2, nm, engSilent(t));
+	}
+	{
+		int x = VP_X + 8 * fw;
+		rect(x, hy, 1, 170, C_LINE);
+		rect(x + 4, hy, fw - 6, 2, C_WHITE);
+		srect(x + 2, hy + 3, fw - 3, 11, C_BTN);
+		rframe(x + 2, hy + 3, fw - 3, 11, C_BTNE);
+		textFitC(x + 2 + (fw - 3) / 2, hy + 5, fw - 5, "SCN", C_TEXT);
+	}
+
+	// 3. 4x9 Clip Grid (rows 0..3 -> scenes baseP..baseP+3)
+	int gy = by + 39, rh = 33;
+	int pulse = ((int)(gTime * 6.f)) & 1;
+	float qph = engClipQuantPhase();
+	for (int r = 0; r < 4; r++) {
+		int p = baseP + r;
+		int y = gy + r * rh;
+		int anyOnScene = 0, allMatchScene = 1;
+		for (int t = 0; t < NTRK; t++) {
+			int x = VP_X + t * fw + 1;
+			int w = fw - 2, h = rh - 3;
+			u32 tc = TCOL[t];
+			int has = engClipHasHits(p, t);
+			int actP = engActivePat(t);
+			int playing = (actP == p) && (gPlaying || gClipMode);
+			int queued = (gClipMode && gClipQueue[t] == p);
+			int focused = (t == gWin.clipCurT && p == gWin.clipCurP);
+			if (has) anyOnScene = 1;
+			if (has && actP != p) allMatchScene = 0;
+			if (!has && gClipEmptyStop && actP >= 0) allMatchScene = 0;
+
+			if (!has && !playing && !queued) {
+				// Empty slot: recessed dark well
+				rrect(x, y, w, h, C_BG);
+				rframe(x, y, w, h, focused ? C_DIM : 0x2C2B28);
+				pset(x + w / 2, y + h / 2, 0x3A3935);
+				continue;
+			}
+			u32 bg = playing ? mix(C_BTN, tc, 0.22f) : C_BTN;
+			u32 br = queued ? (pulse ? C_AMBER : C_WHITE) : playing ? tc : focused ? C_TEXT : C_BTNE;
+			srect(x, y, w, h, bg);
+			rframe(x, y, w, h, br);
+			if (playing) frame(x + 1, y + 1, w - 2, h - 2, tc);
+			if (queued) frame(x + 1, y + 1, w - 2, h - 2, pulse ? C_AMBER : C_DIM);
+
+			// Top-left: play triangle when active, or slot index 1..8
+			if (playing) {
+				for (int k = 0; k < 4; k++) rect(x + 3 + k, y + 3 + k / 2, 1, 5 - (k / 2) * 2, C_WHITE);
+			} else {
+				char sn[2] = {(char)('1' + p), 0};
+				text7(x + 3, y + 2, sn, queued ? C_AMBER : C_DIM);
+			}
+			// Top-right: clip length badge (amber if independent length)
+			{
+				int rawL = engClipLenRaw(p, t), effL = engClipLen(p, t);
+				char lb[5]; mm_itoa(effL, lb);
+				int lw = textW(lb);
+				text7(x + w - 3 - lw, y + 2, lb, rawL ? C_AMBER : C_DIM);
+			}
+			// Middle: mini 8-segment rhythm density preview of the clip's steps
+			if (has) {
+				int clen = engClipLen(p, t);
+				const Step* st = gSong.pat[p].s[t];
+				int segs = 8, segW = 2, sx0 = x + 3, sy0 = y + 14;
+				for (int q = 0; q < segs; q++) {
+					int i0 = q * clen / segs, i1 = (q + 1) * clen / segs;
+					if (i1 <= i0) i1 = i0 + 1;
+					int hit = 0;
+					for (int i = i0; i < i1 && i < clen; i++) {
+						if (st[i].on) { hit = 1; break; }
+					}
+					u32 sc = hit ? (playing ? tc : mix(C_BTN, tc, 0.55f)) : 0x1E1D1B;
+					rect(sx0 + q * 3, sy0, segW, hit ? 5 : 2, sc);
+				}
+			}
+			// Bottom progress sweep (playing) or quantize countdown bar (queued)
+			if (playing && gPlaying) {
+				float pr = engClipProgress(t);
+				int pw = (int)(pr * (float)(w - 6));
+				if (pw < 1) pw = 1;
+				rect(x + 3, y + h - 5, w - 6, 2, 0x1A1917);
+				rect(x + 3, y + h - 5, pw, 2, gClipOneShot[t] ? C_AMBER : tc);
+			} else if (queued) {
+				int qw = (int)(qph * (float)(w - 6));
+				rect(x + 3, y + h - 5, w - 6, 2, 0x262420);
+				if (qw > 0) rect(x + 3, y + h - 5, qw, 2, C_AMBER);
+			}
+		}
+		// Column 8: Master Scene Launch button
+		{
+			int x = VP_X + 8 * fw + 2, w = fw - 3, h = rh - 3;
+			int sq = (gClipMode && gClipSceneQ == p);
+			int scAct = anyOnScene && allMatchScene && (gPlaying || gClipMode);
+			srect(x, y, w, h, sq ? 0x2A2312 : C_BTN);
+			rframe(x, y, w, h, sq ? (pulse ? C_AMBER : C_WHITE) : scAct ? C_AMBER : C_BTNE);
+			if (scAct) rect(x + 1, y + h - 3, w - 2, 2, C_AMBER);
+			for (int k = 0; k < 5; k++) rect(x + 5 + k, y + 10 + k / 2, 1, 7 - (k / 2) * 2, (sq || scAct) ? C_AMBER : anyOnScene ? C_WHITE : C_DIM);
+			char sn[2] = {(char)('1' + p), 0};
+			text7(x + 14, y + 10, sn, (sq || scAct) ? C_AMBER : anyOnScene ? C_WHITE : C_DIM);
+		}
+	}
+
+	// 4. Bottom Track Stop Row (y = by + 173 .. by + 193) + Red STOP ALL
+	int sy = by + 173, sh = 20;
+	for (int t = 0; t < NTRK; t++) {
+		int x = VP_X + t * fw + 1, w = fw - 2;
+		int stopped = (gClipMode && gClipPlay[t] < 0);
+		int stopQ = (gClipMode && gClipQueue[t] == -1);
+		srect(x, sy, w, sh, C_BTN);
+		rframe(x, sy, w, sh, stopQ ? (pulse ? C_AMBER : C_WHITE) : C_BTNE);
+		rect(x + w / 2 - 3, sy + sh / 2 - 3, 6, 6, stopQ ? C_AMBER : stopped ? C_LINE : C_TEXT);
+	}
+	{
+		int x = VP_X + 8 * fw + 2, w = fw - 3;
+		srect(x, sy, w, sh, C_BTN);
+		rframe(x, sy, w, sh, C_REC);
+		textFitC(x + w / 2, sy + 6, w - 4, "STOP", C_RECT);
+	}
+}
+
 static void drawViewSong(int by, int bh) {
 	(void)bh;
 	Song* S = &gSong;
 	text7(VP_X + 4, by + 3, "PATTERNS (TAP TO QUEUE)", C_DIM);
 	int pw = (VP_W - 8) / 8;
 	for (int p = 0; p < NPAT; p++) {
-		int x = VP_X + 4 + p * pw, y = by + 14;
+		int x = VP_X + 4 + p * pw, y = by + 12;
 		int cur = (S->curPat == p), q = (gQueuedPat == p);
-		srect(x + 1, y, pw - 2, 27, C_BTN);
-		rframe(x + 1, y, pw - 2, 27, cur ? C_AMBER : q ? C_GREEN : C_BTNE);
-		if (cur) rect(x + 2, y + 24, pw - 4, 2, C_AMBER);
+		srect(x + 1, y, pw - 2, 24, C_BTN);
+		rframe(x + 1, y, pw - 2, 24, cur ? C_AMBER : q ? C_GREEN : C_BTNE);
+		if (cur) rect(x + 2, y + 21, pw - 4, 2, C_AMBER);
 		char pn[4] = {'P', (char)('1' + p), 0};
-		text7C(x + pw / 2, y + 10, pn, cur ? C_WHITE : q ? C_GREEN : C_TEXT);
+		text7C(x + pw / 2, y + 8, pn, cur ? C_WHITE : q ? C_GREEN : C_TEXT);
 	}
-	// Per-pattern volume bar (y = by + 44..61): drag left/right to level-match P1-P8 (unity 100% at 75%)
+	// Per-pattern volume bar (y = by + 39..56): drag left/right to level-match P1-P8 (unity 100% at 75%)
 	{
-		int vx = VP_X + 4, vy = by + 44, vw = VP_W - 8, vh = 17;
+		int vx = VP_X + 4, vy = by + 39, vw = VP_W - 8, vh = 17;
 		float pv = (S->p[S->curPat][P_EXINIT] > 0.5f) ? S->p[S->curPat][P_PATVOL] : 0.75f;
 		srect(vx, vy, vw, vh, C_BTN);
 		rframe(vx, vy, vw, vh, gTouchKind == 65 ? C_WHITE : C_BTNE);
@@ -1576,48 +1751,48 @@ static void drawViewSong(int by, int bh) {
 		text7(vx + 6, vy + 5, vl, C_WHITE);
 	}
 	static const char* CB[5] = {"SONG", "LOOP", "+ADD", "-POP", "CLR"};
-	int cy = by + 64, cw = (VP_W - 8) / 5;
+	int cy = by + 59, cw = (VP_W - 8) / 5;
 	for (int b = 0; b < 5; b++) {
 		int x = VP_X + 4 + b * cw;
 		int on = (b == 0 && S->songOn) || (b == 1 && S->chainLoop);
-		srect(x + 1, cy, cw - 2, 18, C_BTN);
-		rframe(x + 1, cy, cw - 2, 18, on ? C_AMBER : C_BTNE);
-		if (on) rect(x + 2, cy + 15, cw - 4, 2, C_AMBER);
+		srect(x + 1, cy, cw - 2, 17, C_BTN);
+		rframe(x + 1, cy, cw - 2, 17, on ? C_AMBER : C_BTNE);
+		if (on) rect(x + 2, cy + 14, cw - 4, 2, C_AMBER);
 		text7C(x + cw / 2, cy + 5, CB[b], on ? C_WHITE : C_TEXT);
 	}
-	int gy = by + 86, gw = (VP_W - 8) / 8;
+	int gy = by + 79, gw = (VP_W - 8) / 8;
 	for (int i = 0; i < 16; i++) {
-		int x = VP_X + 4 + (i % 8) * gw, y = gy + (i / 8) * 30;
+		int x = VP_X + 4 + (i % 8) * gw, y = gy + (i / 8) * 27;
 		int here = S->songOn && gPlaying && i == gSongIdx;
 		if (i >= S->chainN) {
-			rrect(x + 1, y, gw - 2, 27, C_BG);
-			if (i == S->chainN) text7C(x + gw / 2, y + 9, "+", C_DIM);
+			rrect(x + 1, y, gw - 2, 24, C_BG);
+			if (i == S->chainN) text7C(x + gw / 2, y + 8, "+", C_DIM);
 			continue;
 		}
-		srect(x + 1, y, gw - 2, 27, C_BTN);
-		rframe(x + 1, y, gw - 2, 27, here ? C_AMBER : C_BTNE);
-		if (here) rect(x + 2, y + 24, gw - 4, 2, C_AMBER);
+		srect(x + 1, y, gw - 2, 24, C_BTN);
+		rframe(x + 1, y, gw - 2, 24, here ? C_AMBER : C_BTNE);
+		if (here) rect(x + 2, y + 21, gw - 4, 2, C_AMBER);
 		char p[4] = {'P', (char)('1' + S->chainPat[i] % NPAT), 0};
 		char b2[6]; b2[0] = 'x'; mm_itoa(S->chainRep[i] + 1, b2 + 1);
-		text7C(x + gw / 2, y + 3, p, C_WHITE);
-		text7C(x + gw / 2, y + 15, b2, C_DIM);
+		text7C(x + gw / 2, y + 2, p, C_WHITE);
+		text7C(x + gw / 2, y + 13, b2, C_DIM);
 	}
 	// bottom quick perf buttons: STUTTER 1/4..1/32, RANDOM, FULL SONG
 	static const char* PB[5] = {"1/4", "1/8", "1/16", "1/32", "RND"};
 	static const float SL[4] = {4.f, 2.f, 1.f, 0.5f};
-	int py = by + 150;
+	int py = by + 135;
 	for (int b = 0; b < 5; b++) {
 		int x = VP_X + 4 + b * cw;
 		int on = b < 4 ? (gStutLen == SL[b]) : gPerfRand;
-		srect(x + 1, py, cw - 2, 32, on ? C_REC : C_BTN);
-		rframe(x + 1, py, cw - 2, 32, on ? C_RECT : C_BTNE);
-		text7C(x + cw / 2, py + 6, b < 4 ? "STUT" : "HOLD", on ? C_DARK : C_DIM);
-		text7C(x + cw / 2, py + 18, PB[b], on ? C_DARK : C_WHITE);
+		srect(x + 1, py, cw - 2, 30, on ? C_REC : C_BTN);
+		rframe(x + 1, py, cw - 2, 30, on ? C_RECT : C_BTNE);
+		text7C(x + cw / 2, py + 5, b < 4 ? "STUT" : "HOLD", on ? C_DARK : C_DIM);
+		text7C(x + cw / 2, py + 17, PB[b], on ? C_DARK : C_WHITE);
 	}
-	srect(VP_X + 4, by + 188, VP_W - 8, 22, C_BTN);
-	rframe(VP_X + 4, by + 188, VP_W - 8, 22, C_BTNE);
-	rect(VP_X + 5, by + 207, VP_W - 10, 2, C_AMBER);
-	text7C(VP_X + VP_W / 2, by + 195, "OPEN FULL SONG & PERFORM", C_WHITE);
+	srect(VP_X + 4, by + 169, VP_W - 8, 22, C_BTN);
+	rframe(VP_X + 4, by + 169, VP_W - 8, 22, C_BTNE);
+	rect(VP_X + 5, by + 188, VP_W - 10, 2, C_AMBER);
+	text7C(VP_X + VP_W / 2, by + 176, "OPEN FULL SONG & PERFORM", C_WHITE);
 }
 
 static int gMmPrev;   // MASTER MUTE before this press (a hold is momentary: release puts it back)
@@ -1983,8 +2158,8 @@ static void pickLayout(int n, int* cols, int* rows, int* perPage) {
 
 static void pickTitle(char* o, int max) {
 	if (gWin.pickOpen == 2) {
-		static const char* const CT[5] = {"LENGTH", "RATE", "QUANTIZE", "XY X TARGET", "XY Y TARGET"};
-		mm_str(o, max, CT[gWin.pickCustom % 5], 0, 0);
+		static const char* const CT[6] = {"LENGTH", "RATE", "QUANTIZE", "XY X TARGET", "XY Y TARGET", "CLIP LENGTH"};
+		mm_str(o, max, CT[gWin.pickCustom % 6], 0, 0);
 		return;
 	}
 	Slot s = wMakeSlot(&gWin.pickUs, gWin.pickSlotIdx);
@@ -2002,6 +2177,9 @@ static void pickFmtItem(int k, char* o) {
 		} else if (gWin.pickCustom == 2) {
 			static const char* const QN[3] = {"OFF (0%)", "50%", "100%"};
 			mm_str(o, 12, QN[k % 3], 0, 0);
+		} else if (gWin.pickCustom == 5) {
+			static const char* const CLN[11] = {"AUTO (TRK)", "4 STEPS", "6 STEPS", "8 STEPS", "12 STEPS", "16 STEPS", "24 STEPS", "32 STEPS", "48 STEPS", "64 STEPS", "128 STEPS"};
+			mm_str(o, 12, CLN[k % 11], 0, 0);
 		} else {
 			mm_str(o, 12, XYT_NAMES[k % NXYT], 0, 0);
 		}
@@ -2118,6 +2296,9 @@ static void pickApply(int k) {
 			gSong.p[gTrk][P_QTIZE] = QV[k % 3];
 		} else if (gWin.pickCustom == 3) {
 			gSong.xyTarget[0] = (u8)(k % NXYT);
+		} else if (gWin.pickCustom == 5) {
+			static const int CLS[11] = {0, 4, 6, 8, 12, 16, 24, 32, 48, 64, 128};
+			engSetClipLen(gWin.clipCurP & 7, gWin.clipCurT & 7, CLS[k % 11]);
 		} else {
 			gSong.xyTarget[1] = (u8)(k % NXYT);
 		}
@@ -2346,6 +2527,7 @@ static void drawCockpit(u32* bot) {
 	case VW_LOCKS:  drawViewLocks(sub, by, bh); break;
 	case VW_LBARS:  drawViewLBars(by, bh); break;
 	case VW_TRKS:   drawViewTrks(by, bh); break;
+	case VW_CLIPS:  drawViewClips(by, bh); break;
 	case VW_SONG:   drawViewSong(by, bh); break;
 	case VW_MIX:    drawViewMix(by, bh); break;
 	case VW_PANSND: drawViewPanSnd(by, bh); break;
@@ -2687,7 +2869,7 @@ static void cTouchDown(int x, int y) {
 	case VW_STEPS: {
 		int barH = 26;
 		if (y < by + barH) {
-			int len = engTrackLen(gTrk), spv = stepsPerView(), np = (len + spv - 1) / spv, cur = stepPgShown() * 16 / spv;
+			int len = engClipLen(gSong.curPat, gTrk), spv = stepsPerView(), np = (len + spv - 1) / spv, cur = stepPgShown() * 16 / spv;
 			if (np < 1) np = 1;
 			if (x < VP_X + 26) { gWin.stepPage = (cur + np - 1) % np * spv / 16; gStepPg = gWin.stepPage; return; }
 			if (x < VP_X + 86) { gWin.stepPage = (cur + 1) % np * spv / 16; gStepPg = gWin.stepPage; return; }
@@ -2716,7 +2898,7 @@ static void cTouchDown(int x, int y) {
 		int row = (y - gy) / ph;
 		if (row > rows - 1) row = rows - 1;
 		int si = stepPgView() * 16 / spv * spv + row * 8 + col;
-		if (si >= engTrackLen(gTrk)) return;
+		if (si >= engClipLen(gSong.curPat, gTrk)) return;
 		if (gWin.lHeld) {
 			openStep(si);
 			gWin.lUsed = 1;
@@ -2835,11 +3017,132 @@ static void cTouchDown(int x, int y) {
 		engAudition(t, 0.9f);
 		return;
 	}
+	case VW_CLIPS: {
+		int fw = VP_W / 9;
+		int bank = gWin.clipBank & 1, baseP = bank * 4;
+		// 1. Toolbar (by + 2 .. by + 21)
+		if (y < by + 22) {
+			if (x < VP_X + 51) {
+				gClipQuant = (u8)((gClipQuant + 1) % NCLQ);
+				toast("LAUNCH QUANT: ", CLQ_NAMES[gClipQuant]);
+				valOvrShow("QUANT", CLQ_NAMES[gClipQuant], C_AMBER);
+			} else if (x < VP_X + 107) {
+				gClipTrig = (u8)((gClipTrig + 1) % NCLM);
+				toast("CLIP MODE: ", CLM_NAMES[gClipTrig]);
+				valOvrShow("MODE", CLM_NAMES[gClipTrig], C_AMBER);
+			} else if (x < VP_X + 151) {
+				gWin.clipBank ^= 1;
+				gWin.clipCurP = (gWin.clipBank & 1) * 4 + (gWin.clipCurP & 3);
+			} else if (x < VP_X + 211) {
+				static const int CLS[11] = {0, 4, 6, 8, 12, 16, 24, 32, 48, 64, 128};
+				int raw = engClipLenRaw(gWin.clipCurP & 7, gWin.clipCurT & 7), ci = 0;
+				for (int q = 0; q < 11; q++) {
+					if (CLS[q] == raw) { ci = q; break; }
+				}
+				pickOpenCustom(5, 11, ci);
+			} else {
+				if (gWin.lHeld) {
+					gWin.lUsed = 1;
+					gClipEmptyStop ^= 1;
+					toast("EMPTY SCENE CELL: ", gClipEmptyStop ? "STOP TRACK (ABLETON)" : "KEEP PLAYING");
+				} else {
+					histBegin();
+					int dst = engClipCapture(-1);
+					if (dst >= 0) {
+						gChanged = 1;
+						gWin.clipBank = dst / 4;
+						gWin.clipCurP = dst;
+						char nb[4]; mm_itoa(dst + 1, nb);
+						toast("CAPTURED TO SCENE ", nb);
+					} else {
+						toast("ALL 8 SCENES USED (L+SCN TO OVERWRITE)", 0);
+					}
+				}
+			}
+			return;
+		}
+		int col = (x - VP_X) / fw;
+		if (col < 0) col = 0;
+		if (col > 8) col = 8;
+		// 2. Track header tap -> select track
+		if (y < by + 38) {
+			if (col < NTRK) {
+				selectTrack(col);
+				gWin.clipCurT = col;
+				engAudition(col, 0.85f);
+			}
+			return;
+		}
+		// 3. Bottom track Stop row / STOP ALL
+		if (y >= by + 172) {
+			if (col == 8) {
+				int dbl = (gDblClk - gWin.clipStopClk) < 0.4f;
+				gWin.clipStopClk = gDblClk;
+				engClipStopAll(dbl);
+				toast(dbl ? "STOP ALL (NOW)" : "STOP ALL", 0);
+			} else {
+				int imm = (gClipMode && gClipQueue[col] == -1);
+				engClipStop(col, imm);
+				toast(gSong.name[col], imm ? " STOPPED" : " STOP QUEUED");
+			}
+			return;
+		}
+		// 4. 4x9 Clip Grid / Scene Launch
+		int row = (y - (by + 39)) / 33;
+		if (row < 0) row = 0;
+		if (row > 3) row = 3;
+		int pat = baseP + row;
+		if (col == 8) {
+			if (gWin.lHeld) {
+				gWin.lUsed = 1;
+				histBegin();
+				engClipCapture(pat);
+				gChanged = 1;
+				char nb[4]; mm_itoa(pat + 1, nb);
+				toast("CAPTURED TO SCENE ", nb);
+			} else {
+				engSceneLaunch(pat);
+				gWin.clipCurP = pat;
+				char nb[4]; mm_itoa(pat + 1, nb);
+				valOvrShow("SCENE", nb, C_AMBER);
+			}
+			return;
+		}
+		selectTrack(col);
+		gWin.clipCurT = col;
+		gWin.clipCurP = pat;
+		if (gWin.lHeld) {
+			gWin.lUsed = 1;
+			gSong.curPat = pat;
+			winJump(0, WR_SEQ);   // jump straight to SEQ > STEPS for this clip
+			toast("EDITING CLIP", 0);
+			return;
+		}
+		if (gHeldKeys & K_B) {
+			histBegin();
+			engClipClear(col, pat);
+			gChanged = 1;
+			toast("CLIP CLEARED (SEL+L: UNDO)", 0);
+			return;
+		}
+		if (gClipTrig == CLM_HOLD) {
+			engClipLaunch(col, pat);
+			gTouchKind = 71;
+			gTouchIdx = col;
+			return;
+		}
+		gWin.clipDragT = col;
+		gWin.clipDragP = pat;
+		gTouchKind = 72;
+		gTouchIdx = pat * 8 + col;
+		return;
+	}
 	case VW_SONG: {
 		int pw = (VP_W - 8) / 8, cw = (VP_W - 8) / 5;
-		if (y >= by + 14 && y < by + 44) {
+		if (y >= by + 12 && y < by + 38) {
 			int p = (x - (VP_X + 4)) / pw;
 			if (p >= 0 && p < NPAT) {
+				gClipMode = 0;   // return to linked pattern mode when queuing a classic pattern
 				engPatternQueue(p);
 				gChanged = 1;
 				char n[4]; mm_itoa(p + 1, n);
@@ -2847,7 +3150,7 @@ static void cTouchDown(int x, int y) {
 			}
 			return;
 		}
-		if (y >= by + 44 && y < by + 63) {
+		if (y >= by + 39 && y < by + 58) {
 			float v = (float)(x - (VP_X + 5)) / (float)(VP_W - 10);
 			engSetPatVol(gSong.curPat, v);
 			gChanged = 1;
@@ -2855,27 +3158,30 @@ static void cTouchDown(int x, int y) {
 			gTouchKind = 65;
 			return;
 		}
-		if (y >= by + 64 && y < by + 84) {
+		if (y >= by + 59 && y < by + 78) {
 			int b = (x - (VP_X + 4)) / cw;
-			if (b >= 0 && b < 5) songTouch(20, b, 0, x);
+			if (b >= 0 && b < 5) {
+				if (b == 0) gClipMode = 0;
+				songTouch(20, b, 0, x);
+			}
 			return;
 		}
-		if (y >= by + 86 && y < by + 148) {
+		if (y >= by + 79 && y < by + 134) {
 			int col = (x - (VP_X + 4)) / pw;
-			int row = (y - (by + 86)) / 30;
+			int row = (y - (by + 79)) / 27;
 			if (col >= 0 && col < 8 && row >= 0 && row < 2) {
 				int e = row * 8 + col;
-				int half = ((y - (by + 86)) % 30) >= 14;
+				int half = ((y - (by + 79)) % 27) >= 13;
 				songTouch(21, e * 2 + half, 0, x);
 			}
 			return;
 		}
-		if (y >= by + 150 && y < by + 184) {
+		if (y >= by + 135 && y < by + 167) {
 			int b = (x - (VP_X + 4)) / cw;
 			if (b >= 0 && b < 5) { gTouchKind = 61; gTouchIdx = b; songTouch(23, b, 1, x); }
 			return;
 		}
-		if (y >= by + 188) {
+		if (y >= by + 169) {
 			browseOpen(BR_SONG);
 			return;
 		}
@@ -3306,6 +3612,12 @@ static void cTouchHeld(int x, int y, float dt) {
 		return;
 	}
 
+	// Clip drag-copy tracks last Y
+	if (gTouchKind == 72) {
+		gTouchLastY = y;
+		return;
+	}
+
 	// Mute hold -> global mute
 	if (gTouchKind == 49 && !gTouchMoved && gTouchT >= 0.4f) {
 		toggleGlobMute(gTouchIdx);
@@ -3393,7 +3705,7 @@ static void cTouchUp(void) {
 			if (!gWin.lHeld) closeStep();
 		} else if (gVelDrag) {
 			gVelDrag = 0;
-		} else if (gTouchIdx < engTrackLen(gTrk)) {
+		} else if (gTouchIdx < engClipLen(gSong.curPat, gTrk)) {
 			Step* s = &gSong.pat[gSong.curPat].s[gTrk][gTouchIdx];
 			s->on ^= 1;
 			if (s->on) {
@@ -3414,6 +3726,30 @@ static void cTouchUp(void) {
 			gRptMask &= ~(1u << gTouchIdx);
 		}
 		break;
+	case 71:   // FL HOLD mode clip release -> snap back to previous clip
+		engClipRelease(gTouchIdx);
+		break;
+	case 72: {   // Clip tap (launch) or drag within column (copy clip A -> B)
+		int srcT = gWin.clipDragT, srcP = gWin.clipDragP;
+		int by = vpBodyY(), fw = VP_W / 9;
+		int dstT = (gTouchX0 >= 0) ? srcT : srcT;
+		int row = (gTouchLastY - (by + 39)) / 33;
+		if (row < 0) row = 0;
+		if (row > 3) row = 3;
+		int dstP = (gWin.clipBank & 1) * 4 + row;
+		(void)fw;
+		if (gTouchMoved && dstP != srcP && srcT >= 0 && srcT < NTRK) {
+			histBegin();
+			engClipCopy(dstT, srcP, dstP);
+			gChanged = 1;
+			gWin.clipCurP = dstP;
+			toast("CLIP COPIED", 0);
+		} else if (srcT >= 0 && srcT < NTRK) {
+			engClipLaunch(srcT, srcP);
+		}
+		gWin.clipDragT = -1;
+		break;
+	}
 	case 49:
 		togglePatMute(gTouchIdx);
 		break;
@@ -3901,6 +4237,49 @@ static void drawContext(int x, int y, int w, int h) {
 	u32 tc = TCOL[gTrk];
 	int r = gWin.row, c = gWin.col;
 
+	if (r == WR_SEQ && c == 4 && gWin.subPage[r][c] == 0) {   // CLIPS: Full 8x8 Macro Clip Matrix + global launch countdown bar
+		int bank = gWin.clipBank & 1;
+		int pulse = ((int)(gTime * 6.f)) & 1;
+		text7(x + 5, y + 3, "CLIPS", C_AMBER);
+		{
+			char st[20];
+			mm_str(st, 20, CLQ_NAMES[gClipQuant % NCLQ], " ", CLM_NAMES[gClipTrig % NCLM]);
+			text7(x + 40, y + 3, st, C_DIM);
+		}
+		// Global quantize countdown progress bar (top-right of context window)
+		{
+			int bx = x + lw - 68, bw = 62;
+			rect(bx, y + 5, bw, 4, C_ROWSH);
+			float qph = engClipQuantPhase();
+			int qw = (int)(qph * (float)bw);
+			if (qw > 0) rect(bx, y + 5, qw, 4, C_AMBER);
+		}
+		// 8x8 Macro Clip Overview Matrix (all 8 scenes x 8 tracks)
+		int mx0 = x + 22, my0 = y + 14;
+		int cw = (lw - 28) / NTRK;   // ~25 px per track
+		int ch = 8;                  // 8 x 8 = 64 px (fits cleanly in 84 px!)
+		// Active 4-scene bank bracket on the left
+		rect(x + 2, my0 + bank * 4 * ch, 2, 4 * ch - 1, C_AMBER);
+		for (int p = 0; p < NPAT; p++) {
+			int ry = my0 + p * ch;
+			char pl[3] = {'S', (char)('1' + p), 0};
+			text7(x + 6, ry, pl, (p / 4 == bank) ? C_TEXT : C_DIM);
+			for (int t = 0; t < NTRK; t++) {
+				int cx = mx0 + t * cw;
+				int has = engClipHasHits(p, t);
+				int act = (engActivePat(t) == p) && (gPlaying || gClipMode);
+				int qd = (gClipMode && gClipQueue[t] == p);
+				u32 tc = TCOL[t];
+				u32 fc = qd ? (pulse ? C_AMBER : C_WHITE) : act ? tc : has ? mix(0x151412, tc, 0.34f) : 0x1E1D1B;
+				rect(cx, ry + 1, cw - 2, ch - 2, fc);
+				if (act && gPlaying) {
+					int pw = (int)(engClipProgress(t) * (float)(cw - 2));
+					if (pw > 0) rect(cx, ry + ch - 2, pw, 1, C_WHITE);
+				}
+			}
+		}
+		return;
+	}
 	if (r == WR_SND && c == 0) {   // STRUC: compact pulsing signal flow diagram
 		int s = pstep(P[P_STRUCT], NSTRUCT);
 		char l[36], n[4]; mm_itoa(s, n);

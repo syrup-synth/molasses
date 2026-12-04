@@ -258,13 +258,34 @@ int main(int argc, char** argv) {
 		if (engBpm() != b0) { fprintf(stderr, "beat changed bpm %.0f -> %.0f\n", b0, engBpm()); return 1; }
 	}
 	if (!strcmp(sc, "song")) {
-		JUMP(2, 4);
+		JUMP(2, 4); sub(1, 2);   // SEQ > CLIPS > CHAIN (PAT VOL + Song Chain)
 		float v0 = engPatVol(gSong.curPat);
 		dragXY(200, 74, 120, 74); step(4);
 		if (fabsf(engPatVol(gSong.curPat) - v0) < 0.1f) {
 			fprintf(stderr, "SEQ > SONG PAT VOL drag did not move (%.2f -> %.2f)\n", v0, engPatVol(gSong.curPat));
 			return 1;
 		}
+	}
+	if (!strcmp(sc, "clips")) {
+		engSongDemo(&gSong);
+		engTransport(1);
+		step(20);
+		// Give a couple clips independent lengths for the visual shot
+		engSetClipLen(1, 1, 8);    // Snare scene 2: 8-step half-bar fill
+		engSetClipLen(2, 5, 12);   // Sub8 scene 3: 12-step polymetric bassline
+		engSetClipLen(0, 3, 4);    // Chat scene 1: 4-step tight loop
+		JUMP(2, 4);                // SEQ > CLIPS
+		// Mix & match live clips across scenes + queue one to show butter-yellow launch cue
+		tap(34 + 1 * 31 + 15, 22 + 39 + 1 * 33 + 16, 2);   // Track 2 -> Scene 2 (queued)
+		step(6);
+		if (!gClipMode || gClipQueue[1] != 1) {
+			fprintf(stderr, "CLIPS tap did not queue track 2 -> scene 2 (mode=%d q=%d)\n", gClipMode, gClipQueue[1]);
+			return 1;
+		}
+		// Advance past bar line so track 2 switches, then queue track 6 -> Scene 3
+		step(110);
+		tap(34 + 5 * 31 + 15, 22 + 39 + 2 * 33 + 16, 2);   // Track 6 -> Scene 3 (queued for screenshot)
+		step(8);
 	}
 	if (!strcmp(sc, "xy")) { JUMP(3, 2); dragXY(150, 120, 240, 80); }
 	if (!strcmp(sc, "link")) { gLinkAvail = 1; browse(4); }
