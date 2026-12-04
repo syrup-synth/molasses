@@ -1652,7 +1652,14 @@ static void drawViewPanSnd(int by, int bh) {
 	}
 }
 
-static void drawView4D(int by, int bh) {   // 8 XY pads, 4 x 2: tap = hit (centre loudest), slide X = P1, Y = P2
+static int gPadCx[NTRK], gPadCy[NTRK], gPadHw[NTRK] = {1, 1, 1, 1, 1, 1, 1, 1}, gPadHh[NTRK] = {1, 1, 1, 1, 1, 1, 1, 1}, gPadY0[NTRK], gPadFy[NTRK];
+static void padXY(int t, int x, int y) {   // X: the finger's place across the pad (-1..1, centre 0); Y: how far it slid up / down since the strike
+	float px = (float)(x - gPadCx[t]) / (float)gPadHw[t], py = (float)(gPadY0[t] - y) / (float)gPadHh[t];
+	gPadFy[t] = y;
+	gPress[t] = px > 1.f ? 1.f : px < -1.f ? -1.f : px;
+	gPressY[t] = py > 1.f ? 1.f : py < -1.f ? -1.f : py;
+}
+static void drawView4D(int by, int bh) {   // 8 XY pads, 4 x 2: strike height = velocity (bottom loud), X = P1, slide up / down after the hit = P2
 	int pw = VP_W / 4, ph = bh / 2;
 	for (int t = 0; t < NTRK; t++) {
 		int x = VP_X + (t & 3) * pw + 1, y = by + (t >> 2) * ph + 2, w = pw - 2, h = ph - 3;
@@ -1665,15 +1672,16 @@ static void drawView4D(int by, int bh) {   // 8 XY pads, 4 x 2: tap = hit (centr
 		textFitC(x + w / 2, y + 5, w - 4, lat ? "HOLD" : nm, C_DARK);
 		int ax = x + 3, ay = y + 17, aw = w - 6, ah = h - 36, cx = ax + aw / 2, cy = ay + ah / 2;
 		rect(ax, ay, aw, ah, 0x0B0E13);
-		rect(cx, ay + 1, 1, ah - 2, 0x1A2130);   // the centre cross: where the loudest hit is, and where X / Y are zero
+		rect(cx, ay + 1, 1, ah - 2, 0x1A2130);   // the centre cross: X zero
 		rect(ax + 1, cy, aw - 2, 1, 0x1A2130);
-		for (int q = 1; q <= 2; q++) { int rx = aw * q / 6, ry = ah * q / 6; frame(cx - rx, cy - ry, rx * 2 + 1, ry * 2 + 1, q == 1 ? 0x1E2636 : 0x161C28); }
+		for (int q = 1; q < 4; q++) rect(ax + 2, ay + ah * q / 4, 3, 1, 0x2A3344);   // velocity ticks down the left edge: soft at the top, loud at the bottom
 		if (held || lat || gPressXY[t]) {
-			int dx = (int)(gPress[t] * (float)(aw / 2 - 4)), dy = (int)(gPressY[t] * (float)(ah / 2 - 4));
+			int dx = (int)(gPress[t] * (float)(aw / 2 - 4)), fy = gPadFy[t] < ay + 2 ? ay + 2 : gPadFy[t] > ay + ah - 3 ? ay + ah - 3 : gPadFy[t];
+			int sy = gPadY0[t] < ay + 1 ? ay + 1 : gPadY0[t] > ay + ah - 2 ? ay + ah - 2 : gPadY0[t];
+			rect(ax + 1, sy, aw - 2, 1, mix(0x0B0E13, C_WHITE, 0.35f));   // the strike height (velocity)
 			rect(cx + dx, ay + 1, 1, ah - 2, mix(0x0B0E13, tc, 0.45f));
-			rect(ax + 1, cy - dy, aw - 2, 1, mix(0x0B0E13, tc, 0.45f));
-			rrect(cx + dx - 4, cy - dy - 4, 9, 9, tc);
-			rframe(cx + dx - 4, cy - dy - 4, 9, 9, C_WHITE);
+			rrect(cx + dx - 4, fy - 4, 9, 9, tc);
+			rframe(cx + dx - 4, fy - 4, 9, 9, C_WHITE);
 		}
 		{   // what X and Y drive: the track's P1 and P2 destinations
 			char d1[10], d2[10], l[24];
@@ -2659,7 +2667,7 @@ static void cTouchDown(int x, int y) {
 		gTouchIdx = t;
 		return;
 	}
-	case VW_4D: {   // 8 XY pads (4 x 2): the first touch's distance from the centre = velocity (centre loudest); then X drives P1, Y drives P2
+	case VW_4D: {   // 8 XY pads (4 x 2): strike height = velocity (bottom loud); X = P1 from where you touch; sliding up / down after the hit = P2
 		int pw = VP_W / 4, ph = bh / 2;
 		int c = (x - VP_X) / pw, r = (y - by) / ph;
 		if (c < 0) c = 0;
@@ -2667,9 +2675,14 @@ static void cTouchDown(int x, int y) {
 		if (r < 0) r = 0;
 		if (r > 1) r = 1;
 		int t = r * 4 + c;
-		float dx = ((float)(x - VP_X - c * pw) - pw * 0.5f) / (pw * 0.5f), dy = ((float)(y - by - r * ph) - ph * 0.5f) / (ph * 0.5f);
-		float dd = dx * dx + dy * dy, d = dd > 1.f ? 1.f : usqrt(dd);
-		float vel = 1.f - 0.75f * d;
+		float vel = 1.f;
+		gPadCx[t] = VP_X + c * pw + 1 + 3 + (pw - 8) / 2; gPadHw[t] = (pw - 8) / 2 - 4;   // the pad's XY area, as drawView4D draws it
+		gPadCy[t] = by + r * ph + 2 + 17 + (ph - 39) / 2; gPadHh[t] = (ph - 39) / 2 - 4;
+		{   // velocity: how low you strike (the pad's bottom 100%, its top 25%)
+			float u = (float)(y - (gPadCy[t] - gPadHh[t])) / (float)(2 * gPadHh[t]);
+			vel = 0.25f + 0.75f * (u < 0 ? 0 : u > 1 ? 1 : u);
+		}
+		gPadY0[t] = y;
 		u8 bit = (u8)(1 << t);
 		if ((gWin.padLatch & bit) && !gWin.lHeld) {
 			gWin.padLatch &= (u8)~bit;
@@ -2690,8 +2703,7 @@ static void cTouchDown(int x, int y) {
 			gWin.padLatch |= bit;
 			gTouchKind = 47;
 			gTouchIdx = t;
-			gWin.padY0[t] = y; gWin.padX0[t] = x;
-			gPress[t] = 0; gPressY[t] = 0; gPressXY[t] = 1;
+			padXY(t, x, y); gPressXY[t] = 1;
 			gWin.padVel = vel;
 			gWin.padRoll = 0;
 			if (t != gTrk) { gTrk = t; closeStep(); }
@@ -2701,8 +2713,7 @@ static void cTouchDown(int x, int y) {
 		}
 		gTouchKind = 47;
 		gTouchIdx = t;
-		gWin.padY0[t] = y; gWin.padX0[t] = x;
-		gPress[t] = 0; gPressY[t] = 0; gPressXY[t] = 1;
+		padXY(t, x, y); gPressXY[t] = 1;
 		gWin.padVel = vel;
 		gWin.padRoll = 0;
 		if (t != gTrk) { gTrk = t; closeStep(); }
@@ -2975,10 +2986,8 @@ static void cTouchHeld(int x, int y, float dt) {
 	}
 
 	// 4D pad continuous pressure
-	if (gTouchKind == 47) {   // sliding on an XY pad: X = P1, Y = P2, 50 px = full, both ways
-		float px = (float)(x - gWin.padX0[gTouchIdx]) / 50.f, py = (float)(gWin.padY0[gTouchIdx] - y) / 50.f;
-		gPress[gTouchIdx] = px > 1.f ? 1.f : px < -1.f ? -1.f : px;
-		gPressY[gTouchIdx] = py > 1.f ? 1.f : py < -1.f ? -1.f : py;
+	if (gTouchKind == 47) {   // on an XY pad: the finger's place is X = P1, Y = P2 (centre zero, edges +-1)
+		padXY(gTouchIdx, x, y);
 		return;
 	}
 

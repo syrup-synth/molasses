@@ -170,7 +170,12 @@ int main(int argc, char** argv) {
 		if (gPressY[2] < 0.3f) { fprintf(stderr, "4D HOLD latch did not keep Y (%.2f)\n", gPressY[2]); return 1; }
 		press(K_B); step(1);
 		if (gPressY[2] != 0 || gPress[2] != 0) { fprintf(stderr, "B did not release 4D HOLD latch (%.2f)\n", gPressY[2]); return 1; }
-		in.touch = 1; in.tx = 34 + 1 * 71 + 35; in.ty = 22 + 109 + 54; step(2); in.tx += 20; in.ty -= 25; step(4);   // pad 6 held mid-slide for the picture
+		in.touch = 1; in.tx = 34 + 0 * 71 + 10; in.ty = 22 + 25; step(2);   // pad 1, struck near its top-left: X is there at once, Y starts at 0
+		if (gPress[0] > -0.5f || gPressY[0] != 0) { fprintf(stderr, "XY pad strike: X %.2f (want left) Y %.2f (want 0)\n", gPress[0], gPressY[0]); return 1; }
+		in.ty += 20; step(3);   // slide down: Y goes negative
+		if (gPressY[0] > -0.3f) { fprintf(stderr, "XY pad slide down: Y %.2f\n", gPressY[0]); return 1; }
+		in.touch = 0; step(2);
+		in.touch = 1; in.tx = 34 + 1 * 71 + 55; in.ty = 22 + 109 + 40; step(4);   // pad 6 held up-right of centre for the picture
 	}
 	if (!strcmp(sc, "browse")) { press(K_SELECT); step(2); }
 	if (!strcmp(sc, "recguard")) {
