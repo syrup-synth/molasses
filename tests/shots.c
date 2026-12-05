@@ -145,6 +145,35 @@ int main(int argc, char** argv) {
 		tap(284, 68, 2); step(2);
 		if (gSong.patReset[gSong.curPat] != 1) { fprintf(stderr, "RST: %d, wanted 1\n", gSong.patReset[gSong.curPat]); return 1; }
 	}
+	if (!strcmp(sc, "lockstep")) {   // SEQ > LOCKS > STEP: the ON button cycles OFF / ON / LCK / KIL; R.MD cycles the repeats
+		JUMP(2, 1); sub(0, 2);
+		Step* st = &gSong.pat[gSong.curPat].s[0][0];
+		int k0 = st->on & 3;
+		tap(263, 32, 2); step(2); tap(263, 32, 2); step(2);
+		if ((st->on & 3) != ((k0 + 2) & 3)) { fprintf(stderr, "ON cycle: %d after two taps from %d\n", st->on & 3, k0); return 1; }
+		while ((st->on & 3) != STEP_LOCK) { tap(263, 32, 2); step(2); }
+		tap(300, 32, 2); step(2);
+		if (RATCH_MODE(st->ratchet) != RM_UP) { fprintf(stderr, "R.MD: mode %d, wanted UP\n", RATCH_MODE(st->ratchet)); return 1; }
+	}
+	if (!strcmp(sc, "gen")) {   // SEQ > GROOV > GEN: EUC + three times = 3 hits spread over the track
+		JUMP(2, 2); sub(2, 3);
+		for (int k = 0; k < 3; k++) { tap(282, 80, 2); step(3); }
+		int n = 0; for (int i = 0; i < engClipLen(gSong.curPat, 0); i++) n += gSong.pat[gSong.curPat].s[0][i].on == STEP_TRIG;
+		if (n != 3) { fprintf(stderr, "EUC: %d hits, wanted 3\n", n); return 1; }
+	}
+	if (!strcmp(sc, "shape")) {   // SEQ > LOCKS > BARS: SHAPE > SAW UP stamps rising locks on the lane
+		JUMP(2, 1); sub(1, 2);
+		tap(34 + 209, 32, 2); step(3); press(K_DDOWN); step(1); press(K_A); step(3);
+		const Step* r = gSong.pat[gSong.curPat].s[0]; int up = r[0].lock[0] > 0;
+		for (int i = 1; i < 16; i++) up &= r[i].lock[0] > r[i - 1].lock[0];
+		if (!up) { fprintf(stderr, "SHAPE: lane not rising (%d %d %d)\n", r[0].lock[0], r[1].lock[0], r[15].lock[0]); return 1; }
+	}
+	if (!strcmp(sc, "caexcl")) {   // TRKS: L+R + a card leaves that track out of CONTROL ALL
+		JUMP(2, 3);
+		in.down = K_L | K_R; step(1); in.held = K_L | K_R;
+		tap(140, 50, 2); in.held = K_L | K_R; step(1); in.up = K_L | K_R; in.held = 0; step(2);
+		if (gSong.caExcl != 2) { fprintf(stderr, "CA EXCL: %d, wanted 2\n", gSong.caExcl); return 1; }
+	}
 	if (!strcmp(sc, "mod")) {
 		JUMP(1, 1);   // FX/M > V/PRS
 		dragXY(34 + 71 + 20, 80, 34 + 71 + 58, 80); step(6);

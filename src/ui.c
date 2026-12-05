@@ -345,7 +345,7 @@ static Step* editStep(void) { return gEdit >= 0 ? &gSong.pat[gSong.curPat].s[gTr
 static void stepToVals(void) {
 	Step* s = editStep(); if (!s) return;
 	gStepVal[0] = (float)(s->vel - 1) / 126.f; gStepVal[1] = ((float)s->nudge + 60.f) / 120.f;
-	gStepVal[2] = (float)(s->ratchet - 1) / 7.f;
+	gStepVal[2] = (float)(((s->ratchet & RATCH_CNT) ? (s->ratchet & RATCH_CNT) : 1) - 1) / 7.f;
 	gStepVal[3] = s->chance <= 100 ? (float)s->chance / 100.f : 1.f;
 	gStepVal[4] = s->chance > 100 ? (float)(s->chance - 100) / (float)NCOND : 0.f;
 	gStepVal[5] = s->note ? (float)(s->note - 23) / 61.f : 0.f; gStepVal[6] = s->slide ? 1.f : 0.f; gStepVal[7] = (float)(s->gate & STEP_GATE) / 32.f;
@@ -353,7 +353,7 @@ static void stepToVals(void) {
 static void valsToStep(void) {
 	Step* s = editStep(); if (!s) return;
 	s->vel = (u8)(1 + (int)(gStepVal[0] * 126.f + 0.5f)); s->nudge = (s8)((int)(gStepVal[1] * 120.f + 0.5f) - 60);
-	s->ratchet = (u8)(1 + (int)(gStepVal[2] * 7.f + 0.5f));
+	s->ratchet = (u8)((s->ratchet & 0xF0) | (1 + (int)(gStepVal[2] * 7.f + 0.5f)));
 	int c = (int)(gStepVal[4] * (float)NCOND + 0.5f);
 	s->chance = (u8)(c > 0 ? 100 + c : (int)(gStepVal[3] * 100.f + 0.5f));
 	{ int k = (int)(gStepVal[5] * 61.f + 0.5f); s->note = (u8)(k ? 23 + k : 0); } s->slide = gStepVal[6] > 0.5f; s->gate = (u8)((s->gate & STEP_CLR) | (int)(gStepVal[7] * 32.f + 0.5f));   // NOTE: OFF, C1 .. C6
@@ -448,7 +448,7 @@ static void slotFmt(const Slot* s, char* o) {
 		switch (s->idx) {
 		case 0: mm_itoa(st->vel, o); break;
 		case 1: { int k = 0; if (st->nudge > 0) o[k++] = '+'; mm_itoa((int)(st->nudge * 100 / 133), o + k); break; }
-		case 2: { int k = mm_itoa(st->ratchet, o); o[k++] = 'X'; o[k] = 0; break; }
+		case 2: { int k = mm_itoa(st->ratchet & RATCH_CNT, o); o[k++] = 'X'; o[k] = 0; break; }
 		case 3: if (st->chance > 100) mm_str(o, 12, "--", 0, 0); else { int k = mm_itoa(st->chance, o); o[k++] = '%'; o[k] = 0; } break;
 		case 5: if (st->note) pitchName(gTrk, st->note, o); else mm_str(o, 12, "--", 0, 0); break;
 		case 6: mm_str(o, 12, st->slide ? "ON" : "OFF", 0, 0); break;
@@ -628,7 +628,7 @@ static void drawBottom(u32* bot) {
 		if (st[i].on) {
 			float vv = (float)st[i].vel / 127.f; int h = 5 + (int)(vv * (STEP_H - 8));
 			rect(x + 2, y + STEP_H - 1 - h, STEP_W - 4, h, mix(bg, c, 0.45f + 0.55f * vv));
-			if (st[i].ratchet > 1) for (int r = 0; r < st[i].ratchet; r++) rect(x + 3 + r * 4, y + 3, 2, 2, C_WHITE);
+			if ((st[i].ratchet & RATCH_CNT) > 1) for (int r = 0; r < (st[i].ratchet & RATCH_CNT); r++) rect(x + 3 + r * 4, y + 3, 2, 2, C_WHITE);
 			int lk = engStepHasLocks(gSong.curPat, gTrk, i); for (int q = 0; q < NL; q++) lk |= st[i].lock[q] != 0;
 			if (lk) { rect(x + STEP_W - 7, y + 2, 5, 5, C_WHITE); rect(x + STEP_W - 6, y + 3, 3, 3, C_BG); }
 			if (st[i].chance > 100) { rect(x + 3, y + STEP_H - 6, STEP_W - 6, 3, C_AMBER); }   // a trig condition
@@ -771,7 +771,8 @@ static void drawTop(u32* top) {
 			if (cw >= 8) { rect(x + 1, y + ch, cw - 2, 1, C_SHAD); rrect(x, y, cw, ch, bg); }
 			else rect(x, y, cw, ch, bg);
 			const Step* s = &st[si];
-			if (s->on) {
+			if (s->on == STEP_LOCK || s->on == STEP_KILL) rect(x + 1, y + ch - 2, cw - 2, 2, s->on == STEP_KILL ? C_REC : C_AMBER);   // LOCK: amber bar; KILL: red
+			else if (s->on) {
 				float vv = (float)s->vel / 127.f; int nx = (int)((float)s->nudge * (float)CW / 266.f);
 				int vh = 3 + (int)(vv * (float)(ch - 3));
 				u32 fc = mut ? mix(bg, c, 0.28f) : c;
@@ -782,7 +783,7 @@ static void drawTop(u32* top) {
 				if (fw > 0 && (pstep(gSong.p[t][P_CLR], 2) ^ ((s->gate & STEP_CLR) != 0))) rect(fx, y + ch - vh, fw, 2, C_WHITE);   // COLOR plays on this hit (live ^ step)
 				int lk = engStepHasLocks(cp, t, si); for (int q = 0; q < NL; q++) lk |= s->lock[q] != 0;
 				if (lk) rect(x + cw - (CW >= 16 ? 5 : 4) + nx, y + 2, 3, 3, C_WHITE);
-				if (s->ratchet > 1) for (int r = 0; r < s->ratchet && r < (CW >= 16 ? 4 : 2); r++) rect(x + (CW >= 16 ? 3 : 2) + nx + r * 3, y + ch - 3, 2, 1, C_DARK);
+				if ((s->ratchet & RATCH_CNT) > 1) for (int r = 0; r < (s->ratchet & RATCH_CNT) && r < (CW >= 16 ? 4 : 2); r++) rect(x + (CW >= 16 ? 3 : 2) + nx + r * 3, y + ch - 3, 2, 1, C_DARK);
 				if (s->chance > 100) rect(x + 1 + nx, y + ch - 2, cw - 2, 1, C_AMBER);
 				if (s->note && CW >= 16) { char nn[6]; pitchName(t, s->note, nn); int q = 0; while (nn[q] && !(nn[q] >= '0' && nn[q] <= '9') && nn[q] != '-') q++; nn[q] = 0; text7C(x + cw / 2 + nx, y + 3, nn, C_DARK);
 					if (s->slide) rect(x - 2, y + ch / 2, 4, 1, C_WHITE); }
@@ -939,14 +940,14 @@ static void drawKits(void) {
 #define SP_Y (SL_Y + 98)      // PERFORMANCE
 #define VW 208   // the VARI strip's width (MARK and REVERT beside it)
 // REVERT (CyDrums): MARK keeps the sound as it is (every knob, the effects); REVERT puts it back after a performance
-static struct { float p[NTRK][NP], m[NM], x[NX], dtype[NTRK], fx[16], mDrive, mBlend; } gMark; static int gMarkSet;
-static void markTake(void) { mm_cpy(gMark.p, gSong.p, sizeof(gMark.p)); mm_cpy(gMark.m, gSong.m, sizeof(gMark.m)); mm_cpy(gMark.x, gSong.x, sizeof(gMark.x)); mm_cpy(gMark.dtype, gSong.dtype, sizeof(gMark.dtype)); mm_cpy(gMark.fx, gSong.fx, sizeof(gMark.fx)); gMark.mDrive = gSong.mDrive; gMark.mBlend = gSong.mBlend; gMarkSet = 1; gMarkFlash = 0.3f; }
+static struct { float p[NTRK][NP], m[NM], x[NX], dtype[NTRK], fx[16], mDrive, mBlend, fxDuck; } gMark; static int gMarkSet;
+static void markTake(void) { mm_cpy(gMark.p, gSong.p, sizeof(gMark.p)); mm_cpy(gMark.m, gSong.m, sizeof(gMark.m)); mm_cpy(gMark.x, gSong.x, sizeof(gMark.x)); mm_cpy(gMark.dtype, gSong.dtype, sizeof(gMark.dtype)); mm_cpy(gMark.fx, gSong.fx, sizeof(gMark.fx)); gMark.mDrive = gSong.mDrive; gMark.mBlend = gSong.mBlend; gMark.fxDuck = gSong.fxDuck; gMarkSet = 1; gMarkFlash = 0.3f; }
 static void markRevert(void) {
 	if (!gMarkSet) { toast("REVERT: MARK FIRST", 0); return; }
-	histBegin(); mm_cpy(gSong.p, gMark.p, sizeof(gMark.p)); mm_cpy(gSong.m, gMark.m, sizeof(gMark.m)); mm_cpy(gSong.x, gMark.x, sizeof(gMark.x)); mm_cpy(gSong.dtype, gMark.dtype, sizeof(gMark.dtype)); mm_cpy(gSong.fx, gMark.fx, sizeof(gMark.fx)); gSong.mDrive = gMark.mDrive; gSong.mBlend = gMark.mBlend;
+	histBegin(); mm_cpy(gSong.p, gMark.p, sizeof(gMark.p)); mm_cpy(gSong.m, gMark.m, sizeof(gMark.m)); mm_cpy(gSong.x, gMark.x, sizeof(gMark.x)); mm_cpy(gSong.dtype, gMark.dtype, sizeof(gMark.dtype)); mm_cpy(gSong.fx, gMark.fx, sizeof(gMark.fx)); gSong.mDrive = gMark.mDrive; gSong.mBlend = gMark.mBlend; gSong.fxDuck = gMark.fxDuck;
 	gChanged = 1; toast("RELOADED THE MARK (FUNC UNDO)", 0);
 }
-static const char* DIR_N[NDIR] = {"FWD", "REV", "PING", "PP2", "RND", "STUT"};
+static const char* DIR_N[NDIR] = {"FWD", "REV", "PING", "PP2", "RND", "STUT", "DRNK", "SKIP", "CONV"};
 static int songHit(int x, int y, int* kind) {
 	if (y >= SG_Y && y < SG_Y + 14) { *kind = 20; return x / 64; }   // SONG ON, END, ADD, DEL, CLEAR
 	if (y >= SC_Y2 && y < SC_Y2 + 52) { int i = ((y - SC_Y2) / 26) * 8 + x / 40; *kind = 21; return i * 2 + ((y - SC_Y2) % 26 >= 14); }   // an entry: top = pattern, bottom = bars
@@ -973,7 +974,7 @@ static void drawSong(void) {
 		if (here) { int w = 34 * (gSongRep + 1) / bars; rect(x + 2, y + 22, w, 1, C_WHITE); }
 	}
 	if (S->chainN > 16) { char n[8]; mm_itoa(S->chainN - 16, n); char l[16]; mm_str(l, 16, "+", n, " MORE"); text7(250, SC_Y2 + 54, l, C_DIM); }
-	text7(4, SD_Y - 10, "DIR (TAP: FWD REV PING PP2 RND STUT)", C_DIM);
+	text7(4, SD_Y - 10, "DIR (TAP: FWD REV PING PP2 RND STUT DRNK SKIP CONV)", C_DIM);
 	for (int t = 0; t < NTRK; t++) { int x = t * 40 + 1, d = pstep(S->p[t][P_DIR], NDIR); u32 c = TCOL[t];
 		rect(x, SD_Y, 38, 20, d ? mix(C_PANEL, c, 0.35f) : C_PANEL); frame(x, SD_Y, 38, 20, mix(C_LINE, c, 0.6f)); text7C(x + 19, SD_Y + 6, DIR_N[d], d ? C_WHITE : C_TEXT); }
 	static const char* PB[5] = {"1/4", "1/8", "1/16", "1/32", "RANDOM"}; static const float SL[4] = {4, 2, 1, 0.5f};
@@ -1009,7 +1010,7 @@ static void songTouch(int kind, int i, int down, int x) {   // kind 23 / 24 act 
 		else if (e < S->chainN) { if (i & 1) S->chainRep[e] = (u8)((S->chainRep[e] + 1) % 16); else S->chainPat[e] = (u8)((S->chainPat[e] + 1) % NPAT); }
 	}
 	if (kind == 22) { int d = (pstep(S->p[i][P_DIR], NDIR) + 1) % NDIR; S->p[i][P_DIR] = (float)d / (float)(NDIR - 1);
-		toast(S->name[i], d == DIR_REV ? " BACKWARDS" : d == DIR_PING ? " PING-PONG" : d == DIR_PING2 ? " PING-PONG (ENDS TWICE)" : d == DIR_RND ? " RANDOM ORDER" : d == DIR_STUT ? " STUT: HOLD A STEP" : " FORWARD"); }
+		toast(S->name[i], d == DIR_REV ? " BACKWARDS" : d == DIR_PING ? " PING-PONG" : d == DIR_PING2 ? " PING-PONG (ENDS TWICE)" : d == DIR_DRUNK ? " DRUNK WALK" : d == DIR_SKIP ? " ODDS THEN EVENS" : d == DIR_CONV ? " OUTSIDE IN" : d == DIR_RND ? " RANDOM ORDER" : d == DIR_STUT ? " STUT: HOLD A STEP" : " FORWARD"); }
 	gChanged = 1;
 }
 
@@ -1122,7 +1123,7 @@ static void riffGen(void) {
 	for (int i = 0; i < len; i++) {
 		Step* st = &row[i]; Step src = mot[i % M];
 		if (i >= M && mrand() < 0.16f) {   // the repeats: now and then a different note, or a rest / a new hit
-			if (mrand() < 0.5f) src.on ^= 1; else { int deg = (int)(mrand() * (float)(n + 1)); src.note = (u8)engScaleNote(sc, key, 5, deg); }
+			if (mrand() < 0.5f) src.on = src.on ? STEP_OFF : STEP_TRIG; else { int deg = (int)(mrand() * (float)(n + 1)); src.note = (u8)engScaleNote(sc, key, 5, deg); }
 			if (src.on && i > 0 && !row[i - 1].on) src.slide = 0;
 		}
 		mm_set(st, 0, sizeof(*st)); st->on = src.on; st->vel = src.vel ? src.vel : 88; st->ratchet = 1; st->chance = 100; st->note = src.note; st->slide = src.on ? src.slide : 0;
@@ -1140,9 +1141,9 @@ void uiShake(float amt) {   // a sustained shake: the selected track mutates, as
 	int t = gTrk, len = engTrackLen(t); Step* row = gSong.pat[gSong.curPat].s[t];
 	for (int i = 0; i < len; i++) {   // the steps: a few flip, velocities wander, the odd ratchet
 		Step* st = &row[i];
-		if (mrand() < 0.12f * amt) { st->on ^= 1; if (st->on) { if (!st->vel) st->vel = 100; st->ratchet = 1; if (!st->chance) st->chance = 100; } }
+		if (mrand() < 0.12f * amt) { st->on = st->on ? STEP_OFF : STEP_TRIG; if (st->on) { if (!st->vel) st->vel = 100; st->ratchet = 1; if (!st->chance) st->chance = 100; } }
 		if (st->on) { int v = st->vel + (int)((mrand() - 0.5f) * 60.f * amt); st->vel = (u8)(v < 20 ? 20 : v > 127 ? 127 : v);
-			if (mrand() < 0.05f * amt) st->ratchet = (u8)(st->ratchet == 1 ? 2 : 1); }
+			if (mrand() < 0.05f * amt) st->ratchet = (u8)((st->ratchet & 0xF0) | ((st->ratchet & RATCH_CNT) == 1 ? 2 : 1)); }
 	}
 	static const int MP[9] = {P_POS, P_SCAN, P_FM, P_TUNE, P_DECAY, P_SHAPE, P_COLOR, P_NDEC, P_DROP};   // the sound, around where it is
 	for (int k = 0; k < 9; k++) { float sp = MP[k] == P_TUNE ? 0.06f : 0.35f, v = gSong.p[t][MP[k]] + (mrand() - 0.5f) * sp * amt; gSong.p[t][MP[k]] = v < 0 ? 0 : v > 1 ? 1 : v; }
@@ -1234,7 +1235,7 @@ static void closeStep(void);
 static void selectTrack(int t) { gTrk = (t + NTRK) % NTRK; gStepPg = 0; gValOvrT = 0; closeStep(); }
 static float gScrollKeep;
 static void openStep(int i) {
-	Step* s = &gSong.pat[gSong.curPat].s[gTrk][i]; if (!s->on) { s->on = 1; if (!s->vel) s->vel = 100; if (!s->ratchet) s->ratchet = 1; }
+	Step* s = &gSong.pat[gSong.curPat].s[gTrk][i]; if (!s->on) { s->on = 1; if (!s->vel) s->vel = 100; if (!(s->ratchet & RATCH_CNT)) s->ratchet |= 1; }
 	if (gEdit < 0) { gScrollKeep = gPage < NSTRIP ? gScrollT : 0; if (gPage >= NSTRIP) gPage = PG_TONE; gScroll = gScrollT = 0; }   // the strip opens on STEP
 	gEdit = i; gSel = -1; stepToVals(); gChanged = 1;
 }
@@ -1264,7 +1265,7 @@ static void rampTo(int x, int y) {
 	int n = s1 > s0 ? s1 - s0 : s0 - s1, d = s1 >= s0 ? 1 : -1;
 	for (int k = 0; k <= n; k++) {
 		Step* st = &row[s0 + k * d]; float f = n ? (float)k / (float)n : 1.f;
-		st->on = 1; st->vel = (u8)(v0 + (v1 - v0) * f + 0.5f); if (!st->ratchet) st->ratchet = 1; if (!st->chance) st->chance = 100;
+		st->on = 1; st->vel = (u8)(v0 + (v1 - v0) * f + 0.5f); if (!(st->ratchet & RATCH_CNT)) st->ratchet |= 1; if (!st->chance) st->chance = 100;
 	}
 	gRampDir = rise > 0.08f ? 1 : rise < -0.08f ? -1 : 0; gChanged = 1;
 }
@@ -1343,7 +1344,7 @@ static void touchHeld(int x, int y, float dt) {
 	if (gTouchKind == 2 && gVelDrag) {
 		Step* st = &gSong.pat[gSong.curPat].s[gTrk][gTouchIdx]; const Step* was = &gRampWas[gTouchIdx];
 		int v0 = was->on ? was->vel : 100, v = v0 + (gTouchY0 - y) * 3 / 2; v = v < 1 ? 1 : v > 127 ? 127 : v;
-		if (!st->on) { st->on = 1; if (!st->ratchet) st->ratchet = 1; if (!st->chance) st->chance = 100; }
+		if (!st->on) { st->on = 1; if (!(st->ratchet & RATCH_CNT)) st->ratchet |= 1; if (!st->chance) st->chance = 100; }
 		if (st->vel != v) { st->vel = (u8)v; gChanged = 1; char n[8]; mm_itoa(v, n); toast("VELOCITY ", n); }
 	}
 	if (gTouchKind == 2 && gEdit < 0 && !gVelDrag && (gRamp || (dx > 13 || dx < -13))) { gRamp = 1; rampTo(x, y); }
@@ -1359,7 +1360,7 @@ static void touchUp(void) {
 		int i = gTouchIdx;
 		if (i < engTrackLen(gTrk)) {
 			if (gEdit >= 0) { if (i == gEdit) closeStep(); else openStep(i); }
-			else { Step* s = &gSong.pat[gSong.curPat].s[gTrk][i]; s->on ^= 1; if (s->on) { if (!s->vel) s->vel = 100; if (!s->ratchet) s->ratchet = 1; if (!gPlaying) engAudition(gTrk, (float)s->vel / 127.f); } gChanged = 1; }
+			else { Step* s = &gSong.pat[gSong.curPat].s[gTrk][i]; s->on = s->on ? STEP_OFF : STEP_TRIG; if (s->on) { if (!s->vel) s->vel = 100; if (!(s->ratchet & RATCH_CNT)) s->ratchet |= 1; if (!gPlaying) engAudition(gTrk, (float)s->vel / 127.f); } gChanged = 1; }
 		}
 	}
 	else if (gTouchKind == 8) { gScrollDrag = 0; gScrollT = (float)(int)(gScroll + 0.5f); }   // settles on a whole column

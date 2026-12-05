@@ -107,6 +107,13 @@ typedef struct {
 	u8 slide;          // MOL7: 1 = slide into this note from the last one (303 slide: legato + glide)
 	u8 gate;           // MOL8: note-off time (CyDrums' OFF TIM): 0 = the track's GATE; else gate / 4 steps
 } Step;
+enum { STEP_OFF = 0, STEP_TRIG = 1, STEP_LOCK = 2, STEP_KILL = 3 };   // Step.on (MOLC): LOCK = a trigless lock (moves the sounding note), KILL = cuts it
+#define RATCH_CNT 0x0F                       // Step.ratchet: the count (1..8) in the low bits
+#define RATCH_MODE(r) (((r) >> 4) & 7)        // and how the repeats go (RM_*) in bits 4..6
+enum { RM_FLAT, RM_UP, RM_DN, RM_FLAM, NRM };
+#define TUNEQ(o) (((o) >> 1) & 3)             // gSong.opt[OPT_VARIP] bits 1..2: TUNE.Q 0 FREE, 1 SEMI, 2 SCALE
+void engTrackShift(int pat, int trk, int dir);           // rotate the track's steps (and their locks) one step left (-1) or right (+1)
+void engEuclid(int pat, int trk, int pulses, int rot);   // fill the track: pulses spread evenly over its length, rotated
 typedef struct { u8 on, vel; s8 nudge; u8 ratchet, chance, lock[NL]; } Step6;   // MOL6 and older: no note
 typedef struct { u8 on, vel; s8 nudge; u8 ratchet, chance, lock[NL], note, slide; } Step7;   // MOL7: no gate
 typedef struct { Step s[NTRK][NSTEP]; } Pattern;
@@ -118,7 +125,9 @@ typedef struct { u8 trk, step, par, val; } Lock;   // val: 0..255 -> 0..1
 
 // trig conditions live in Step.chance: 0..100 = probability, 101 + COND_* = a condition (plays every time it's true)
 enum { COND_1_2, COND_2_2, COND_1_3, COND_2_3, COND_3_3, COND_1_4, COND_2_4, COND_3_4, COND_4_4, COND_1ST, COND_NOT1ST,
-	COND_FILL, COND_NOTFILL, COND_PRE, COND_NOTPRE, NCOND };
+	COND_FILL, COND_NOTFILL, COND_PRE, COND_NOTPRE,
+	COND_OCT, COND_WT, COND_VEL,   // MOLC chance actions: always plays; half the time up an octave / a random WT position / a random velocity
+	NCOND };
 extern const char* COND_NAMES[NCOND];
 extern volatile int gFill;   // FILL held
 extern volatile float gMeter[NTRK], gMeterL, gMeterR;   // peaks since the UI last read them (it zeroes them)
@@ -176,16 +185,28 @@ typedef struct {
 	// MOLB (added at the end: a MOLA save loads with these 0)
 	float mDrive, mBlend;   // the master bus's parallel drive and its wet / dry blend (0 = bypassed)
 	u8 patReset[NPAT];      // each pattern's master reset: 0 OFF, 1..4 = every 16 / 32 / 48 / 64 master 16ths, all tracks back to step 1
+	// MOLC (after the MOLB tail: a MOLB save loads with these 0)
+	float fxDuck;           // the sidechain duck on the delay and reverb returns (0..1)
+	u8 caExcl;              // tracks L+R CONTROL ALL leaves alone (bit per track)
+	u8 autoFill;            // AUTO FILL: 0 OFF, 1..4 = the last bar of every 2 / 4 / 8 / 16
+	u8 smoothMask;          // MOTION SMOOTH: locks glide to the next locked step (bit per track)
+	u8 groove[NTRK];        // each track's groove table (GROOVE_*)
+	u8 brainMask;           // tracks that follow BRAIN (the pattern's transpose in scale degrees)
+	s8 brainRoot[NPAT];     // each pattern's BRAIN offset, -12..+12 scale degrees
 } Song;
 #define NSESS 16   // session slots
 enum { FX_E1T, FX_E1A, FX_E1B, FX_E1C, FX_E2T, FX_E2A, FX_E2B, FX_E2C, FX_SCD, FX_SCR, FX_MFILT, FX_MRES, FX_INLV, FX_INBUS, FX_MCOMP, FX_INSEND, NFX };   // MOLA: the audio input and the master compressor (0 = off / the glue as before)
 #define FX_MDRV NFX         // MOLB: M.DRV (gSong.mDrive), shown with the FX knobs
 #define FX_MBLD (NFX + 1)   // MOLB: M.BLD (gSong.mBlend)
+#define FX_FXDCK (NFX + 2)  // MOLC: FX.DCK (gSong.fxDuck)
 #define NEFX 23   // OFF, then 22: CHORUS FLANGER PHASER RING CRUSH ISOLATE VINYL WOW COMP AUTOPAN, OVERDRIVE FUZZ EQ DELAY PING PONG LP HP COMB ROOM TREMOLO AUTOWAH DECIMATE
 #define P_BUS P_SEQ8   // each track's output: DIRECT, EFX 1, EFX 2
 #define P_SCK P_SEQ9   // each track's sidechain key: how much it ducks everything else
-enum { DIR_FWD, DIR_REV, DIR_PING, DIR_PING2, DIR_RND, DIR_STUT, NDIR };   // PING2 (MOLB): ping-pong that repeats the ends (16 steps lock to 32)
+enum { DIR_FWD, DIR_REV, DIR_PING, DIR_PING2, DIR_RND, DIR_STUT, DIR_DRUNK, DIR_SKIP, DIR_CONV, NDIR };   // PING2 (MOLB); DRUNK SKIP CONV (MOLC)
 #define NDIR_A 5   // a MOLA song: FWD REV PING RND STUT
+#define NDIR_B 6   // a MOLB song: FWD REV PING PP2 RND STUT
+enum { GROOVE_OFF, GROOVE_MPC54, GROOVE_MPC62, GROOVE_DILLA, GROOVE_DRUNK, GROOVE_PUSH, GROOVE_PULL, NGROOVE };   // MOLC: per-track micro-timing tables
+extern const char* GROOVE_NAMES[NGROOVE];
 enum { OPT_SET, OPT_MIN, OPT_MOUT, OPT_MAP, OPT_CLK, OPT_CLICK, OPT_COUNT, OPT_PORT, OPT_SCALE, OPT_KEY, OPT_OCT, OPT_LEGATO, OPT_EFXRT, OPT_RVLC, OPT_MUTE, OPT_VARIP, NOPT };
 enum { EFXRT_PAR, EFXRT_SER, EFXRT_SER_M, EFXRT_PAR_M, EFXRT_SPLIT, NEFXRT };
 // OPT_PORT: the platform's MIDI connection (0 = off). OPT_SCALE / KEY / OCT: the pads' NOTES mode (OCT 0..9 = -5..+4,
@@ -209,7 +230,9 @@ extern const float TC_GRID[NTC];   // in 16ths
 enum { X_ENS, X_EDEPTH, X_TAPE, X_BITS, X_RATE, X_VTONE, X_VDIFF, X_DTONE, NX };
 
 
-#define SONG_MAGIC 0x4D4F4C42   // "MOLB": master drive, pattern reset, PING2, CLK8 noise (engSongFix converts MOL2 .. MOLA)
+#define SONG_MAGIC 0x4D4F4C43   // "MOLC": FX duck, trigless locks, groove, brain, more play orders (engSongFix converts MOL2 .. MOLB)
+#define SONG_MAGIC_MOLB 0x4D4F4C42   // "MOLB": master drive, pattern reset, PING2, CLK8 noise
+#define SONG_SIZE_MOLC ((int)__builtin_offsetof(Song, fxDuck))   // a MOLB save ends here
 #define SONG_MAGIC_MOLA 0x4D4F4C41   // "MOLA": Sound Structures, the AMP envelope, velocity / pressure mods
 #define SONG_SIZE_MOLB ((int)__builtin_offsetof(Song, mDrive))   // a MOLA save is at least SONG_SIZE_MOLA and ends here
 #define SONG_MAGIC_MOL9 0x4D4F4C39

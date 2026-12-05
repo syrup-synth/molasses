@@ -23,7 +23,7 @@ volatile int gRptFreeN; volatile u32 gRptMask; volatile float gRptG16 = 1.f; vol
 RptHit gRptLog[64]; volatile int gRptW;
 volatile float gRptVel[NTRK] = {0.85f, 0.85f, 0.85f, 0.85f, 0.85f, 0.85f, 0.85f, 0.85f};
 volatile int gOvrPar[NTRK] = {-1, -1, -1, -1, -1, -1, -1, -1}; volatile float gOvrVal[NTRK];
-const char* COND_NAMES[NCOND] = {"1:2", "2:2", "1:3", "2:3", "3:3", "1:4", "2:4", "3:4", "4:4", "1ST", "!1ST", "FILL", "!FILL", "PRE", "!PRE"};
+const char* COND_NAMES[NCOND] = {"1:2", "2:2", "1:3", "2:3", "3:3", "1:4", "2:4", "3:4", "4:4", "1ST", "!1ST", "FILL", "!FILL", "PRE", "!PRE", "OCT?", "WT?", "VEL?"};
 const char* XYT_NAMES[NXYT] = {"POS", "TUNE", "DECAY", "FM", "COLOR", "FILTER", "DRIVE", "SEND", "SMART"};
 static const int XYT_P[NXYT] = {P_POS, P_TUNE, P_DECAY, P_FM, P_COLOR, P_FILTER, P_DRIVE, P_SEND, -1};
 float gTables[NTAB][TFR][TLEN];
@@ -171,7 +171,7 @@ const ParamInfo PINFO[NP] = {
 	{"DEC", "DECAY: how long the sweep takes to fall", 0},
 	{"ACC", "ACCENT: hard hits (velocity 92+) open it further, harder, and stack", 0},
 	{"GLIDE", "GLIDE: how long a SLIDE step takes to get there", 0},
-	{"DIR", "PLAY ORDER: FWD, REV, PING-PONG, PP2 (PING-PONG REPEATING THE ENDS), RANDOM, STUT (HOLD A STEP WHILE IT PLAYS)", NDIR},
+	{"DIR", "PLAY ORDER: FWD, REV, PING-PONG, PP2 (ENDS TWICE), RANDOM, STUT (HOLD A STEP), DRNK (RANDOM WALK), SKIP (ODDS THEN EVENS), CONV (OUTSIDE IN)", NDIR},
 	{"RND.ST", "RANDOM STEP: RANDOM jumps in blocks this long", 16},
 	{"SWING", "SWING for this track (GLOBAL = the FX page's)", 0},
 	{"DICE", "DICE: how likely each hit is to play", 0},
@@ -424,7 +424,7 @@ void engFmtParam(int idx, float v, char* o, int n) {
 	case P_CHOKE: { static const char* C[4] = {"OFF", "A", "B", "C"}; mm_str(o, n, C[pstep(v, 4)], 0, 0); return; }
 	case P_LEN: mm_itoa(pstep(v, NSTEP) + 1, o); return;
 	case P_RATE: mm_str(o, n, RATE_N[pstep(v, NRATE)], 0, 0); return;
-	case P_DIR: { static const char* DN[NDIR] = {"FWD", "REV", "PING", "PP2", "RND", "STUT"}; mm_str(o, n, DN[pstep(v, NDIR)], 0, 0); return; }
+	case P_DIR: { static const char* DN[NDIR] = {"FWD", "REV", "PING", "PP2", "RND", "STUT", "DRNK", "SKIP", "CONV"}; mm_str(o, n, DN[pstep(v, NDIR)], 0, 0); return; }
 	case P_RNDSTP: mm_itoa(pstep(v, 16) + 1, o); return;
 	case P_TSWING: if (v < 0.02f) { mm_str(o, n, "GLOBAL", 0, 0); return; } { int k = mm_itoa(50 + (int)((v - 0.02f) / 0.98f * 25.f + 0.5f), o); o[k++] = '%'; o[k] = 0; } return;
 	case P_DICE: { int k = mm_itoa(25 + (int)(v * 75.f + 0.5f), o); o[k++] = '%'; o[k] = 0; return; }
@@ -741,6 +741,31 @@ int engLockSet(int pat, int trk, int step, int par, float v) {
 	l = &gSong.locks[pat][gSong.nlocks[pat]]; l->trk = (u8)trk; l->step = (u8)step; l->par = (u8)par; l->val = (u8)iv;
 	__sync_synchronize(); gSong.nlocks[pat]++;
 	return 1;
+}
+void engTrackShift(int pat, int trk, int dir) {   // SHF < / >: the steps (and their pool locks) slide round within the track's length
+	if (pat < 0 || pat >= NPAT || trk < 0 || trk >= NTRK) return;
+	int len = engClipLen(pat, trk); if (len < 2 || len > NSTEP) return;
+	Step* row = gSong.pat[pat].s[trk];
+	if (dir < 0) { Step f = row[0]; for (int i = 0; i < len - 1; i++) row[i] = row[i + 1]; row[len - 1] = f; }
+	else { Step l = row[len - 1]; for (int i = len - 1; i > 0; i--) row[i] = row[i - 1]; row[0] = l; }
+	Lock* L = gSong.locks[pat]; int nl = gSong.nlocks[pat] < NLOCK ? gSong.nlocks[pat] : NLOCK;
+	for (int k = 0; k < nl; k++) if (L[k].trk == trk && L[k].step < len) L[k].step = (u8)((L[k].step + (dir < 0 ? len - 1 : 1)) % len);
+	__sync_synchronize();
+}
+void engEuclid(int pat, int trk, int pulses, int rot) {   // EUC: pulses spread as evenly as they go (Bresenham), rotated; the other steps go off
+	if (pat < 0 || pat >= NPAT || trk < 0 || trk >= NTRK) return;
+	int len = engClipLen(pat, trk); if (len < 1 || len > NSTEP) return;
+	pulses = pulses < 0 ? 0 : pulses > len ? len : pulses;
+	rot = ((rot % len) + len) % len;
+	Step* row = gSong.pat[pat].s[trk];
+	for (int i = 0; i < len; i++) {
+		int k = (i + len - rot) % len;
+		int on = pulses > 0 && (k * pulses) % len < pulses;   // the Bresenham line: a hit wherever the count steps up
+		Step* st = &row[i];
+		if (on) { if (st->on != STEP_TRIG) { st->on = STEP_TRIG; if (!st->vel) st->vel = 100; if (!(st->ratchet & RATCH_CNT)) st->ratchet = (u8)((st->ratchet & 0xF0) | 1); if (!st->chance) st->chance = 100; } }
+		else if (st->on == STEP_TRIG) st->on = STEP_OFF;
+	}
+	__sync_synchronize();
 }
 void engLockClear(int pat, int trk, int step, int par) {
 	Lock* L = gSong.locks[pat]; int n = gSong.nlocks[pat], k = 0;
@@ -1557,6 +1582,27 @@ static void voiceCtrl(Voice* v) {
 	if (v->bs.on) bassCtrl(v);
 }
 
+static int gStartAct;   // the chance action that came up for the hit being started (1 OCT, 2 WT)
+static float quantMidi(float m) {   // TUNE.Q: FREE, SEMI (to the semitone), SCALE (to the pads' scale and KEY)
+	int q = TUNEQ(gSong.opt[OPT_VARIP]);
+	if (q == 1) return (float)(int)(m + (m < 0 ? -0.5f : 0.5f));
+	if (q == 2) {
+		int sc = gSong.opt[OPT_SCALE] % NSCALE, key = gSong.opt[OPT_KEY] % 12;
+		const u8* iv = SCALE_IV[sc];
+		float best = m, bd = 1e9f;
+		int base = (int)floorx((double)((m - (float)key) / 12.f)) * 12 + key;
+		for (int o = -12; o <= 12; o += 12) for (int k = 0; k < 13; k++) {
+			float c = (float)(base + o + iv[k]), d = c > m ? c - m : m - c;
+			if (d < bd) { bd = d; best = c; }
+			if (iv[k] == 12) break;
+		}
+		return best;
+	}
+	return m;
+}
+static void voiceKill(int t) {   // a KILL step: what the track plays lets go now (8 ms)
+	for (int k = 0; k < 2; k++) { Voice* v = &gV[t][k]; if (!v->on) continue; if (!v->dying || v->fadeC < coef60(0.008f, 1)) { v->dying = 1; v->fadeC = coef60(0.008f, 1); } v->bs.gate = 1; v->bs.held = 0; }
+}
 static void voiceStart(int t, float vel, const Step* st, int si, int pat) {
 	if (!st && (gSong.opt[OPT_MUTE] & 1) && engSilent(t)) return;   // SND mute mode: pads / MIDI stay silent while muted
 	int cp = (pat >= 0 && pat < NPAT) ? pat : (gSong.curPat % NPAT);
@@ -1609,6 +1655,9 @@ static void voiceStart(int t, float vel, const Step* st, int si, int pat) {
 		if (st->lock[L_DEC]) dec = (float)(st->lock[L_DEC] - 1) / 254.f;
 		if (st->lock[L_FM]) fm = (float)(st->lock[L_FM] - 1) / 254.f;
 	}
+	if (gStartAct == 1) semis += 12.f;   // OCT?: up an octave this time
+	if (gStartAct == 2) pos = (float)(hash2((u32)gClock, (u32)t * 977u + 5u) & 0xFFFF) / 65535.f;   // WT?: somewhere else in the table
+	if (TUNEQ(gSong.opt[OPT_VARIP])) semis = quantMidi(tuneMidi(tune) + semis) - tuneMidi(tune);   // TUNE.Q
 	v->on = 1; v->fade = 1; v->vel = 1.f - P[P_VEL] + P[P_VEL] * vel;
 	v->tabI = pstep(P[P_TABLE], NTAB); v->tab = (const float (*)[TLEN])gTables[v->tabI];
 	v->pos = pos; v->scan = (P[P_SCAN] - 0.5f) * 2.f; v->es = 1; v->sc16 = coef60(tScan(P[P_STIME]), CTRL) ;
@@ -1700,9 +1749,9 @@ static void voiceStart(int t, float vel, const Step* st, int si, int pat) {
 		float rm = RATE_M[pstep(gSong.p[t][P_RATE], NRATE)];
 		if (st && si >= 0) {
 			int len = engClipLen(cp, t); const Step* nx = &gSong.pat[cp].s[t][(si + 1) % len];
-			if (nx->on && nx->slide) gate = (int)(1.04f * rm / stepsPerSample());   // tied into a slide
+			if (nx->on == STEP_TRIG && nx->slide) gate = (int)(1.04f * rm / stepsPerSample());   // tied into a slide
 			else gate = (int)((g ? (float)g * 0.25f : 0.5f) * rm / stepsPerSample());
-			if (g && !(nx->on && nx->slide)) v->offAt = (unsigned)((float)g * 0.25f * rm / stepsPerSample()) + 1;   // GATE: drums let go too
+			if (g && !(nx->on == STEP_TRIG && nx->slide)) v->offAt = (unsigned)((float)g * 0.25f * rm / stepsPerSample()) + 1;   // GATE: drums let go too
 		} else gate = gAudHold[t] ? -1 : (int)(0.18f * SR);
 		Voice* from = gV[t][1].dying && gV[t][1].bs.on ? &gV[t][1] : (Voice*)0;
 		bassStart(v, t, P, (float)(int)(tuneMidi(tune) + 0.5f) + semis, vel, from, slide, gate);
@@ -1722,6 +1771,30 @@ static float gDuckG[CHUNK], gKeyBuf[CHUNK];         // the sidechain: its gain, 
 static int gCurBus, gCurDuck; static float gCurKey, gCurDuckAmt = 1.f;   // the track being run: its BUS, ducked or not, its SC key & receive amount
 
 static float gPkT;   // the loudest sample of the voice being run (for its track's meter)
+static void voiceApplyLocks(int t, const Step* st, int si, int pat) {   // a LOCK step: its locks move the sounding note (no new attack)
+	Voice* v = &gV[t][0];
+	if (!v->on || v->dying) return;
+	int cp = (pat >= 0 && pat < NPAT) ? pat : (gSong.curPat % NPAT);
+	float Pl[NP]; u8 has[NP]; mm_set(has, 0, sizeof(has));
+	for (int k = 0; k < NP; k++) Pl[k] = gSong.p[t][k];
+	if (si >= 0) { const Lock* L = gSong.locks[cp]; int nl = gSong.nlocks[cp];
+		for (int k = 0; k < nl && k < NLOCK; k++) if (L[k].trk == t && L[k].step == si && L[k].par < NP) { Pl[L[k].par] = (float)L[k].val / 255.f; has[L[k].par] = 1; } }
+	if (st->lock[L_POS]) { Pl[P_POS] = (float)(st->lock[L_POS] - 1) / 254.f; has[P_POS] = 1; }
+	if (st->lock[L_TUNE]) { Pl[P_TUNE] = (float)(st->lock[L_TUNE] - 1) / 254.f; has[P_TUNE] = 1; }
+	if (has[P_POS]) v->pos = Pl[P_POS];
+	if (has[P_TUNE] || st->note) {   // the pitch moves (through TUNE.Q, and it holds on the tail)
+		int tr = Pl[P_TRINIT] > 0.5f ? (pstep(Pl[P_TRANSP], 49) - 24) : 0;
+		float m = tuneMidi(Pl[P_TUNE]) + (st->note ? (float)(st->note - 60) : 0) + (float)tr;
+		if (TUNEQ(gSong.opt[OPT_VARIP])) m = quantMidi(m);
+		v->base = tuneHz(m); v->keyNote = m - 60.f;
+	}
+	if (has[P_FCUT]) v->fcut = Pl[P_FCUT];
+	if (has[P_FRES]) v->fres = Pl[P_FRES];
+	if (has[P_DRIVE]) v->drvB = Pl[P_DRIVE];
+	for (int k = 0; k < 8; k++) if (has[P_M1 + k]) v->macB[k] = Pl[P_M1 + k];
+	v->clrT = (pstep(gSong.p[t][P_CLR], 2) ^ ((st->gate & STEP_CLR) ? 1 : 0)) ? 1.f : 0.f;
+	voiceCtrl(v);
+}
 static void voiceRun(Voice* v, int off, int n) {
 	int needNz = v->stt || v->lN > 0 || v->lC > 0 || v->lT > 0;
 	int needB = !v->stt && (v->lB > 0 || v->fm > 0 || v->fm2 > 0 || v->fmMod != 0);
@@ -2189,13 +2262,13 @@ static void efxRun(Efx* e, int type, float A, float B, float C, float* L, float*
 void engFxName(int i, char* o) {
 	static const char* N[NFX] = {"EFX 1", "", "", "", "EFX 2", "", "", "", "DUCK", "REL", "FILT", "RES", "INPUT", "IN BUS", "COMP", "IN SND"};
 	if (i == FX_E1A || i == FX_E1B || i == FX_E1C || i == FX_E2A || i == FX_E2B || i == FX_E2C) { int slot = i >= FX_E2T, k = i - (slot ? FX_E2A : FX_E1A); mm_str(o, 8, EFX_K[pstep(gSong.fx[slot ? FX_E2T : FX_E1T], NEFX)][k], 0, 0); return; }
-	mm_str(o, 8, i < NFX ? N[i] : i == FX_MDRV ? "M.DRV" : i == FX_MBLD ? "M.BLD" : "", 0, 0);
+	mm_str(o, 8, i < NFX ? N[i] : i == FX_MDRV ? "M.DRV" : i == FX_MBLD ? "M.BLD" : i == FX_FXDCK ? "FX.DCK" : "", 0, 0);
 }
 void engFmtFx(int i, float v, char* o) {
 	if (i == FX_E1T || i == FX_E2T) { static const char* SH[NEFX] = {"OFF", "CHRUS", "FLANG", "PHASE", "RING", "CRUSH", "ISOL", "VINYL", "WOW", "COMP", "PAN", "DRIVE", "FUZZ", "EQ", "DELAY", "PING", "LP", "HP", "COMB", "ROOM", "TREM", "WAH", "DECIM"}; mm_str(o, 12, SH[pstep(v, NEFX)], 0, 0); return; }
 	if (i == FX_SCD) { int d = (int)(v * 24.f + 0.5f), k = 0; if (d) o[k++] = '-'; k += mm_itoa(d, o + k); o[k++] = 'D'; o[k++] = 'B'; o[k] = 0; return; }
 	if (i == FX_SCR) { fmtMs(0.03f + v * v * 0.8f, o); return; }
-	if (i == FX_MDRV || i == FX_MBLD) { if (v < 0.005f) { mm_str(o, 12, "OFF", 0, 0); return; } fmtPct(v, o); return; }
+	if (i == FX_MDRV || i == FX_MBLD || i == FX_FXDCK) { if (v < 0.005f) { mm_str(o, 12, "OFF", 0, 0); return; } fmtPct(v, o); return; }
 	if (i == FX_INLV || i == FX_INSEND) { if (v < 0.005f) { mm_str(o, 12, "OFF", 0, 0); return; } fmtPct(v, o); return; }
 	if (i == FX_INBUS) { static const char* B[6] = {"DRY", "EFX 1", "EFX 2", "DRY 12", "E1 12", "E2 12"}; mm_str(o, 12, B[pstep(v, 6)], 0, 0); return; }
 	if (i == FX_MCOMP) { if (v < 0.01f) { mm_str(o, 12, "GLUE", 0, 0); return; } fmtPct(v, o); return; }
@@ -2452,6 +2525,7 @@ static void fxRun(float* l, float* r, int n, float sps) {
 			float dry = fabsf_(l[i]) + fabsf_(r[i]);
 			gDuck = dry > gDuck ? dry + (gDuck - dry) * att : dry + (gDuck - dry) * rel;
 			float dk = 1.f / (1.f + gDuck * 0.6f);
+			if (gSong.fxDuck > 0.005f) dk *= 1.f + (gDuckG[i] - 1.f) * gSong.fxDuck;   // FX.DCK: the sidechain keys duck the returns too
 			l[i] += (dL * dly + oL * 1.4f * verb) * dk; r[i] += (dR * dly + oR * 1.4f * verb) * dk;
 		}
 	}
@@ -2519,7 +2593,7 @@ static void fxMaster(float* l, float* r, int n) {
 }
 
 // ---------------------------------------------------------------- clock and sequencer
-typedef struct { int off, t, si, pat; float vel; const Step* st; double at; } Ev;
+typedef struct { int off, t, si, pat, act; float vel; const Step* st; double at; } Ev;   // act: a chance action that came up (1 OCT, 2 WT)
 
 static float stepsPerSample(void) { float v = (gSong.opt[OPT_VARIP] & 1) ? 1.f : gVari; v = v < 0.5f ? 0.5f : v > 2.f ? 2.f : v; return engBpm() * v * 4.f / 60.f / SR; }   // TAPE: tapeOut speeds the clock
 
@@ -2576,6 +2650,7 @@ static int stepPlays(int t, long j, int len, const Pattern* pat, int depth) {
 			if (p->on && p->chance != 100) { r = stepPlays(t, k, len, pat, depth + 1); break; }
 		}
 		return c == COND_PRE ? r : !r; }
+	case COND_OCT: case COND_WT: case COND_VEL: return 1;   // chance actions: the step plays; the roll picks the action
 	}
 	return 1;
 }
@@ -2620,16 +2695,28 @@ static int gatherEvents2(double from, double p0, double p1, float sps16, Ev* ev,
 			double tm = (double)j * rm + ((j & 1) ? swing * rm : 0) + (double)st->nudge * (1.0 - (double)qt) / 133.3 * rm;
 			float dr = gSong.p[t][P_DRIFT];
 			if (dr > 0.01f) { u32 h = hash2((u32)t * 7919u + 17u, (u32)j ^ (gRunSeed << 20)); tm += ((double)(h & 0xFFFF) / 65535.0 - 0.5) * 0.5 * dr * rm; }   // DRIFT: timing
-			int R = st->ratchet < 1 ? 1 : st->ratchet > 8 ? 8 : st->ratchet;
+			int trig = st->on == STEP_TRIG, rc = st->ratchet & RATCH_CNT, rmode = RATCH_MODE(st->ratchet);
+			int R = !trig ? 1 : rc < 1 ? 1 : rc > 8 ? 8 : rc;   // a LOCK / KILL step happens once
+			int act = 0; float actVel = -1.f;
+			if (trig && st->chance >= 101 + COND_OCT && st->chance <= 101 + COND_VEL) {   // a chance action: a fair, repeatable coin
+				u32 h = hash2((u32)j * 2246822519u + 7u, (u32)t * 3266489917u ^ gRunSeed);
+				if (h & 0x10000u) { int c = st->chance - 101; if (c == COND_OCT) act = 1; else if (c == COND_WT) act = 2; else actVel = 0.35f + 0.65f * (float)(h & 0xFFFF) / 65535.f; }
+			}
+			if (trig && rmode == RM_FLAM && R >= 1) {   // FLAM: a grace hit 22 ms before, softer
+				double e = tm - 0.022 * (double)SR * (double)sps16; if (e < 0) e = 0;
+				if (e >= from && e < p1 && (st->chance == 100 || stepPlays(t, relJ, len, pat, 0)) && diceOk(t, j) && !engSilent(t) && ne < maxEv) {
+					ev[ne].off = (int)floorx((e - p0) / sps16 + 0.5); ev[ne].t = t; ev[ne].vel = (actVel >= 0 ? actVel : (float)st->vel / 127.f) * 0.55f; ev[ne].st = st; ev[ne].at = e; ev[ne].si = si; ev[ne].pat = cp; ev[ne].act = act; ne++; }
+			}
 			for (int r = 0; r < R; r++) {
 				double e = tm + (double)r * rm / R;
 				if (e < from || e >= p1) continue;
 				if (st->chance != 100 && !stepPlays(t, relJ, len, pat, 0)) break;
 				if (!r && !diceOk(t, j)) break;
-				if (engSilent(t)) continue;
-				float vel = (float)st->vel / 127.f * (r ? 0.85f : 1.f);
+				if (engSilent(t) && trig) continue;
+				float v0 = actVel >= 0 ? actVel : (float)st->vel / 127.f, f = R > 1 ? (float)r / (float)(R - 1) : 0.f;
+				float vel = rmode == RM_UP && R > 1 ? v0 * (0.35f + 0.65f * f) : rmode == RM_DN && R > 1 ? v0 * (1.f - 0.7f * f) : v0 * (r && rmode != RM_FLAM ? 0.85f : 1.f);
 				if (dr > 0.01f) { u32 hv = hash2((u32)t * 4999u + (u32)r * 131u + 97u, (u32)j ^ (gRunSeed << 20)); vel = clampf(vel + ((float)(hv & 0xFFFF) / 65535.f - 0.5f) * 0.55f * dr, 0.08f, 1.f); }   // DRIFT: velocity
-				if (ne < maxEv) { ev[ne].off = (int)floorx((e - p0) / sps16 + 0.5); ev[ne].t = t; ev[ne].vel = vel; ev[ne].st = st; ev[ne].at = e; ev[ne].si = si; ev[ne].pat = cp; ne++; }
+				if (ne < maxEv) { ev[ne].off = (int)floorx((e - p0) / sps16 + 0.5); ev[ne].t = t; ev[ne].vel = vel; ev[ne].st = st; ev[ne].at = e; ev[ne].si = si; ev[ne].pat = cp; ev[ne].act = act; ne++; }
 			}
 		}
 	}
@@ -2640,7 +2727,7 @@ static int gatherEvents2(double from, double p0, double p1, float sps16, Ev* ev,
 		for (long k = k0; (double)k * g < p1; k++) {
 			double e = (double)k * g;
 			if (engSilent(t)) continue;
-			if (ne < maxEv) { ev[ne].off = (int)floorx((e - p0) / sps16 + 0.5); ev[ne].t = t; ev[ne].vel = gRptVel[t]; ev[ne].st = 0; ev[ne].at = e; ev[ne].si = -1; ev[ne].pat = engActivePat(t); ne++;
+			if (ne < maxEv) { ev[ne].off = (int)floorx((e - p0) / sps16 + 0.5); ev[ne].t = t; ev[ne].vel = gRptVel[t]; ev[ne].st = 0; ev[ne].at = e; ev[ne].si = -1; ev[ne].pat = engActivePat(t); ev[ne].act = 0; ne++;
 				RptHit* h = &gRptLog[gRptW & 63]; h->t = t; h->at = e; __sync_synchronize(); gRptW++; }
 		}
 	}
@@ -2946,7 +3033,7 @@ static void renderChunk(float* l, float* r, int n) {
 					gCurDuck = anyKey && dep > 0.005f;
 					if (gCurDuck) { float rel = sexp(-1.f / ((0.03f + gSong.fx[FX_SCR] * gSong.fx[FX_SCR] * 0.8f) * SR));
 						for (int i = at; i < upto; i++) { float k = gKeyBuf[i]; gScEnv = k > gScEnv ? k : gScEnv * rel; float tg = gScEnv * 1.6f; tg = tg > 1 ? 1 : tg; gDuckG[i] = 1.f - dep * 0.94f * tg; } gScGR = gDuckG[upto - 1]; }
-					else { for (int i = at; i < upto; i++) gScEnv *= 0.999f; gScGR = 1.f; }
+					else { for (int i = at; i < upto; i++) { gScEnv *= 0.999f; gDuckG[i] = 1.f; } gScGR = 1.f; }   // (FX.DCK reads it too)
 				}
 				for (int t = 0; t < NTRK; t++) {
 					float key = gSong.p[t][P_SCK]; int isKey = key > 0.01f; if (isKey) anyKey = 1;
@@ -2965,8 +3052,15 @@ static void renderChunk(float* l, float* r, int n) {
 #ifdef MOL_TEST
 			if (gHitN < 256) { gHitVel[gHitN] = ev[e].vel; gHitLog[gHitN++] = (long)gClock + at; }
 #endif
-			voiceStart(ev[e].t, ev[e].vel, ev[e].st, ev[e].si, ev[e].pat);
-			if (ev[e].st) midiOutHit(ev[e].t, ev[e].vel, at, ev[e].st);
+			const Step* es = ev[e].st;
+			if (es && es->on == STEP_LOCK) voiceApplyLocks(ev[e].t, es, ev[e].si, ev[e].pat);   // trigless: no new note, no MIDI
+			else if (es && es->on == STEP_KILL) voiceKill(ev[e].t);
+			else {
+				gStartAct = ev[e].act;
+				voiceStart(ev[e].t, ev[e].vel, es, ev[e].si, ev[e].pat);
+				gStartAct = 0;
+				if (es) midiOutHit(ev[e].t, ev[e].vel, at, es);
+			}
 		}
 	}
 	if (gPlaying && gSong.opt[OPT_CLK] == 1) {   // MIDI clock out: 24 a beat
@@ -3640,9 +3734,10 @@ void engInit(float sampleRate) {
 int engSongValid(const void* buf, int len) {   // a save engSongFix can bring up to date (older ones are shorter)
 	if (len < 4) return 0;
 	u32 m = *(const u32*)buf;
-	return ((m == SONG_MAGIC || m == SONG_MAGIC_MOLA) && len >= SONG_SIZE_MOLA) || (m == SONG_MAGIC_MOL9 && len >= SONG_SIZE_MOL9) || (m == SONG_MAGIC_MOL8 && len >= SONG_SIZE_MOL8) || (m == SONG_MAGIC_MOL7 && len >= SONG_SIZE_MOL7)
+	return ((m == SONG_MAGIC || m == SONG_MAGIC_MOLB || m == SONG_MAGIC_MOLA) && len >= SONG_SIZE_MOLA) || (m == SONG_MAGIC_MOL9 && len >= SONG_SIZE_MOL9) || (m == SONG_MAGIC_MOL8 && len >= SONG_SIZE_MOL8) || (m == SONG_MAGIC_MOL7 && len >= SONG_SIZE_MOL7)
 		|| (m == SONG_MAGIC_MOL6 && len >= SONG_SIZE_MOL6A) || ((m == SONG_MAGIC_OLD || m == SONG_MAGIC_MOL3) && len >= SONG_SIZE_MOL3) || (m == SONG_MAGIC_MOL4 && len >= SONG_SIZE_MOL4) || (m == SONG_MAGIC_MOL5 && len >= SONG_SIZE_MOL5);
 }
+static void molcTailOff(Song* s) { s->fxDuck = 0; s->caExcl = 0; s->autoFill = 0; s->smoothMask = 0; mm_set(s->groove, 0, sizeof(s->groove)); s->brainMask = 0; mm_set(s->brainRoot, 0, sizeof(s->brainRoot)); }
 static void legacyP(float* p) {   // one track's knobs from before MOLB: DIR gained PP2 (after PING), N.TYPE gained CLK8 (at the end)
 	static const int DMAP[NDIR_A] = {DIR_FWD, DIR_REV, DIR_PING, DIR_RND, DIR_STUT};
 	p[P_DIR] = (float)DMAP[pstep(p[P_DIR], NDIR_A)] / (float)(NDIR - 1);
@@ -3653,7 +3748,11 @@ static void legacyLock(Lock* L) {   // a lock on N.TYPE from before MOLB (DIR ca
 }
 void engSongFix(void) {   // a song just loaded: bring an older one up to date, fill in what's missing
 	u32 m0 = gSong.magic;
-	if (m0 == SONG_MAGIC_MOLA) { gSong.magic = SONG_MAGIC; gSong.mDrive = 0; gSong.mBlend = 0; mm_set(gSong.patReset, 0, sizeof(gSong.patReset)); }   // MOLA: the MOLB tail starts off
+	if (m0 == SONG_MAGIC_MOLA) { gSong.magic = SONG_MAGIC; gSong.mDrive = 0; gSong.mBlend = 0; mm_set(gSong.patReset, 0, sizeof(gSong.patReset)); molcTailOff(&gSong); }   // MOLA: the MOLB and MOLC tails start off
+	if (m0 == SONG_MAGIC_MOLB) {   // MOLB: the MOLC tail starts off; DIR keeps its place (3 orders added at the end)
+		gSong.magic = SONG_MAGIC; molcTailOff(&gSong);
+		for (int t = 0; t < NTRK; t++) gSong.p[t][P_DIR] = (float)pstep(gSong.p[t][P_DIR], NDIR_B) / (float)(NDIR - 1);
+	}
 	if (gSong.magic == SONG_MAGIC_OLD || gSong.magic == SONG_MAGIC_MOL3 || gSong.magic == SONG_MAGIC_MOL4 || gSong.magic == SONG_MAGIC_MOL5) {
 		static Song5 o; mm_cpy(&o, &gSong, sizeof(o));   // the old layout (four rows of knobs), brought up to MOL5, then widened
 		if (o.magic == SONG_MAGIC_OLD) {   // MOL2: N.MODE had 5 positions (LP BP HP GB GB7); now 7
@@ -3695,14 +3794,17 @@ void engSongFix(void) {   // a song just loaded: bring an older one up to date, 
 	if (gSong.opt[OPT_SCALE] >= NSCALE) gSong.opt[OPT_SCALE] = 0;
 	if (gSong.tc >= NTC || (gSong.tc == 0 && gSong.tcStrength == 0)) { gSong.tc = TC_16; gSong.tcStrength = 100;   // a MOL5 save from before TC
 	}
-	if (m0 != SONG_MAGIC && gSong.magic == SONG_MAGIC) {   // converted from MOLA or older: DIR and N.TYPE to their MOLB positions
+	if (m0 != SONG_MAGIC && m0 != SONG_MAGIC_MOLB && gSong.magic == SONG_MAGIC) {   // converted from MOLA or older: DIR and N.TYPE to their new positions
 		for (int t = 0; t < NTRK; t++) legacyP(gSong.p[t]);
 		for (int pt = 0; pt < NPAT; pt++) for (int k = 0; k < gSong.nlocks[pt] && k < NLOCK; k++) legacyLock(&gSong.locks[pt][k]);
 	}
 	if (gSong.magic != SONG_MAGIC) engSongDefault(&gSong);
 	if (!(gSong.mDrive >= 0.f && gSong.mDrive <= 1.f)) gSong.mDrive = 0;   // a damaged file (or NaN)
 	if (!(gSong.mBlend >= 0.f && gSong.mBlend <= 1.f)) gSong.mBlend = 0;
-	for (int pt = 0; pt < NPAT; pt++) if (gSong.patReset[pt] > 4) gSong.patReset[pt] = 0;
+	for (int pt = 0; pt < NPAT; pt++) { if (gSong.patReset[pt] > 4) gSong.patReset[pt] = 0; if (gSong.brainRoot[pt] < -12 || gSong.brainRoot[pt] > 12) gSong.brainRoot[pt] = 0; }
+	if (!(gSong.fxDuck >= 0.f && gSong.fxDuck <= 1.f)) gSong.fxDuck = 0;
+	if (gSong.autoFill > 4) gSong.autoFill = 0;
+	for (int t = 0; t < NTRK; t++) if (gSong.groove[t] >= NGROOVE) gSong.groove[t] = 0;
 	for (int t = 0; t < NTRK; t++) {
 		if (gSong.p[t][P_TRINIT] < 0.5f) { gSong.p[t][P_TRANSP] = 0.5f; gSong.p[t][P_TRINIT] = 1.f; }
 		if (gSong.p[t][P_MDEST2] < 0.01f && gSong.p[t][P_MAMT2] < 0.001f) gSong.p[t][P_MAMT2] = 0.5f;
@@ -3784,7 +3886,7 @@ static int libIsSeqOrPatPar(int p) {
 static void libInitHdr(LibHdr* h, int kind, const char* name, int tag) {
 	mm_set(h, 0, sizeof(*h));
 	h->magic = LIB_MAGIC[kind];
-	h->ver = 2;   // 2 = MOLB knob positions (N.TYPE has CLK8); 1 still loads
+	h->ver = 3;   // 3 = MOLC knob positions (DIR has 9); 2 = MOLB (N.TYPE has CLK8); 1 and 2 still load
 	h->tag = (u8)(kind == LIB_PATCH && tag >= 0 && tag < NPTAG ? tag : 0);
 	if (name && name[0]) mm_str(h->name, 16, name, 0, 0);
 }
@@ -3793,7 +3895,7 @@ int engLibPeek(int kind, const void* buf, int len, char* name16, int* tagOut) {
 	if (kind < 0 || kind >= NLIB || !buf || len < (int)sizeof(LibHdr)) return 0;
 	LibHdr h;
 	mm_cpy(&h, buf, sizeof(h));
-	if (h.magic != LIB_MAGIC[kind] || h.ver < 1 || h.ver > 2) return 0;
+	if (h.magic != LIB_MAGIC[kind] || h.ver < 1 || h.ver > 3) return 0;
 	h.name[15] = 0;
 	if (name16) mm_str(name16, 16, h.name, 0, 0);
 	if (tagOut) *tagOut = h.tag < NPTAG ? (int)h.tag : 0;
@@ -3876,7 +3978,7 @@ int engLibApply(int kind, int idx, const void* buf, int len) {
 		if (idx < 0 || idx >= NTRK || len < (int)sizeof(LibPatch)) return 0;
 		LibPatch d;
 		mm_cpy(&d, buf, sizeof(d));
-		if (d.h.magic != LIB_MAGIC[LIB_PATCH] || d.h.ver < 1 || d.h.ver > 2) return 0;
+		if (d.h.magic != LIB_MAGIC[LIB_PATCH] || d.h.ver < 1 || d.h.ver > 3) return 0;
 		for (int p = 0; p < NP; p++) {
 			if (!libIsSeqOrPatPar(p)) gSong.p[idx][p] = clampf(d.p[p], 0.f, 1.f);
 		}
@@ -3891,7 +3993,7 @@ int engLibApply(int kind, int idx, const void* buf, int len) {
 		if (len < (int)sizeof(LibKit)) return 0;
 		static LibKit d;
 		mm_cpy(&d, buf, sizeof(d));
-		if (d.h.magic != LIB_MAGIC[LIB_KIT] || d.h.ver < 1 || d.h.ver > 2) return 0;
+		if (d.h.magic != LIB_MAGIC[LIB_KIT] || d.h.ver < 1 || d.h.ver > 3) return 0;
 		for (int t = 0; t < NTRK; t++) {
 			for (int p = 0; p < NP; p++) {
 				if (!libIsSeqOrPatPar(p)) gSong.p[t][p] = clampf(d.p[t][p], 0.f, 1.f);
@@ -3908,13 +4010,14 @@ int engLibApply(int kind, int idx, const void* buf, int len) {
 		if (idx < 0 || idx >= NPAT || len < (int)sizeof(LibPat)) return 0;
 		static LibPat d;
 		mm_cpy(&d, buf, sizeof(d));
-		if (d.h.magic != LIB_MAGIC[LIB_PAT] || d.h.ver < 1 || d.h.ver > 2) return 0;
+		if (d.h.magic != LIB_MAGIC[LIB_PAT] || d.h.ver < 1 || d.h.ver > 3) return 0;
 		mm_cpy(&gSong.pat[idx], &d.pat, sizeof(Pattern));
 		gSong.patMute[idx] = d.patMute;
 		engSetPatVol(idx, d.patVol);
 		for (int t = 0; t < NTRK; t++) {
 			for (int k = 0; k < 11; k++) gSong.p[t][LIB_SEQ_PARS[k]] = clampf(d.seqP[t][k], 0.f, 1.f);
 			if (d.h.ver < 2) { static const int DM[NDIR_A] = {DIR_FWD, DIR_REV, DIR_PING, DIR_RND, DIR_STUT}; gSong.p[t][P_DIR] = (float)DM[pstep(gSong.p[t][P_DIR], NDIR_A)] / (float)(NDIR - 1); }   // a MOLA-era pattern
+			else if (d.h.ver == 2) gSong.p[t][P_DIR] = (float)pstep(gSong.p[t][P_DIR], NDIR_B) / (float)(NDIR - 1);   // a MOLB-era pattern
 			if (gSong.p[t][P_TRINIT] < 0.5f) {
 				gSong.p[t][P_TRANSP] = 0.5f;
 				gSong.p[t][P_TRINIT] = 1.f;
@@ -3937,7 +4040,7 @@ int engLibApply(int kind, int idx, const void* buf, int len) {
 		if (len < (int)sizeof(LibEfx)) return 0;
 		LibEfx d;
 		mm_cpy(&d, buf, sizeof(d));
-		if (d.h.magic != LIB_MAGIC[LIB_EFX] || d.h.ver < 1 || d.h.ver > 2) return 0;
+		if (d.h.magic != LIB_MAGIC[LIB_EFX] || d.h.ver < 1 || d.h.ver > 3) return 0;
 		for (int i = 0; i < NFX; i++) gSong.fx[i] = clampf(d.fx[i], 0.f, 1.f);
 		for (int i = 0; i < NX; i++) gSong.x[i] = clampf(d.x[i], 0.f, 1.f);
 		gSong.fxSet = 1;
@@ -3950,7 +4053,7 @@ int engLibApply(int kind, int idx, const void* buf, int len) {
 		gSong.opt[OPT_RVLC] = d.rvlc <= 100 ? d.rvlc : 100;
 		if (d.rvMute & 1u) gSong.opt[OPT_MUTE] |= 2u;
 		else gSong.opt[OPT_MUTE] &= (u8)~2u;
-		gSong.opt[OPT_VARIP] = (u8)(d.varip & 1u);
+		gSong.opt[OPT_VARIP] = (u8)((gSong.opt[OPT_VARIP] & ~1u) | (d.varip & 1u));   // (bits 1..2: TUNE.Q stays)
 		for (int t = 0; t < NTRK; t++) {
 			gSong.p[t][P_SEND] = clampf(d.send[t], 0.f, 1.f);
 			gSong.p[t][P_BUS] = clampf(d.bus[t], 0.f, 1.f);

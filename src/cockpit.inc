@@ -43,6 +43,7 @@ enum {
 	A_RSM1, A_RSM2, A_RSM3, A_RSM4,
 	A_SD1, A_SD2, A_SD3, A_SD4,
 	A_CPYPG, A_SWPTK,
+	A_SHFL, A_SHFR, A_EUCM, A_EUCP, A_EUCR,
 	NACT
 };
 static const char* ACT_N[NACT] = {
@@ -51,7 +52,8 @@ static const char* ACT_N[NACT] = {
 	"RIFF", "LEN x2", "LEN /2", "CLR LCK",
 	"RSM 1", "RSM 2", "RSM 3", "RSM 4",
 	"SD 1", "SD 2", "SD 3", "SD 4",
-	"CPY PG", "SWP TK"
+	"CPY PG", "SWP TK",
+	"SHF <", "SHF >", "EUC -", "EUC +", "EUC R"
 };
 static const char* ACT_H[NACT] = {
 	"MUTATE: SHAKE UP THE TRACK'S STEPS AND SOUND", "MARK: REMEMBER EVERY PARAMETER AS IT IS", "RELOAD: BACK TO THE MARK",
@@ -59,9 +61,12 @@ static const char* ACT_H[NACT] = {
 	"RIFF: GENERATE A 303 BASSLINE ON THIS TRACK", "DOUBLE LENGTH: COPIES STEPS + LOCKS UP TO 128", "HALVE TRACK LENGTH (STEPS STAY)", "CLEAR ALL P-LOCKS ON THIS TRACK",
 	"RESAMPLE LIVE OUTPUT (1 S) INTO USER 1", "RESAMPLE LIVE OUTPUT (1 S) INTO USER 2", "RESAMPLE LIVE OUTPUT (1 S) INTO USER 3", "RESAMPLE LIVE OUTPUT (1 S) INTO USER 4",
 	"LOAD SD .WAV INTO USER 1", "LOAD SD .WAV INTO USER 2", "LOAD SD .WAV INTO USER 3", "LOAD SD .WAV INTO USER 4",
-	"COPY CURRENT 16-STEP PAGE + LOCKS TO NEXT PAGE", "SWAP ACTIVE TRACK WITH NEXT TRACK (SEL+L: UNDO)"
+	"COPY CURRENT 16-STEP PAGE + LOCKS TO NEXT PAGE", "SWAP ACTIVE TRACK WITH NEXT TRACK (SEL+L: UNDO)",
+	"SHIFT THE TRACK ONE STEP LEFT (LOCKS GO WITH IT)", "SHIFT THE TRACK ONE STEP RIGHT (LOCKS GO WITH IT)",
+	"EUCLID: ONE PULSE FEWER, SPREAD EVENLY", "EUCLID: ONE PULSE MORE, SPREAD EVENLY", "EUCLID: ROTATE THE PATTERN ONE STEP"
 };
 #define OPT_RVMUTE 200   // virtual option id -> bit 1 of gSong.opt[OPT_MUTE] (PRE vs POST reverb mute)
+#define OPT_TUNEQ 201    // virtual option id -> bits 1..2 of gSong.opt[OPT_VARIP]: TUNE.Q FREE / SEMI / SCALE
 
 typedef struct {
 	const char* lbl;   // override label (0 = use engine/slot name)
@@ -235,10 +240,10 @@ static const UiSub SUB_MSTR[] = {
 		{"LEN.ALL", DOM_PERF, 1, UI_FADER}, {"MUTE.B", DOM_PERF, 2, UI_BTN},
 		{"M.MODE", DOM_OPT, OPT_MUTE, UI_BTN}, {"VARI.P", DOM_OPT, OPT_VARIP, UI_BTN}
 	}},
-	{"BUS", "MASTER BUS: COMP, PARALLEL DRIVE + BLEND, SIDECHAIN", VW_SLOTS, 5, {
+	{"BUS", "MASTER BUS: COMP, PARALLEL DRIVE + BLEND, SIDECHAIN, FX DUCK", VW_SLOTS, 6, {
 		{0, DOM_FX, FX_MCOMP, UI_FADER}, {0, DOM_FX, FX_MDRV, UI_FADER},
 		{0, DOM_FX, FX_MBLD, UI_FADER}, {0, DOM_FX, FX_SCD, UI_FADER},
-		{0, DOM_FX, FX_SCR, UI_FADER}
+		{0, DOM_FX, FX_SCR, UI_FADER}, {0, DOM_FX, FX_FXDCK, UI_FADER}
 	}}
 };
 static const UiSub SUB_COLOR[] = {
@@ -275,6 +280,12 @@ static const UiSub SUB_GROOV[] = {
 		{0, DOM_ACT, A_CPYPG, UI_BTN}, {0, DOM_ACT, A_SWPTK, UI_BTN},
 		{0, DOM_ACT, A_CLRLK, UI_BTN}, {0, DOM_ACT, A_RIFF, UI_BTN},
 		{0, DOM_ACT, A_MUTATE, UI_BTN}, {0, DOM_ACT, A_RELOAD, UI_BTN}
+	}},
+	{"GEN", "SHIFT, EUCLID, RIFF, MUTATE, CLEAR LOCKS", VW_SLOTS, 8, {
+		{0, DOM_ACT, A_SHFL, UI_BTN}, {0, DOM_ACT, A_SHFR, UI_BTN},
+		{0, DOM_ACT, A_EUCM, UI_BTN}, {0, DOM_ACT, A_EUCP, UI_BTN},
+		{0, DOM_ACT, A_EUCR, UI_BTN}, {0, DOM_ACT, A_RIFF, UI_BTN},
+		{0, DOM_ACT, A_MUTATE, UI_BTN}, {0, DOM_ACT, A_CLRLK, UI_BTN}
 	}}
 };
 static const UiSub SUB_TRKS[] = {
@@ -320,9 +331,9 @@ static const UiSub SUB_CFG[] = {
 		{0, DOM_LINK, 4, UI_BTN}, {0, DOM_LINK, 5, UI_BTN},
 		{0, DOM_LINK, 6, UI_BTN}, {"M.NOTE", DOM_TRK, P_MNOTE, UI_HBAR}
 	}},
-	{"TAP", "TAP: HIT THE CONSOLE OR THE MIC = A HIT AT THAT VELOCITY", VW_SLOTS, 3, {
+	{"TAP", "TAP: HIT THE CONSOLE OR THE MIC = A HIT AT THAT VELOCITY; TUNE.Q", VW_SLOTS, 4, {
 		{0, DOM_PERF, 9, UI_BTN}, {0, DOM_PERF, 10, UI_FADER},
-		{0, DOM_PERF, 11, UI_BTN}
+		{0, DOM_PERF, 11, UI_BTN}, {"TUNE.Q", DOM_OPT, OPT_TUNEQ, UI_BTN}
 	}}
 };
 
@@ -344,7 +355,7 @@ static const UiSection WGRID[WROWS][WCOLS] = {
 	{
 		{"STEPS", "STP", 1, SUB_STEPS},
 		{"LOCKS", "LCK", 2, SUB_LOCKS},
-		{"GROOV", "GRV", 2, SUB_GROOV},
+		{"GROOV", "GRV", 3, SUB_GROOV},
 		{"TRKS",  "TRK", 1, SUB_TRKS},
 		{"CLIPS", "CLP", 2, SUB_CLIPS}
 	},
@@ -374,6 +385,7 @@ typedef struct {
 	// transient hold / chord state (cleared cleanly by winResetHeld)
 	int   lHeld, lUsed, rHeld, rUsed, selUsed, startUsed, yArmUsed, recTouchArm;
 	int   ctrlAll; float caBase[NTRK];
+	int   eucPulses[NTRK], eucRot[NTRK];   // SEQ > GROOV > GEN: each track's Euclid setting
 	int   clrPaint, clrHoldUsed, cornUsed; float clrT, cornT;   // C held: COLOR PAINT (step taps flip COLOR); the corner button: tap pause / resume, hold stop   // L+R CONTROL ALL: this knob drag moves every track; their values at touch-down
 	float lT, rT, selT, startT, yArmT, recTouchT;
 	int   holdStep;
@@ -565,7 +577,7 @@ static Slot wMakeSlot(const UiSlot* us, int slotIdx) {
 	case DOM_FX: {
 		static char nm[8][8];
 		engFxName(i, nm[bi]);
-		s.v = i == FX_MDRV ? &gSong.mDrive : i == FX_MBLD ? &gSong.mBlend : &gSong.fx[i];
+		s.v = i == FX_MDRV ? &gSong.mDrive : i == FX_MBLD ? &gSong.mBlend : i == FX_FXDCK ? &gSong.fxDuck : &gSong.fx[i];
 		s.name = us->lbl ? us->lbl : nm[bi];
 		s.kind = 10;
 		s.idx = i;
@@ -577,6 +589,7 @@ static Slot wMakeSlot(const UiSlot* us, int slotIdx) {
 			i == FX_MCOMP ? "MASTER COMPRESSOR AMOUNT" :
 			i == FX_MDRV ? "MASTER PARALLEL DRIVE (SOFT CLIP AFTER THE COMP)" :
 			i == FX_MBLD ? "MASTER DRIVE BLEND: DRY TO DRIVEN" :
+			i == FX_FXDCK ? "THE SIDECHAIN KEYS DUCK THE DELAY + REVERB RETURNS TOO" :
 			i == FX_SCD ? "SIDECHAIN DUCKING DEPTH" :
 			i == FX_SCR ? "SIDECHAIN RELEASE TIME" :
 			i == FX_MFILT ? "MASTER FILTER: LEFT=LPF, RIGHT=HPF" :
@@ -608,6 +621,9 @@ static Slot wMakeSlot(const UiSlot* us, int slotIdx) {
 		} else if (i == OPT_RVMUTE) {
 			gWin.optBuf[bi] = (float)((gSong.opt[OPT_MUTE] >> 1) & 1);
 			s.name = "RV.MT"; s.help = "REVERB MUTE: PRE (TAILS RING) OR POST (KILL WET)"; s.steps = 2;
+		} else if (i == OPT_TUNEQ) {
+			gWin.optBuf[bi] = (float)(TUNEQ(gSong.opt[OPT_VARIP]) % 3) / 2.f;
+			s.name = "TUNE.Q"; s.help = "TUNE QUANTIZE: FREE, SEMITONES, OR THE SCALE + KEY (SETUP)"; s.steps = 3;
 		} else if (i == OPT_VARIP) {
 			gWin.optBuf[bi] = (float)(gSong.opt[i] & 1);
 			s.name = "VARI.P"; s.help = "VARISPEED: TEMPO ONLY OR TAPE (PITCH + TEMPO)"; s.steps = 2;
@@ -723,6 +739,12 @@ static void cSlotSet(const Slot* s, float v) {
 			cSlotShowOvr(s);
 			return;
 		}
+		if (s->idx == OPT_TUNEQ || s->idx == OPT_VARIP) {   // the two share OPT_VARIP: VARI.P bit 0, TUNE.Q bits 1..2
+			u8 o = gSong.opt[OPT_VARIP];
+			if (s->idx == OPT_TUNEQ) o = (u8)((o & ~6u) | (((u8)(int)(v * 2.f + 0.5f) % 3) << 1));
+			else o = (u8)((o & ~1u) | (v >= 0.5f ? 1u : 0u));
+			gSong.opt[OPT_VARIP] = o; gChanged = 1; cSlotShowOvr(s); return;
+		}
 		if (s->idx == OPT_RVMUTE) {
 			gSong.opt[OPT_MUTE] = (u8)((gSong.opt[OPT_MUTE] & ~2u) | (v >= 0.5f ? 2u : 0u));
 			gChanged = 1;
@@ -776,6 +798,7 @@ static void cFmt(const Slot* s, char* o) {
 		if (s->idx == OPT_MUTE) { mm_str(o, 12, (gSong.opt[OPT_MUTE] & 1) ? "SND" : "PTN", 0, 0); return; }
 		if (s->idx == OPT_RVMUTE) { mm_str(o, 12, (gSong.opt[OPT_MUTE] & 2) ? "POST" : "PRE", 0, 0); return; }
 		if (s->idx == OPT_VARIP) { mm_str(o, 12, (gSong.opt[OPT_VARIP] & 1) ? "TAPE" : "TEMPO", 0, 0); return; }
+		if (s->idx == OPT_TUNEQ) { static const char* TQ[3] = {"FREE", "SEMI", "SCALE"}; mm_str(o, 12, TQ[TUNEQ(gSong.opt[OPT_VARIP]) % 3], 0, 0); return; }
 		if (s->idx == OPT_SCALE) { mm_str(o, 12, SCALE_NAMES[gSong.opt[OPT_SCALE] % NSCALE], 0, 0); return; }
 		if (s->idx == OPT_KEY) { mm_str(o, 12, KN[gSong.opt[OPT_KEY] % 12], 0, 0); return; }
 		if (s->idx == OPT_OCT) {
@@ -837,6 +860,17 @@ static void cAction(int a) {
 	case A_MARK: markTake(); toast("MARKED: RELOAD COMES BACK HERE", 0); break;
 	case A_RELOAD: markRevert(); break;
 	case A_RIFF: riffGen(); break;
+	case A_SHFL: case A_SHFR: histBegin(); engTrackShift(gSong.curPat, gTrk, a == A_SHFL ? -1 : 1); gChanged = 1; toast(a == A_SHFL ? "SHIFTED <" : "SHIFTED >", 0); break;
+	case A_EUCM: case A_EUCP: case A_EUCR: {
+		int len = engClipLen(gSong.curPat, gTrk);
+		int* pu = &gWin.eucPulses[gTrk]; int* ro = &gWin.eucRot[gTrk];
+		if (a == A_EUCM) *pu = *pu > 0 ? *pu - 1 : 0;
+		if (a == A_EUCP) *pu = *pu < len ? *pu + 1 : len;
+		if (a == A_EUCR) *ro = len > 0 ? (*ro + 1) % len : 0;
+		histBegin(); engEuclid(gSong.curPat, gTrk, *pu, *ro); gChanged = 1;
+		{ char b[24], n1[4], n2[4], n3[4]; mm_itoa(*pu, n1); mm_itoa(len, n2); mm_itoa(*ro, n3); mm_str(b, 24, "EUC ", n1, "/"); int k = slen(b); mm_str(b + k, 24 - k, n2, " R", n3); toast(b, 0); }
+		break;
+	}
 	case A_DBL: {
 		int was = engTrackLen(gTrk), now = engTrackDouble(gSong.curPat, gTrk);
 		if (now == was) toast("ALREADY 128 STEPS", 0);
@@ -1422,10 +1456,10 @@ static void drawViewSteps(int by, int bh) {
 		int y = gy + (k / 8) * ph + 1;
 		int w = pw - 3, h = ph - 3;
 		if (si >= len) { rrect(x, y, w, h, C_BG); continue; }
-		int on = st[si].on;
+		int kind = st[si].on & 3, on = kind == STEP_TRIG;   // LCK / KIL steps draw on their own
 		int head = gPlaying && gPlayStep[gTrk] == si;
 		int lk = 0;
-		if (on) {
+		if (kind) {
 			lk = engStepHasLocks(gSong.curPat, gTrk, si);
 			for (int q = 0; q < NL; q++) lk |= st[si].lock[q] != 0;
 		}
@@ -1437,13 +1471,15 @@ static void drawViewSteps(int by, int bh) {
 			rect(x + 2, y + h - 2 - vh, w - 4, vh, mix(bg, tc, 0.55f + 0.45f * vv));
 			rect(x + 2, y + h - 2 - vh, w - 4, 2, C_WHITE);
 		}
-		rframe(x, y, w, h, head ? C_AMBER : (si == gEdit) ? C_WHITE : lk ? C_AMBER : on ? tc : C_LINE);
+		if (kind == STEP_LOCK) { rframe(x + 3, y + 3, w - 6, h - 6, C_AMBER); textFitC(x + w / 2, y + h - 14, w - 4, "LK", C_AMBER); }   // a trigless lock: hollow amber
+		if (kind == STEP_KILL) { rect(x + 2, y + 2, w - 4, h - 4, C_DARK); rframe(x + 3, y + 3, w - 6, h - 6, C_REC); textFitC(x + w / 2, y + h - 14, w - 4, "KL", C_REC); }   // a kill: dark, red
+		rframe(x, y, w, h, head ? C_AMBER : (si == gEdit) ? C_WHITE : lk ? C_AMBER : kind == STEP_KILL ? C_REC : on ? tc : C_LINE);
 		char n[4]; mm_itoa(si + 1, n);
-		text7(x + 3, y + 3, n, on ? C_WHITE : C_DIM);
+		text7(x + 3, y + 3, n, kind ? C_WHITE : C_DIM);
 		if (lk) { rrect(x + w - 11, y + 3, 9, 10, C_AMBER); text7(x + w - 10, y + 4, "P", C_DARK); }
 		if (st[si].gate & STEP_CLR) { rrect(x + w - 11, y + 15, 9, 10, C_WHITE); text7(x + w - 10, y + 16, "C", C_DARK); }   // this step flips COLOR
-		if (on && st[si].ratchet > 1) {
-			char rn[4] = {(char)('0' + st[si].ratchet), 'X', 0};
+		if (on && (st[si].ratchet & RATCH_CNT) > 1) {
+			char rn[4] = {(char)('0' + (st[si].ratchet & RATCH_CNT)), 'X', 0};
 			text7(x + 3, y + 14, rn, C_WHITE);
 		}
 		if (on && st[si].note) {
@@ -1465,14 +1501,18 @@ static void drawViewLocks(const UiSub* sub, int by, int bh) {
 	srect(VP_X + 26, by + 3, 54, barH - 5, C_LBOX); text7C(VP_X + 53, by + 7, sb, C_DARK);
 	srect(VP_X + 82, by + 3, 21, barH - 5, C_BTN); rframe(VP_X + 82, by + 3, 21, barH - 5, C_BTNE); text7C(VP_X + 92, by + 7, ">", C_TEXT);
 	static const char* AB[4] = {"CLR", "CPY", "PST", "ON"};
+	static const char* ON_N[4] = {"OFF", "ON", "LCK", "KIL"};
+	static const char* RM_N[NRM] = {"FLT", "UP", "DN", "FLM"};
 	Step* st = editStep();
-	for (int b = 0; b < 4; b++) {
-		int bx = VP_X + 108 + b * 44;
-		int on = (b == 3 && st && st->on);
-		srect(bx, by + 3, 42, barH - 5, C_BTN);
-		rframe(bx, by + 3, 42, barH - 5, on ? TCOL[gTrk] : C_BTNE);
-		if (on) rect(bx + 1, by + barH - 5, 40, 2, TCOL[gTrk]);
-		text7C(bx + 21, by + 7, b == 3 ? (on ? "ON" : "OFF") : AB[b], C_WHITE);
+	for (int b = 0; b < 5; b++) {   // CLR CPY PST, then the step's kind (OFF / ON / LCK / KIL), then how its repeats go (R.MD)
+		int bx = VP_X + 108 + b * 35, bw = b == 4 ? 36 : 33;
+		int k = st ? st->on & 3 : 0, on = (b == 3 && k) || (b == 4 && st && RATCH_MODE(st->ratchet));
+		u32 oc = b == 3 && k == STEP_KILL ? C_REC : b == 3 && k == STEP_LOCK ? C_AMBER : TCOL[gTrk];
+		srect(bx, by + 3, bw, barH - 5, C_BTN);
+		rframe(bx, by + 3, bw, barH - 5, on ? oc : C_BTNE);
+		if (on) rect(bx + 1, by + barH - 5, bw - 2, 2, oc);
+		const char* lb = b == 3 ? ON_N[k] : b == 4 ? (st ? RM_N[RATCH_MODE(st->ratchet) % NRM] : "FLT") : AB[b];
+		textFitC(bx + bw / 2, by + 7, bw - 4, lb, C_WHITE);
 	}
 	drawViewSlots(sub, by + barH + 2, bh - barH - 2);
 }
@@ -1482,18 +1522,20 @@ static void drawViewLBars(int by, int bh) {
 	static const int LP[4] = {P_POS, P_TUNE, P_DECAY, P_FM};
 	int barH = 22;
 	for (int l = 0; l < 4; l++) {
-		int x = VP_X + 3 + l * 52, on = gWin.lockLane == l;
-		srect(x, by + 3, 50, barH - 5, C_BTN);
-		rframe(x, by + 3, 50, barH - 5, C_BTNE);
-		if (on) rect(x + 1, by + barH - 5, 48, 2, C_AMBER);
-		text7C(x + 25, by + 7, LN[l], on ? C_WHITE : C_DIM);
+		int x = VP_X + 3 + l * 44, on = gWin.lockLane == l;
+		srect(x, by + 3, 42, barH - 5, C_BTN);
+		rframe(x, by + 3, 42, barH - 5, C_BTNE);
+		if (on) rect(x + 1, by + barH - 5, 40, 2, C_AMBER);
+		text7C(x + 21, by + 7, LN[l], on ? C_WHITE : C_DIM);
 	}
+	srect(VP_X + 181, by + 3, 57, barH - 5, C_BTN); rframe(VP_X + 181, by + 3, 57, barH - 5, C_BTNE);   // SHAPE: draw a whole lane at once
+	text7C(VP_X + 209, by + 7, "SHAPE", C_TEXT);
 	int len = engTrackLen(gTrk), np = (len + 15) / 16;
 	if (np < 1) np = 1;
 	int pg = stepPgShown();
 	char pb[8]; pb[0] = 'P'; pb[1] = (char)('1' + pg); pb[2] = '/'; pb[3] = (char)('0' + np); pb[4] = 0;
-	srect(VP_X + 214, by + 3, 69, barH - 5, C_BTN); rframe(VP_X + 214, by + 3, 69, barH - 5, C_BTNE);
-	text7C(VP_X + 248, by + 7, pb, C_TEXT);
+	srect(VP_X + 240, by + 3, 43, barH - 5, C_BTN); rframe(VP_X + 240, by + 3, 43, barH - 5, C_BTNE);
+	text7C(VP_X + 261, by + 7, pb, C_TEXT);
 
 	int gy = by + barH + 2, gh = bh - barH - 4, ph = gh / 2, pw = VP_W / 8;
 	const Step* st = gSong.pat[gSong.curPat].s[gTrk];
@@ -1530,7 +1572,10 @@ static void drawViewTrks(int by, int bh) {
 		rect(x + 3, y + 3, w - 6, 2, tc);
 		char hd[10], tn[4]; mm_itoa(t + 1, tn);
 		mm_str(hd, 10, tn, " ", gSong.name[t]);
-		lbox(x + w / 2, y + 7, w - 6, hd, (pmut || gmut) && !so);
+		if ((gSong.caExcl >> t) & 1) {   // left out of CONTROL ALL: a small EX beside the name
+			lbox(x + 3 + (w - 26) / 2, y + 7, w - 26, hd, (pmut || gmut) && !so);
+			srect(x + w - 21, y + 3, 18, 11, C_AMBER); text7C(x + w - 12, y + 5, "EX", C_DARK);
+		} else lbox(x + w / 2, y + 7, w - 6, hd, (pmut || gmut) && !so);
 		// structure / layer tag + meter bar
 		int st = pstep(gSong.p[t][P_STRUCT], NSTRUCT);
 		textFitC(x + w / 2, y + 23, w - 8, st ? engStructShort(st) : "LAYERS", C_DIM);
@@ -2165,8 +2210,8 @@ static void pickLayout(int n, int* cols, int* rows, int* perPage) {
 
 static void pickTitle(char* o, int max) {
 	if (gWin.pickOpen == 2) {
-		static const char* const CT[6] = {"LENGTH", "RATE", "QUANTIZE", "XY X TARGET", "XY Y TARGET", "CLIP LENGTH"};
-		mm_str(o, max, CT[gWin.pickCustom % 6], 0, 0);
+		static const char* const CT[7] = {"LENGTH", "RATE", "QUANTIZE", "XY X TARGET", "XY Y TARGET", "CLIP LENGTH", "SHAPE THIS LANE"};
+		mm_str(o, max, CT[gWin.pickCustom % 7], 0, 0);
 		return;
 	}
 	Slot s = wMakeSlot(&gWin.pickUs, gWin.pickSlotIdx);
@@ -2187,6 +2232,9 @@ static void pickFmtItem(int k, char* o) {
 		} else if (gWin.pickCustom == 5) {
 			static const char* const CLN[11] = {"AUTO (TRK)", "4 STEPS", "6 STEPS", "8 STEPS", "12 STEPS", "16 STEPS", "24 STEPS", "32 STEPS", "48 STEPS", "64 STEPS", "128 STEPS"};
 			mm_str(o, 12, CLN[k % 11], 0, 0);
+		} else if (gWin.pickCustom == 6) {
+			static const char* const SH[7] = {"SINE", "TRI", "SAW UP", "SAW DN", "SQR", "RND", "CLEAR"};
+			mm_str(o, 12, SH[k % 7], 0, 0);
 		} else {
 			mm_str(o, 12, XYT_NAMES[k % NXYT], 0, 0);
 		}
@@ -2198,6 +2246,7 @@ static void pickFmtItem(int k, char* o) {
 		static const char* const CKN[3] = {"OFF", "REC", "ON"};
 		static const char* const CTN[3] = {"OFF", "1 BAR", "2 BAR"};
 		if (s.idx == OPT_EFXRT) { mm_str(o, 12, EFXRT_NAMES[k % NEFXRT], 0, 0); return; }
+		if (s.idx == OPT_TUNEQ) { static const char* TQ[3] = {"FREE", "SEMI", "SCALE"}; mm_str(o, 12, TQ[k % 3], 0, 0); return; }
 		if (s.idx == OPT_SCALE) { mm_str(o, 12, SCALE_NAMES[k % NSCALE], 0, 0); return; }
 		if (s.idx == OPT_KEY) { mm_str(o, 12, KN[k % 12], 0, 0); return; }
 		if (s.idx == OPT_OCT) {
@@ -2306,6 +2355,24 @@ static void pickApply(int k) {
 		} else if (gWin.pickCustom == 5) {
 			static const int CLS[11] = {0, 4, 6, 8, 12, 16, 24, 32, 48, 64, 128};
 			engSetClipLen(gWin.clipCurP & 7, gWin.clipCurT & 7, CLS[k % 11]);
+		} else if (gWin.pickCustom == 6) {   // SHAPE: 16 locks on this page's lane in one go
+			histBegin();
+			Step* row = gSong.pat[gSong.curPat].s[gTrk];
+			int pg = stepPgShown(), len = engTrackLen(gTrk), ln = gWin.lockLane & 3;
+			for (int i = 0; i < 16; i++) {
+				int si = pg * 16 + i; if (si >= len || si >= NSTEP) break;
+				float f = (float)i / 16.f, v = 0.5f;
+				switch (k % 7) {
+				case 0: v = 0.5f + 0.5f * mm_sin(f * 6.2831853f); break;
+				case 1: v = f < 0.5f ? f * 2.f : 2.f - f * 2.f; break;
+				case 2: v = (float)i / 15.f; break;
+				case 3: v = 1.f - (float)i / 15.f; break;
+				case 4: v = i < 8 ? 1.f : 0.f; break;
+				case 5: v = mrand(); break;
+				}
+				row[si].lock[ln] = k % 7 == 6 ? 0 : (u8)(1 + (int)((v < 0 ? 0 : v > 1 ? 1 : v) * 254.f + 0.5f));
+			}
+			__sync_synchronize();
 		} else {
 			gSong.xyTarget[1] = (u8)(k % NXYT);
 		}
@@ -2981,11 +3048,23 @@ static void cTouchDown(int x, int y) {
 			if (x < VP_X + 26) { openStep((gEdit + len - 1) % len); return; }
 			if (x >= VP_X + 80 && x < VP_X + 106) { openStep((gEdit + 1) % len); return; }
 			if (x >= VP_X + 108) {
-				int b = (x - (VP_X + 108)) / 44;
+				int b = (x - (VP_X + 108)) / 35;
+				if (b > 4) b = 4;
+				Step* st = editStep();
 				if (b < 3) buttonPress(b);
-				else {
-					Step* st = editStep();
-					if (st) { st->on ^= 1; gChanged = 1; }
+				else if (b == 3 && st) {   // OFF > ON > LCK (a trigless lock) > KIL (cuts the note) > OFF
+					static const char* ON_T[4] = {"STEP OFF", "STEP ON", "LOCK: MOVES THE NOTE, NO HIT", "KILL: CUTS THE NOTE"};
+					histBegin(); st->on = (u8)(((st->on & 3) + 1) & 3);
+					if (st->on && !st->vel) st->vel = 100;
+					if (st->on && !(st->ratchet & RATCH_CNT)) st->ratchet |= 1;
+					if (st->on && !st->chance) st->chance = 100;
+					__sync_synchronize(); gChanged = 1; toast(ON_T[st->on & 3], 0);
+				} else if (b == 4 && st) {   // R.MD: the repeats FLAT, ramping UP, DOWN, or a FLAM
+					static const char* RM_T[NRM] = {"REPEATS: FLAT", "REPEATS: RAMP UP", "REPEATS: RAMP DOWN", "FLAM: A GRACE HIT BEFORE"};
+					histBegin(); int m = (RATCH_MODE(st->ratchet) + 1) % NRM;
+					st->ratchet = (u8)((st->ratchet & RATCH_CNT) | (m << 4));
+					if (!(st->ratchet & RATCH_CNT)) st->ratchet |= 1;
+					__sync_synchronize(); gChanged = 1; toast(RM_T[m], 0);
 				}
 			}
 			return;
@@ -3001,9 +3080,11 @@ static void cTouchDown(int x, int y) {
 	case VW_LBARS: {
 		int barH = 22;
 		if (y < by + barH) {
-			if (x < VP_X + 210) {
-				int l = (x - (VP_X + 2)) / 52;
+			if (x < VP_X + 179) {
+				int l = (x - (VP_X + 2)) / 44;
 				if (l >= 0 && l < 4) gWin.lockLane = l;
+			} else if (x < VP_X + 239) {
+				pickOpenCustom(6, 7, 0);   // SHAPE
 			} else {
 				int np = (engTrackLen(gTrk) + 15) / 16;
 				if (np < 1) np = 1;
@@ -3045,6 +3126,12 @@ static void cTouchDown(int x, int y) {
 		if (r > 1) r = 1;
 		int t = r * 4 + c;
 		int cardX = VP_X + c * cw + 2, cardY = by + r * ch + 2, w = cw - 4, h = ch - 4;
+		if ((gHeldKeys & K_L) && (gHeldKeys & K_R)) {   // L+R + a card: leave this track out of CONTROL ALL (EX)
+			gWin.lUsed = gWin.rUsed = 1;
+			gSong.caExcl ^= (u8)(1u << t); gChanged = 1;
+			toast(gSong.name[t], (gSong.caExcl >> t) & 1 ? " EXCLUDED FROM CONTROL ALL" : " IN CONTROL ALL");
+			return;
+		}
 		if (y >= cardY + h - 28) {
 			if (x < cardX + w / 2) {
 				if (gWin.lHeld) { gWin.lUsed = 1; toggleGlobMute(t); return; }
@@ -3490,7 +3577,7 @@ static void cTouchHeld(int x, int y, float dt) {
 			if (gWin.ctrlAll && s.kind == 0 && s.idx < NP) {   // CONTROL ALL: the same change on every other track
 				float dlt = *s.v - gWin.caBase[gTrk];
 				for (int t = 0; t < NTRK; t++) {
-					if (t == gTrk) continue;
+					if (t == gTrk || ((gSong.caExcl >> t) & 1)) continue;   // EX: left out of CONTROL ALL
 					float tv = gWin.caBase[t] + dlt;
 					tv = tv < 0 ? 0 : tv > 1 ? 1 : tv;
 					if (s.steps > 1) tv = quant(tv, s.steps);
@@ -3671,7 +3758,7 @@ static void cTouchHeld(int x, int y, float dt) {
 			if (v > 127) v = 127;
 			if (!st->on) {
 				st->on = 1;
-				if (!st->ratchet) st->ratchet = 1;
+				if (!(st->ratchet & RATCH_CNT)) st->ratchet |= 1;
 				if (!st->chance) st->chance = 100;
 			}
 			if (st->vel != v) {
@@ -3807,10 +3894,10 @@ static void cTouchUp(void) {
 			toast(s->gate & STEP_CLR ? "STEP COLOR ON" : "STEP COLOR OFF", 0);
 		} else if (gTouchIdx < engClipLen(gSong.curPat, gTrk)) {
 			Step* s = &gSong.pat[gSong.curPat].s[gTrk][gTouchIdx];
-			s->on ^= 1;
+			s->on = s->on ? STEP_OFF : STEP_TRIG;
 			if (s->on) {
 				if (!s->vel) s->vel = 100;
-				if (!s->ratchet) s->ratchet = 1;
+				if (!(s->ratchet & RATCH_CNT)) s->ratchet |= 1;
 				if (!s->chance) s->chance = 100;
 				if (!gPlaying) engAudition(gTrk, (float)s->vel / 127.f);
 			}
@@ -4131,11 +4218,11 @@ static int cockpitUpdate(const UiIn* in) {
 				gChanged = 1;
 			}
 			if (st && (d & (K_DUP | K_DDOWN))) {
-				int r = st->ratchet + ((d & K_DUP) ? 1 : -1);
-				st->ratchet = (u8)(r < 1 ? 1 : r > 8 ? 8 : r);
+				int r = (st->ratchet & RATCH_CNT) + ((d & K_DUP) ? 1 : -1);
+				st->ratchet = (u8)((st->ratchet & 0xF0) | (r < 1 ? 1 : r > 8 ? 8 : r));
 				stepToVals();
 				gChanged = 1;
-				char n[4]; mm_itoa(st->ratchet, n);
+				char n[4]; mm_itoa(st->ratchet & RATCH_CNT, n);
 				toast("ROLL ", n);
 			}
 		} else if (gCock && !(h & K_SELECT)) {
@@ -4536,7 +4623,7 @@ static void stepInspect(char* l, int n) {
 	char a[8], b[8], c[8], d[8];
 	mm_itoa(gEdit + 1, a);
 	mm_itoa(st->vel, b);
-	mm_itoa(st->ratchet ? st->ratchet : 1, c);
+	mm_itoa((st->ratchet & RATCH_CNT) ? (st->ratchet & RATCH_CNT) : 1, c);
 	mm_itoa(st->chance > 100 ? 100 : st->chance ? st->chance : 100, d);
 	char t[64];
 	mm_str(t, 64, "ST ", a, " VEL ");
