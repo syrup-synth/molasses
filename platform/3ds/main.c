@@ -201,7 +201,12 @@ int platExportWrite(const void* buf, int len) {
 		int take = len < room ? len : room;
 		memcpy(gExpBuf + gExpPos, s, (size_t)take);
 		gExpPos += take; s += take; len -= take;
-		if (gExpPos >= (int)sizeof(gExpBuf) && !expFlush()) return 0;
+		if (gExpPos >= (int)sizeof(gExpBuf)) {   // SD write: let the audio thread run meanwhile (as Open / Close do)
+			int had = gUiHasLock; if (had) engUnlockUi();
+			int ok = expFlush();
+			if (had) engLockUi();
+			if (!ok) return 0;
+		}
 	}
 	return 1;
 }
@@ -434,6 +439,8 @@ int main(void) {
 		circlePosition cs; hidCstickRead(&cs); in.sx = cs.dx / 156.f; in.sy = cs.dy / 156.f;
 		in.cx = in.cx > 1 ? 1 : in.cx < -1 ? -1 : in.cx;
 		in.cy = in.cy > 1 ? 1 : in.cy < -1 ? -1 : in.cy;
+		in.sx = in.sx > 1 ? 1 : in.sx < -1 ? -1 : in.sx;
+		in.sy = in.sy > 1 ? 1 : in.sy < -1 ? -1 : in.sy;
 		u64 now = osGetTime(); in.dt = (float)(now - last) / 1000.f; if (in.dt > 0.1f) in.dt = 0.1f; last = now;
 		engLockUi();   // UI song edits only; blocking SD/keyboard/Link/Mic I/O runs unlocked so audThread never stalls
 		if (uiUpdate(&in)) { dirty = 1; lastChange = now; }

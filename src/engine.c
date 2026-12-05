@@ -2795,12 +2795,14 @@ static short gInQ[INQ]; static volatile int gInW, gInR;
 #define RECN 32768   // a second at 32 kHz
 static short gRecBuf[RECN]; static volatile int gRecN = -1, gRecTab;   // sampling into a USER table
 static int userFromPcm(int k, const short* pcm, int n, int sound); static volatile int gRecDone, gRecPending;
-void engInput(const short* x, int n) { for (int i = 0; i < n; i++) { int w = (gInW + 1) % INQ; if (w == gInR) break; gInQ[gInW] = x[i]; gInW = w; } }
+void engInput(const short* x, int n) {   // lock-free: one writer (the platform's input poll), one reader (inputPull on the audio thread)
+	for (int i = 0; i < n; i++) { int w = (gInW + 1) % INQ; if (w == gInR) break; gInQ[gInW] = x[i]; __sync_synchronize(); gInW = w; }   // the sample lands before the index moves
+}
 int engInputOn(void) { return gSong.fx[FX_INLV] > 0.005f || gRecN >= 0 || engStructUsesInput(); }
 static float gInPk; volatile float gInMeter;
 static void inputPull(int n) {
 	for (int i = 0; i < n; i++) {
-		float x = 0; if (gInR != gInW) { x = (float)gInQ[gInR] * (1.f / 32768.f); gInR = (gInR + 1) % INQ; }
+		float x = 0; if (gInR != gInW) { __sync_synchronize(); x = (float)gInQ[gInR] * (1.f / 32768.f); gInR = (gInR + 1) % INQ; }
 		gInBuf[i] = x;
 		if (gRecN >= 0) {
 			gRecBuf[gRecN++] = (short)(x * 32767.f);
