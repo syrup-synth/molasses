@@ -155,11 +155,11 @@ int main(int argc, char** argv) {
 		tap(300, 32, 2); step(2);
 		if (RATCH_MODE(st->ratchet) != RM_UP) { fprintf(stderr, "R.MD: mode %d, wanted UP\n", RATCH_MODE(st->ratchet)); return 1; }
 	}
-	if (!strcmp(sc, "gen")) {   // SEQ > GROOV > GEN: EUC + three times = 3 hits spread over the track
-		JUMP(2, 2); sub(2, 3);
-		for (int k = 0; k < 3; k++) { tap(282, 80, 2); step(3); }
+	if (!strcmp(sc, "gen")) {   // SEQ > GROOV > GEN: EUC + four times = 4 hits spread over the track (and saved in MOLD)
+		JUMP(2, 2); sub(2, 4);
+		for (int k = 0; k < 4; k++) { tap(282, 80, 2); step(3); }
 		int n = 0; for (int i = 0; i < engClipLen(gSong.curPat, 0); i++) n += gSong.pat[gSong.curPat].s[0][i].on == STEP_TRIG;
-		if (n != 3) { fprintf(stderr, "EUC: %d hits, wanted 3\n", n); return 1; }
+		if (n != 4 || gSong.eucPulses[0] != 4) { fprintf(stderr, "EUC: %d hits (saved %d), wanted 4\n", n, gSong.eucPulses[0]); return 1; }
 	}
 	if (!strcmp(sc, "shape")) {   // SEQ > LOCKS > BARS: SHAPE > SAW UP stamps rising locks on the lane
 		JUMP(2, 1); sub(1, 2);
@@ -389,6 +389,66 @@ int main(int argc, char** argv) {
 		step(8);
 	}
 	if (!strcmp(sc, "xy")) { JUMP(3, 2); dragXY(150, 120, 240, 80); }
+	if (!strcmp(sc, "punch")) {   // PRF > XY/SN > PUNCH: latch DUB WASH + record HP SWEEP into punchLane
+		JUMP(3, 2); sub(2, 4);
+		tap(34 + 35, 22 + 12, 2); step(2);   // LATCH ON
+		tap(34 + 3 * 71 + 35, 22 + 26 + 85 + 40, 2); step(2);   // latch DUB WASH (row 1, col 3)
+		if (!(gPunchLatch & (1u << PFX_WASH))) { fprintf(stderr, "PUNCH latch DUB WASH failed (%d)\n", gPunchLatch); return 1; }
+		tap(34 + 35, 22 + 12, 2); step(2);   // back to MOMENTARY
+		in.down = K_SELECT; step(1); in.held = K_SELECT; in.down = K_Y; step(1); in.held = 0; in.up = K_SELECT | K_Y; step(2);   // arm REC
+		in.touch = 1; in.tx = 34 + 3 * 71 + 35; in.ty = 22 + 26 + 40; step(12); in.touch = 0; step(2);   // hold HP SWEEP while recording
+		int any = 0; for (int i = 0; i < NSTEP; i++) if (gSong.punchLane[gSong.curPat][i] & (1u << PFX_HPF)) any = 1;
+		if (!any) { fprintf(stderr, "PUNCH REC did not write HP SWEEP into punchLane\n"); return 1; }
+		step(2);
+	}
+	if (!strcmp(sc, "scene")) {   // PRF > XY/SN > SCENE: capture A & B, exclude track 2, drag crossfader
+		JUMP(3, 2); sub(3, 4);
+		tap(34 + 5 + 55 + 27, 22 + 12, 2); step(2);   // CAP A
+		gSong.p[0][P_FCUT] = 0.25f; gSong.p[1][P_TUNE] = 0.72f; gSong.p[5][P_BCUT] = 0.85f;
+		tap(34 + 5 + 2 * 55 + 27, 22 + 12, 2); step(2);   // CAP B
+		if (gSong.sceneMask != 3) { fprintf(stderr, "SCENE cap A/B mask %d, wanted 3\n", gSong.sceneMask); return 1; }
+		tap(34 + 71 + 35, 22 + 118 + 16, 2); step(2);   // toggle EX on Track 2
+		if (!(gSong.caExcl & 2)) { fprintf(stderr, "SCENE EX toggle on track 2 failed (%d)\n", gSong.caExcl); return 1; }
+		dragXY(34 + 30, 22 + 65, 34 + 195, 22 + 65); step(4);   // drag crossfader to ~65%
+		if (!gSceneOn || gSceneMorph < 0.45f) { fprintf(stderr, "SCENE crossfader failed (on=%d morph=%.2f)\n", gSceneOn, gSceneMorph); return 1; }
+	}
+	if (!strcmp(sc, "tier3ui")) {   // Button-only C + Euclid, MARK/RELOAD pattern steps, Step CPY/PST of LOCK+COLOR+pool lock, FEEL ARP+CHAOS
+		// 1. Button-only COLOR (SELECT+A) and Euclid (SELECT+DRIGHT x 3, SELECT+B)
+		JUMP(2, 0);
+		in.down = K_SELECT; step(1); in.held = K_SELECT; in.down = K_A; step(1); in.held = 0; in.up = K_SELECT | K_A; step(2);
+		if (gSong.p[0][P_CLR] < 0.5f) { fprintf(stderr, "SELECT+A did not toggle COLOR\n"); return 1; }
+		for (int k = 0; k < 3; k++) {
+			in.down = K_SELECT; step(1); in.held = K_SELECT; in.down = K_DRIGHT; step(1); in.held = 0; in.up = K_SELECT | K_DRIGHT; step(2);
+		}
+		in.down = K_SELECT; step(1); in.held = K_SELECT; in.down = K_B; step(1); in.held = 0; in.up = K_SELECT | K_B; step(2);
+		if (gSong.eucPulses[0] != 3 || gSong.eucRot[0] != 1) { fprintf(stderr, "Button-only Euclid failed (p=%d r=%d)\n", gSong.eucPulses[0], gSong.eucRot[0]); return 1; }
+		// 2. MARK / RELOAD restores pattern steps too
+		press(K_START); step(2); tap(72, 200, 2); step(2); press(K_B); step(2);   // MARK
+		u8 was0 = gSong.pat[0].s[0][1].on;
+		gSong.pat[0].s[0][1].on = was0 ? STEP_OFF : STEP_TRIG;
+		press(K_START); step(2); tap(124, 200, 2); step(2); press(K_B); step(2);   // RELOAD
+		if (gSong.pat[0].s[0][1].on != was0) { fprintf(stderr, "MARK/RELOAD did not restore pattern step\n"); return 1; }
+		// 3. Step CPY / PST preserves STEP_LOCK, STEP_CLR, RATCH_MODE, and pool P-locks
+		JUMP(2, 1); sub(0, 2);
+		Step* s0 = &gSong.pat[0].s[0][0];
+		s0->on = STEP_LOCK; s0->gate |= STEP_CLR; s0->ratchet = (u8)(3 | (RM_ACCEL << 4));
+		engLockSet(0, 0, 0, P_FCUT, 0.25f);
+		tap(34 + 108 + 35 + 16, 22 + 11, 2); step(2);   // CPY
+		tap(34 + 92, 22 + 11, 2); step(2);              // > step 2
+		tap(34 + 108 + 70 + 16, 22 + 11, 2); step(2);   // PST
+		Step* s1 = &gSong.pat[0].s[0][1];
+		Lock* L1 = engLockFind(0, 0, 1, P_FCUT);
+		if (s1->on != STEP_LOCK || !(s1->gate & STEP_CLR) || RATCH_MODE(s1->ratchet) != RM_ACCEL || !L1) {
+			fprintf(stderr, "Step PST failed (on=%d clr=%d rm=%d lock=%d)\n", s1->on, s1->gate & STEP_CLR, RATCH_MODE(s1->ratchet), L1 != 0); return 1;
+		}
+		// 4. FEEL page: ARP + CHAOS visible and interactive
+		JUMP(2, 2); sub(3, 4);
+		tap(34 + 35, 22 + 115, 2); step(2);   // ARP up-arrow (row 1, col 0)
+		drag(34 + 3 * 71 + 35, 22 + 165, 22 + 125); step(4);   // CHAOS knob drag (row 1, col 3)
+		if (gSong.arpMode[0] == 0 || gSong.p[0][P_CHAOS] < 0.05f) {
+			fprintf(stderr, "FEEL ARP/CHAOS failed (arp=%d chaos=%.2f)\n", gSong.arpMode[0], gSong.p[0][P_CHAOS]); return 1;
+		}
+	}
 	if (!strcmp(sc, "link")) { gLinkAvail = 1; browse(4); }
 	if (!strcmp(sc, "menu")) { browse(5); step(10); }
 	if (!strcmp(sc, "lib")) { browse(6); step(6); }

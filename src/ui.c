@@ -939,13 +939,58 @@ static void drawKits(void) {
 #define SD_Y (SL_Y + 74)      // DIR
 #define SP_Y (SL_Y + 98)      // PERFORMANCE
 #define VW 208   // the VARI strip's width (MARK and REVERT beside it)
-// REVERT (CyDrums): MARK keeps the sound as it is (every knob, the effects); REVERT puts it back after a performance
-static struct { float p[NTRK][NP], m[NM], x[NX], dtype[NTRK], fx[16], mDrive, mBlend, fxDuck; } gMark; static int gMarkSet;
-static void markTake(void) { mm_cpy(gMark.p, gSong.p, sizeof(gMark.p)); mm_cpy(gMark.m, gSong.m, sizeof(gMark.m)); mm_cpy(gMark.x, gSong.x, sizeof(gMark.x)); mm_cpy(gMark.dtype, gSong.dtype, sizeof(gMark.dtype)); mm_cpy(gMark.fx, gSong.fx, sizeof(gMark.fx)); gMark.mDrive = gSong.mDrive; gMark.mBlend = gSong.mBlend; gMark.fxDuck = gSong.fxDuck; gMarkSet = 1; gMarkFlash = 0.3f; }
+// REVERT (CyDrums + MOLD temp pattern): MARK keeps the sound AND current pattern (steps, locks, groove, arp, punch lane); REVERT puts it back after a performance
+static struct {
+	float p[NTRK][NP], m[NM], x[NX], dtype[NTRK], fx[16], mDrive, mBlend, fxDuck;
+	int patIdx;
+	Pattern pat;
+	Lock locks[NLOCK];
+	u8 nlocks, patMute, caExcl, autoFill, smoothMask, brainMask;
+	s8 brainRoot;
+	u8 groove[NTRK], arpMode[NTRK], arpRate[NTRK], arpSpan[NTRK], eucPulses[NTRK], eucRot[NTRK];
+	u8 punchLane[NSTEP];
+} gMark; static int gMarkSet;
+static void markTake(void) {
+	int cp = gSong.curPat % NPAT;
+	mm_cpy(gMark.p, gSong.p, sizeof(gMark.p)); mm_cpy(gMark.m, gSong.m, sizeof(gMark.m));
+	mm_cpy(gMark.x, gSong.x, sizeof(gMark.x)); mm_cpy(gMark.dtype, gSong.dtype, sizeof(gMark.dtype));
+	mm_cpy(gMark.fx, gSong.fx, sizeof(gMark.fx));
+	gMark.mDrive = gSong.mDrive; gMark.mBlend = gSong.mBlend; gMark.fxDuck = gSong.fxDuck;
+	gMark.patIdx = cp;
+	mm_cpy(&gMark.pat, &gSong.pat[cp], sizeof(Pattern));
+	mm_cpy(gMark.locks, gSong.locks[cp], sizeof(gMark.locks));
+	gMark.nlocks = gSong.nlocks[cp]; gMark.patMute = gSong.patMute[cp]; gMark.brainRoot = gSong.brainRoot[cp];
+	gMark.caExcl = gSong.caExcl; gMark.autoFill = gSong.autoFill; gMark.smoothMask = gSong.smoothMask; gMark.brainMask = gSong.brainMask;
+	mm_cpy(gMark.groove, gSong.groove, sizeof(gMark.groove));
+	mm_cpy(gMark.arpMode, gSong.arpMode, sizeof(gMark.arpMode));
+	mm_cpy(gMark.arpRate, gSong.arpRate, sizeof(gMark.arpRate));
+	mm_cpy(gMark.arpSpan, gSong.arpSpan, sizeof(gMark.arpSpan));
+	mm_cpy(gMark.eucPulses, gSong.eucPulses, sizeof(gMark.eucPulses));
+	mm_cpy(gMark.eucRot, gSong.eucRot, sizeof(gMark.eucRot));
+	mm_cpy(gMark.punchLane, gSong.punchLane[cp], sizeof(gMark.punchLane));
+	gMarkSet = 1; gMarkFlash = 0.3f;
+}
 static void markRevert(void) {
 	if (!gMarkSet) { toast("REVERT: MARK FIRST", 0); return; }
-	histBegin(); mm_cpy(gSong.p, gMark.p, sizeof(gMark.p)); mm_cpy(gSong.m, gMark.m, sizeof(gMark.m)); mm_cpy(gSong.x, gMark.x, sizeof(gMark.x)); mm_cpy(gSong.dtype, gMark.dtype, sizeof(gMark.dtype)); mm_cpy(gSong.fx, gMark.fx, sizeof(gMark.fx)); gSong.mDrive = gMark.mDrive; gSong.mBlend = gMark.mBlend; gSong.fxDuck = gMark.fxDuck;
-	gChanged = 1; toast("RELOADED THE MARK (FUNC UNDO)", 0);
+	int cp = gMark.patIdx % NPAT;
+	histBegin();
+	mm_cpy(gSong.p, gMark.p, sizeof(gMark.p)); mm_cpy(gSong.m, gMark.m, sizeof(gMark.m));
+	mm_cpy(gSong.x, gMark.x, sizeof(gMark.x)); mm_cpy(gSong.dtype, gMark.dtype, sizeof(gMark.dtype));
+	mm_cpy(gSong.fx, gMark.fx, sizeof(gMark.fx));
+	gSong.mDrive = gMark.mDrive; gSong.mBlend = gMark.mBlend; gSong.fxDuck = gMark.fxDuck;
+	mm_cpy(&gSong.pat[cp], &gMark.pat, sizeof(Pattern));
+	mm_cpy(gSong.locks[cp], gMark.locks, sizeof(gMark.locks));
+	gSong.nlocks[cp] = gMark.nlocks; gSong.patMute[cp] = gMark.patMute; gSong.brainRoot[cp] = gMark.brainRoot;
+	gSong.caExcl = gMark.caExcl; gSong.autoFill = gMark.autoFill; gSong.smoothMask = gMark.smoothMask; gSong.brainMask = gMark.brainMask;
+	mm_cpy(gSong.groove, gMark.groove, sizeof(gMark.groove));
+	mm_cpy(gSong.arpMode, gMark.arpMode, sizeof(gMark.arpMode));
+	mm_cpy(gSong.arpRate, gMark.arpRate, sizeof(gMark.arpRate));
+	mm_cpy(gSong.arpSpan, gMark.arpSpan, sizeof(gMark.arpSpan));
+	mm_cpy(gSong.eucPulses, gMark.eucPulses, sizeof(gMark.eucPulses));
+	mm_cpy(gSong.eucRot, gMark.eucRot, sizeof(gMark.eucRot));
+	mm_cpy(gSong.punchLane[cp], gMark.punchLane, sizeof(gMark.punchLane));
+	__sync_synchronize();
+	gChanged = 1; toast("RELOADED THE MARK (SEL+L: UNDO)", 0);
 }
 static const char* DIR_N[NDIR] = {"FWD", "REV", "PING", "PP2", "RND", "STUT", "DRNK", "SKIP", "CONV"};
 static int songHit(int x, int y, int* kind) {
@@ -1243,10 +1288,24 @@ static void closeStep(void) { if (gEdit < 0) return; gEdit = -1; gScroll = gScro
 
 static void buttonPress(int b) {
 	Step* s = editStep(); if (!s) return;
-	if (b == 0) { s->vel = 100; s->nudge = 0; s->ratchet = 1; s->chance = 100; s->note = 0; s->slide = 0; s->gate = 0; mm_set(s->lock, 0, NL); engLockClear(gSong.curPat, gTrk, gEdit, -1); stepToVals(); toast("STEP CLEARED", 0); }
-	else if (b == 1) { gClip = *s; gCopyOk = 1; for (int p = 0; p < NP; p++) { Lock* L = engLockFind(gSong.curPat, gTrk, gEdit, p); gClipLock[p] = L ? L->val : -1; } toast("STEP COPIED", 0); }
-	else if (b == 2 && gCopyOk) { *s = gClip; s->on = 1; engLockClear(gSong.curPat, gTrk, gEdit, -1); for (int p = 0; p < NP; p++) if (gClipLock[p] >= 0) engLockSet(gSong.curPat, gTrk, gEdit, p, (float)gClipLock[p] / 255.f); stepToVals(); toast("STEP PASTED", 0); }
-	else if (b == 3) closeStep();
+	if (b == 0) {
+		histBegin();
+		s->vel = 100; s->nudge = 0; s->ratchet = 1; s->chance = 100; s->note = 0; s->slide = 0; s->gate = 0;
+		mm_set(s->lock, 0, NL); engLockClear(gSong.curPat, gTrk, gEdit, -1);
+		stepToVals(); toast("STEP CLEARED", 0);
+	} else if (b == 1) {
+		gClip = *s; gCopyOk = 1;
+		for (int p = 0; p < NP; p++) { Lock* L = engLockFind(gSong.curPat, gTrk, gEdit, p); gClipLock[p] = L ? L->val : -1; }
+		toast("STEP COPIED", 0);
+	} else if (b == 2 && gCopyOk) {
+		histBegin();
+		*s = gClip;
+		if (s->on == STEP_OFF) s->on = STEP_TRIG;   // preserve STEP_TRIG / STEP_LOCK / STEP_KILL
+		engLockClear(gSong.curPat, gTrk, gEdit, -1);
+		for (int p = 0; p < NP; p++) if (gClipLock[p] >= 0) engLockSet(gSong.curPat, gTrk, gEdit, p, (float)gClipLock[p] / 255.f);
+		__sync_synchronize();
+		stepToVals(); toast("STEP PASTED", 0);
+	} else if (b == 3) closeStep();
 	gChanged = 1;
 }
 

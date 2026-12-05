@@ -60,6 +60,7 @@ enum {
 #define STEP_CLR 0x80    // Step.gate bit 7: this step flips COLOR (played COLOR = live ^ step); the gate itself is gate & STEP_GATE
 #define STEP_GATE 0x7F
 #define P_MNOTE  P_SEQ13 // MIDI: custom per-track MIDI note (0 = AUTO GM/C1, 1..128 = note 0..127)
+#define P_CHAOS  P_SEQ14 // SEQ/FEEL: live generative density/chaos (0 = off, adds ghost hits & variation)
 #define P_EXINIT P_SEQ15 // sentinel (1.0 once P_SCDUCK / P_PATVOL are initialized; 0 in older saves = defaults)
 #define P_TTYPE P_OSC7   // OSC: tick shape (SINE, PULSE, H.SAW, BURST, CLICK)
 #define P_MDEL P_FLT5    // MOD: mod envelope delay before attack (0 = off, up to 2 s)
@@ -110,7 +111,30 @@ typedef struct {
 enum { STEP_OFF = 0, STEP_TRIG = 1, STEP_LOCK = 2, STEP_KILL = 3 };   // Step.on (MOLC): LOCK = a trigless lock (moves the sounding note), KILL = cuts it
 #define RATCH_CNT 0x0F                       // Step.ratchet: the count (1..8) in the low bits
 #define RATCH_MODE(r) (((r) >> 4) & 7)        // and how the repeats go (RM_*) in bits 4..6
-enum { RM_FLAT, RM_UP, RM_DN, RM_FLAM, NRM };
+enum { RM_FLAT, RM_UP, RM_DN, RM_FLAM, RM_ACCEL, RM_DECEL, RM_OCT, NRM };
+// MOLD: Per-track arpeggiator (driven by SCALE + KEY + BRAIN)
+enum { ARP_OFF, ARP_UP, ARP_DN, ARP_UD, ARP_RND, ARP_CHRD, NARP };
+enum { ARPR_16, ARPR_8, ARPR_32, ARPR_16T, ARPR_8T, NARPR };
+enum { ARPS_TRI, ARPS_7TH, ARPS_OCT, ARPS_2OCT, ARPS_5TH, NARPS };
+extern const char* ARP_NAMES[NARP];
+extern const char* ARPR_NAMES[NARPR];
+extern const char* ARPS_NAMES[NARPS];
+// MOLD: OP-XY / KO-II style Punch-In Performance FX (8 momentary / latchable / step-recordable master FX)
+enum { PFX_TAPE, PFX_HALF, PFX_REV, PFX_HPF, PFX_LPF, PFX_CRUSH, PFX_SCAT, PFX_WASH, NPUNCH };
+extern const char* PUNCH_NAMES[NPUNCH];
+extern volatile u8 gPunchMask;    // currently held momentary punch-in FX bitmask
+extern volatile u8 gPunchLatch;   // latched punch-in FX bitmask
+extern volatile u8 gPunchActive;  // live combined bitmask (held | latched | step lane)
+void engPunchClear(int pat);      // clear recorded punch-in lane for pattern pat
+int engPunchLen(void);            // active punch-in lane length in 16ths (16..128)
+// MOLD: Octatrack / Rytm Performance Scenes (A/B crossfader morph, respects caExcl)
+extern volatile float gSceneMorph; // 0.0 = Scene A .. 1.0 = Scene B
+extern volatile u8 gSceneOn;       // 0 = bypassed, 1 = live A/B morph active
+void engSceneCapture(int slot);    // snapshot current song params & FX into Scene A (0) or B (1)
+void engSceneRecall(int slot);     // bake Scene A (0) or B (1) into live gSong
+void engSceneSwap(void);           // swap Scene A and Scene B
+void engSceneClear(void);          // clear both scenes and turn morph off
+int engSceneDiffTrack(int t);      // 1 if track t differs between Scene A and Scene B
 #define TUNEQ(o) (((o) >> 1) & 3)             // gSong.opt[OPT_VARIP] bits 1..2: TUNE.Q 0 FREE, 1 SEMI, 2 SCALE
 void engTrackShift(int pat, int trk, int dir);           // rotate the track's steps (and their locks) one step left (-1) or right (+1)
 void engEuclid(int pat, int trk, int pulses, int rot);   // fill the track: pulses spread evenly over its length, rotated
@@ -195,6 +219,18 @@ typedef struct {
 	u8 groove[NTRK];        // each track's groove table (GROOVE_*)
 	u8 brainMask;           // tracks that follow BRAIN (the pattern's transpose in scale degrees)
 	s8 brainRoot[NPAT];     // each pattern's BRAIN offset, -12..+12 scale degrees
+	// MOLD (after the MOLC tail: a MOLC save loads with these 0)
+	u8 arpMode[NTRK];       // per-track arpeggiator mode (ARP_*)
+	u8 arpRate[NTRK];       // per-track arpeggiator speed (ARPR_*)
+	u8 arpSpan[NTRK];       // per-track arpeggiator chord/octave span (ARPS_*)
+	u8 eucPulses[NTRK];     // saved Euclid pulse count per track (0..128)
+	u8 eucRot[NTRK];        // saved Euclid rotation per track (0..127)
+	u8 sceneMask;           // bit 0 = Scene A saved, bit 1 = Scene B saved
+	u8 punchLane[NPAT][NSTEP]; // recorded Punch-In FX bitmask per 16th step
+	float sceneP[2][NTRK][NP]; // Scene A / B per-track parameter snapshots
+	float sceneFx[2][16];      // Scene A / B FX parameter snapshots
+	float sceneM[2][NM];       // Scene A / B master parameter snapshots (BPM ignored on morph)
+	float sceneDrv[2][3];      // Scene A / B [mDrive, mBlend, fxDuck]
 } Song;
 #define NSESS 16   // session slots
 enum { FX_E1T, FX_E1A, FX_E1B, FX_E1C, FX_E2T, FX_E2A, FX_E2B, FX_E2C, FX_SCD, FX_SCR, FX_MFILT, FX_MRES, FX_INLV, FX_INBUS, FX_MCOMP, FX_INSEND, NFX };   // MOLA: the audio input and the master compressor (0 = off / the glue as before)
@@ -232,7 +268,9 @@ extern const float TC_GRID[NTC];   // in 16ths
 enum { X_ENS, X_EDEPTH, X_TAPE, X_BITS, X_RATE, X_VTONE, X_VDIFF, X_DTONE, NX };
 
 
-#define SONG_MAGIC 0x4D4F4C43   // "MOLC": FX duck, trigless locks, groove, brain, more play orders (engSongFix converts MOL2 .. MOLB)
+#define SONG_MAGIC 0x4D4F4C44   // "MOLD": Performance Scenes A/B, Punch-In FX, Arp, Chaos, saved Euclid (engSongFix converts MOL2 .. MOLC)
+#define SONG_MAGIC_MOLC 0x4D4F4C43   // "MOLC": FX duck, trigless locks, groove, brain, more play orders
+#define SONG_SIZE_MOLD ((int)__builtin_offsetof(Song, arpMode))   // a MOLC save ends here
 #define SONG_MAGIC_MOLB 0x4D4F4C42   // "MOLB": master drive, pattern reset, PING2, CLK8 noise
 #define SONG_SIZE_MOLC ((int)__builtin_offsetof(Song, fxDuck))   // a MOLB save ends here
 #define SONG_MAGIC_MOLA 0x4D4F4C41   // "MOLA": Sound Structures, the AMP envelope, velocity / pressure mods

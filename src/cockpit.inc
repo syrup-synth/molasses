@@ -71,6 +71,9 @@ static const char* ACT_H[NACT] = {
 #define OPT_GROOVE 203   // virtual: gSong.groove[gTrk]
 #define OPT_SMTH 204     // virtual: gSong.smoothMask bit gTrk
 #define OPT_BRAIN 205    // virtual: gSong.brainMask bit gTrk
+#define OPT_ARP 206      // virtual: gSong.arpMode[gTrk] (OFF UP DN U/D RND STRM)
+#define OPT_ARPR 207     // virtual: gSong.arpRate[gTrk] (1/16 1/8 1/32 1/16T 1/8T)
+#define OPT_ARPS 208     // virtual: gSong.arpSpan[gTrk] (TRI 7TH OCT 2OCT 5TH)
 
 typedef struct {
 	const char* lbl;   // override label (0 = use engine/slot name)
@@ -95,6 +98,8 @@ typedef enum {
 	VW_PANSND,
 	VW_4D,
 	VW_XY,
+	VW_PUNCH,
+	VW_SCENE,
 	VW_BRWS
 } ViewKind;
 
@@ -291,9 +296,11 @@ static const UiSub SUB_GROOV[] = {
 		{0, DOM_ACT, A_EUCR, UI_BTN}, {0, DOM_ACT, A_RIFF, UI_BTN},
 		{0, DOM_ACT, A_MUTATE, UI_BTN}, {0, DOM_ACT, A_CLRLK, UI_BTN}
 	}},
-	{"FEEL", "GROOVE TABLE, MOTION SMOOTH, BRAIN, AUTO FILL", VW_SLOTS, 4, {
+	{"FEEL", "GROOVE, SMOOTH, BRAIN, A.FILL, ARP & CHAOS", VW_SLOTS, 8, {
 		{"GROOVE", DOM_OPT, OPT_GROOVE, UI_BTN}, {"SMOOTH", DOM_OPT, OPT_SMTH, UI_BTN},
-		{"BRAIN", DOM_OPT, OPT_BRAIN, UI_BTN}, {"A.FILL", DOM_OPT, OPT_AFILL, UI_BTN}
+		{"BRAIN", DOM_OPT, OPT_BRAIN, UI_BTN}, {"A.FILL", DOM_OPT, OPT_AFILL, UI_BTN},
+		{"ARP", DOM_OPT, OPT_ARP, UI_BTN}, {"A.RT", DOM_OPT, OPT_ARPR, UI_BTN},
+		{"A.SP", DOM_OPT, OPT_ARPS, UI_BTN}, {"CHAOS", DOM_TRK, P_CHAOS, UI_FADER}
 	}}
 };
 static const UiSub SUB_TRKS[] = {
@@ -321,7 +328,9 @@ static const UiSub SUB_XY[] = {
 		{"DEPTH", DOM_PERF, 5, UI_FADER}, {"BAL", DOM_PERF, 6, UI_HBAR},
 		{"REL.ALL", DOM_PERF, 0, UI_HBAR}, {"LEN.ALL", DOM_PERF, 1, UI_FADER},
 		{"MUTE.B", DOM_PERF, 2, UI_BTN}, {"VARI.P", DOM_OPT, OPT_VARIP, UI_BTN}
-	}}
+	}},
+	{"PUNCH", "PUNCH-IN FX: HOLD / LATCH / REC TO STEP LANE", VW_PUNCH, 0, {{0, DOM_NONE, 0, 0}}},
+	{"SCENE", "PERFORMANCE SCENES: A / B CROSSFADER MORPH", VW_SCENE, 0, {{0, DOM_NONE, 0, 0}}}
 };
 static const UiSub SUB_BRWS[] = {
 	{"BRWS", "KITS, PADS, SESSIONS, WAV EXPORT & LINK", VW_BRWS, 0, {{0, DOM_NONE, 0, 0}}}
@@ -370,7 +379,7 @@ static const UiSection WGRID[WROWS][WCOLS] = {
 	{
 		{"MIX",   "MIX", 2, SUB_MIX},
 		{"4D",    "4D",  3, SUB_4D},
-		{"XY/SN", "XY",  2, SUB_XY},
+		{"XY/SN", "XY",  4, SUB_XY},
 		{"BRWS",  "BRW", 1, SUB_BRWS},
 		{"CFG",   "CFG", 3, SUB_CFG}
 	}
@@ -393,7 +402,7 @@ typedef struct {
 	// transient hold / chord state (cleared cleanly by winResetHeld)
 	int   lHeld, lUsed, rHeld, rUsed, selUsed, startUsed, yArmUsed, recTouchArm;
 	int   ctrlAll; float caBase[NTRK];
-	int   eucPulses[NTRK], eucRot[NTRK];   // SEQ > GROOV > GEN: each track's Euclid setting
+	int   punchLatchMode;           // 1 = tapping Punch-In FX pads latches instead of momentary
 	int   clrPaint, clrHoldUsed, cornUsed; float clrT, cornT;   // C held: COLOR PAINT (step taps flip COLOR); the corner button: tap pause / resume, hold stop   // L+R CONTROL ALL: this knob drag moves every track; their values at touch-down
 	float lT, rT, selT, startT, yArmT, recTouchT;
 	int   holdStep;
@@ -641,6 +650,15 @@ static Slot wMakeSlot(const UiSlot* us, int slotIdx) {
 		} else if (i == OPT_BRAIN) {
 			gWin.optBuf[bi] = (float)((gSong.brainMask >> gTrk) & 1);
 			s.name = "BRAIN"; s.help = "FOLLOW BRAIN: THE PATTERN'S TRANSPOSE (CHAIN > BRN) MOVES THIS TRACK'S NOTES"; s.steps = 2;
+		} else if (i == OPT_ARP) {
+			gWin.optBuf[bi] = (float)(gSong.arpMode[gTrk] % NARP) / (float)(NARP - 1);
+			s.name = "ARP"; s.help = "ARPEGGIATOR (SYNCED TO SCALE & BRAIN): OFF UP DN U/D RND STRM"; s.steps = NARP;
+		} else if (i == OPT_ARPR) {
+			gWin.optBuf[bi] = (float)(gSong.arpRate[gTrk] % NARPR) / (float)(NARPR - 1);
+			s.name = "A.RT"; s.help = "ARPEGGIATOR RATE: 1/16, 1/8, 1/32, 1/16T, 1/8T"; s.steps = NARPR;
+		} else if (i == OPT_ARPS) {
+			gWin.optBuf[bi] = (float)(gSong.arpSpan[gTrk] % NARPS) / (float)(NARPS - 1);
+			s.name = "A.SP"; s.help = "ARPEGGIATOR CHORD / SPAN: TRI, 7TH, OCT, 2OCT, 5TH"; s.steps = NARPS;
 		} else if (i == OPT_TUNEQ) {
 			gWin.optBuf[bi] = (float)(TUNEQ(gSong.opt[OPT_VARIP]) % 3) / 2.f;
 			s.name = "TUNE.Q"; s.help = "TUNE QUANTIZE: FREE, SEMITONES, OR THE SCALE + KEY (SETUP)"; s.steps = 3;
@@ -765,6 +783,9 @@ static void cSlotSet(const Slot* s, float v) {
 			u8* m = s->idx == OPT_SMTH ? &gSong.smoothMask : &gSong.brainMask;
 			*m = (u8)(v >= 0.5f ? (*m | (1u << gTrk)) : (*m & ~(1u << gTrk))); gChanged = 1; cSlotShowOvr(s); return;
 		}
+		if (s->idx == OPT_ARP) { gSong.arpMode[gTrk] = (u8)((int)(v * (float)(NARP - 1) + 0.5f) % NARP); gChanged = 1; cSlotShowOvr(s); return; }
+		if (s->idx == OPT_ARPR) { gSong.arpRate[gTrk] = (u8)((int)(v * (float)(NARPR - 1) + 0.5f) % NARPR); gChanged = 1; cSlotShowOvr(s); return; }
+		if (s->idx == OPT_ARPS) { gSong.arpSpan[gTrk] = (u8)((int)(v * (float)(NARPS - 1) + 0.5f) % NARPS); gChanged = 1; cSlotShowOvr(s); return; }
 		if (s->idx == OPT_TUNEQ || s->idx == OPT_VARIP) {   // the two share OPT_VARIP: VARI.P bit 0, TUNE.Q bits 1..2
 			u8 o = gSong.opt[OPT_VARIP];
 			if (s->idx == OPT_TUNEQ) o = (u8)((o & ~6u) | (((u8)(int)(v * 2.f + 0.5f) % 3) << 1));
@@ -829,6 +850,9 @@ static void cFmt(const Slot* s, char* o) {
 		if (s->idx == OPT_GROOVE) { mm_str(o, 12, GROOVE_NAMES[gSong.groove[gTrk] % NGROOVE], 0, 0); return; }
 		if (s->idx == OPT_SMTH) { mm_str(o, 12, (gSong.smoothMask >> gTrk) & 1 ? "ON" : "OFF", 0, 0); return; }
 		if (s->idx == OPT_BRAIN) { mm_str(o, 12, (gSong.brainMask >> gTrk) & 1 ? "ON" : "OFF", 0, 0); return; }
+		if (s->idx == OPT_ARP) { mm_str(o, 12, ARP_NAMES[gSong.arpMode[gTrk] % NARP], 0, 0); return; }
+		if (s->idx == OPT_ARPR) { mm_str(o, 12, ARPR_NAMES[gSong.arpRate[gTrk] % NARPR], 0, 0); return; }
+		if (s->idx == OPT_ARPS) { mm_str(o, 12, ARPS_NAMES[gSong.arpSpan[gTrk] % NARPS], 0, 0); return; }
 		if (s->idx == OPT_SCALE) { mm_str(o, 12, SCALE_NAMES[gSong.opt[OPT_SCALE] % NSCALE], 0, 0); return; }
 		if (s->idx == OPT_KEY) { mm_str(o, 12, KN[gSong.opt[OPT_KEY] % 12], 0, 0); return; }
 		if (s->idx == OPT_OCT) {
@@ -893,12 +917,15 @@ static void cAction(int a) {
 	case A_SHFL: case A_SHFR: histBegin(); engTrackShift(gSong.curPat, gTrk, a == A_SHFL ? -1 : 1); gChanged = 1; toast(a == A_SHFL ? "SHIFTED <" : "SHIFTED >", 0); break;
 	case A_EUCM: case A_EUCP: case A_EUCR: {
 		int len = engClipLen(gSong.curPat, gTrk);
-		int* pu = &gWin.eucPulses[gTrk]; int* ro = &gWin.eucRot[gTrk];
-		if (a == A_EUCM) *pu = *pu > 0 ? *pu - 1 : 0;
-		if (a == A_EUCP) *pu = *pu < len ? *pu + 1 : len;
-		if (a == A_EUCR) *ro = len > 0 ? (*ro + 1) % len : 0;
-		histBegin(); engEuclid(gSong.curPat, gTrk, *pu, *ro); gChanged = 1;
-		{ char b[24], n1[4], n2[4], n3[4]; mm_itoa(*pu, n1); mm_itoa(len, n2); mm_itoa(*ro, n3); mm_str(b, 24, "EUC ", n1, "/"); int k = slen(b); mm_str(b + k, 24 - k, n2, " R", n3); toast(b, 0); }
+		int pu = gSong.eucPulses[gTrk];
+		int ro = gSong.eucRot[gTrk];
+		if (a == A_EUCM) pu = pu > 0 ? pu - 1 : 0;
+		if (a == A_EUCP) pu = pu < len ? pu + 1 : len;
+		if (a == A_EUCR) ro = len > 0 ? (ro + 1) % len : 0;
+		gSong.eucPulses[gTrk] = (u8)pu;
+		gSong.eucRot[gTrk] = (u8)ro;
+		histBegin(); engEuclid(gSong.curPat, gTrk, pu, ro); gChanged = 1;
+		{ char b[24], n1[4], n2[4], n3[4]; mm_itoa(pu, n1); mm_itoa(len, n2); mm_itoa(ro, n3); mm_str(b, 24, "EUC ", n1, "/"); int k = slen(b); mm_str(b + k, 24 - k, n2, " R", n3); toast(b, 0); }
 		break;
 	}
 	case A_DBL: {
@@ -1532,7 +1559,7 @@ static void drawViewLocks(const UiSub* sub, int by, int bh) {
 	srect(VP_X + 82, by + 3, 21, barH - 5, C_BTN); rframe(VP_X + 82, by + 3, 21, barH - 5, C_BTNE); text7C(VP_X + 92, by + 7, ">", C_TEXT);
 	static const char* AB[4] = {"CLR", "CPY", "PST", "ON"};
 	static const char* ON_N[4] = {"OFF", "ON", "LCK", "KIL"};
-	static const char* RM_N[NRM] = {"FLT", "UP", "DN", "FLM"};
+	static const char* RM_N[NRM] = {"FLT", "UP", "DN", "FLM", "ACC", "DEC", "OCT"};
 	Step* st = editStep();
 	for (int b = 0; b < 5; b++) {   // CLR CPY PST, then the step's kind (OFF / ON / LCK / KIL), then how its repeats go (R.MD)
 		int bx = VP_X + 108 + b * 35, bw = b == 4 ? 36 : 33;
@@ -2166,6 +2193,150 @@ static void drawViewXY(int by, int bh) {
 	textFitC(px + 192 + (pw - 192) / 2, bY + 8, pw - 198, sn, gSnipOn ? C_DARK : C_CYAN);
 }
 
+static void drawViewPunch(int by, int bh) {
+	// Top toolbar: LATCH mode | CLR LN / CLR LT | REC status
+	int ty = by + 3, th = 19;
+	int anyLat = gPunchLatch != 0;
+	int anyLane = 0;
+	const u8* lane = gSong.punchLane[gSong.curPat % NPAT];
+	int plen = engPunchLen();
+	for (int i = 0; i < plen; i++) if (lane[i]) { anyLane = 1; break; }
+
+	srect(VP_X + 3, ty, 66, th, C_BTN);
+	rframe(VP_X + 3, ty, 66, th, gWin.punchLatchMode ? C_AMBER : C_BTNE);
+	if (gWin.punchLatchMode) rect(VP_X + 4, ty + th - 3, 64, 2, C_AMBER);
+	textFitC(VP_X + 36, ty + 6, 60, gWin.punchLatchMode ? "LATCH ON" : "MOMENT", gWin.punchLatchMode ? C_AMBER : C_TEXT);
+
+	srect(VP_X + 72, ty, 66, th, C_BTN);
+	rframe(VP_X + 72, ty, 66, th, (anyLat || anyLane) ? C_REC : C_BTNE);
+	textFitC(VP_X + 105, ty + 6, 60, anyLat ? "REL ALL" : "CLR LN", (anyLat || anyLane) ? C_WHITE : C_DIM);
+
+	srect(VP_X + 141, ty, VP_W - 144, th, gRec ? 0x2E1410 : C_BG);
+	rframe(VP_X + 141, ty, VP_W - 144, th, gRec ? C_REC : C_LINE);
+	textFitC(VP_X + 141 + (VP_W - 144) / 2, ty + 6, VP_W - 150,
+		gRec ? "REC: HOLD PAD TO RECORD" : "HOLD PAD (B+TAP: CLR)", gRec ? C_RECT : C_DIM);
+
+	// 2 x 4 tactile Ulm/Braun Punch-In FX pads
+	static const u32 PCOL[NPUNCH] = {0xE8B931, 0xE8B931, 0xE8B931, 0x5FB7C9, 0x5FB7C9, 0xD6452B, 0xD87B43, 0x6BB67E};
+	int gy = by + 26, gh = bh - 30, pw = VP_W / 4, ph = gh / 2;
+	u8 act = gPunchActive, held = gPunchMask, lat = gPunchLatch;
+	for (int f = 0; f < NPUNCH; f++) {
+		int c = f & 3, r = f >> 2;
+		int x = VP_X + c * pw + 3, y = gy + r * ph + 2, w = pw - 6, h = ph - 4;
+		int isOn = (act >> f) & 1;
+		int isLat = (lat >> f) & 1;
+		int isHeld = (held >> f) & 1;
+		int hasAuto = 0;
+		for (int i = 0; i < plen; i++) if ((lane[i] >> f) & 1) { hasAuto = 1; break; }
+		u32 col = PCOL[f];
+		u32 bg = isOn ? mix(C_BTN, col, 0.30f) : C_BTN;
+		srect(x, y, w, h, bg);
+		rframe(x, y, w, h, isOn ? C_WHITE : hasAuto ? col : C_BTNE);
+		rect(x + 2, y + 2, w - 4, 2, col);
+		lbox(x + w / 2, y + 7, w - 6, PUNCH_NAMES[f], 0);
+		const char* st = isHeld ? "ACTIVE" : isLat ? "LATCHED" : isOn ? "AUTO" : hasAuto ? "LOCKED" : "READY";
+		textFitC(x + w / 2, y + h / 2 + 1, w - 8, st, isOn ? C_WHITE : hasAuto ? col : C_DIM);
+		// Mini 16-segment step automation strip along pad bottom
+		int sx0 = x + 4, sy0 = y + h - 10, sw = (w - 8) / 16;
+		if (sw < 2) sw = 2;
+		int curS = gPlaying ? (int)(((long)engPos16()) % plen) : -1;
+		for (int q = 0; q < 16; q++) {
+			int i0 = q * plen / 16, i1 = (q + 1) * plen / 16;
+			if (i1 <= i0) i1 = i0 + 1;
+			int hit = 0, playHere = 0;
+			for (int i = i0; i < i1 && i < plen; i++) {
+				if ((lane[i] >> f) & 1) hit = 1;
+				if (i == curS) playHere = 1;
+			}
+			rect(sx0 + q * sw, sy0, sw - 1 > 0 ? sw - 1 : 1, hit ? 5 : 2,
+				playHere ? C_WHITE : hit ? col : 0x262522);
+		}
+	}
+}
+
+static void drawViewScene(int by, int bh) {
+	// Top toolbar (y = by + 3 .. by + 23): MORPH | CAP A | CAP B | SWAP | CLR
+	int ty = by + 3, th = 20, bw = (VP_W - 10) / 5;
+	int hasA = gSong.sceneMask & 1, hasB = (gSong.sceneMask >> 1) & 1;
+	static const char* BT[5] = {"MORPH", "CAP A", "CAP B", "SWAP", "CLR"};
+	for (int b = 0; b < 5; b++) {
+		int x = VP_X + 5 + b * bw;
+		int on = (b == 0 && gSceneOn) || (b == 1 && hasA) || (b == 2 && hasB);
+		u32 oc = b == 0 ? C_AMBER : b == 1 ? TCOL[0] : b == 2 ? C_CYAN : C_BTNE;
+		srect(x + 1, ty, bw - 2, th, C_BTN);
+		rframe(x + 1, ty, bw - 2, th, on ? oc : C_BTNE);
+		if (on) rect(x + 2, ty + th - 3, bw - 4, 2, oc);
+		textFitC(x + bw / 2, ty + 6, bw - 6, BT[b], on ? C_WHITE : C_TEXT);
+	}
+
+	// Middle: Machined Braun Horizontal Crossfader A <---> B (y = by + 28 .. by + 114)
+	{
+		int fx = VP_X + 6, fy = by + 28, fw = VP_W - 12, fh = 84;
+		srect(fx, fy, fw, fh, C_PANEL);
+		rframe(fx, fy, fw, fh, gSceneOn ? C_AMBER : C_LINE);
+		// Header row inside crossfader card: A badge, % readout, B badge
+		lbox(fx + 22, fy + 6, 34, hasA ? "A *" : "A", 0);
+		{
+			char mb[20], pct[6];
+			mm_itoa((int)(gSceneMorph * 100.f + 0.5f), pct);
+			mm_str(mb, 20, gSceneOn ? "MORPH " : "OFF ", pct, "%");
+			text7C(fx + fw / 2, fy + 8, mb, gSceneOn ? C_AMBER : C_DIM);
+		}
+		lbox(fx + fw - 22, fy + 6, 34, hasB ? "B *" : "B", 0);
+
+		// Horizontal fader track + calibrated 9-point ticks
+		int tx = fx + 14, tw = fw - 28, trY = fy + 34, trH = 12;
+		for (int q = 0; q <= 8; q++) {
+			int gx = tx + tw * q / 8;
+			int maj = (q == 0 || q == 4 || q == 8);
+			rect(gx, trY - (maj ? 5 : 3), 1, maj ? 4 : 2, maj ? C_DIM : C_KNOBE);
+			rect(gx, trY + trH + 1, 1, maj ? 4 : 2, maj ? C_DIM : C_KNOBE);
+		}
+		rect(tx, trY, tw, trH, C_DARK);
+		recessedFrame(tx, trY, tw, trH);
+		int mx = tx + 2 + (int)(gSceneMorph * (float)(tw - 4));
+		if (mx > tx + 2) rect(tx + 2, trY + 2, mx - (tx + 2), trH - 4, mix(C_DARK, C_AMBER, gSceneOn ? 0.80f : 0.30f));
+		if (mx < tx + tw - 2) rect(mx, trY + 2, (tx + tw - 2) - mx, trH - 4, mix(C_DARK, C_CYAN, gSceneOn ? 0.55f : 0.18f));
+		// Machined crossfader handle cap
+		int cw = 18, cx = tx + (int)(gSceneMorph * (float)(tw - cw));
+		srect(cx, trY - 6, cw, trH + 12, C_CAP);
+		rframe(cx, trY - 6, cw, trH + 12, gTouchKind == 76 ? C_AMBER : C_WHITE);
+		rect(cx + cw / 2 - 1, trY - 3, 2, trH + 6, gSceneOn ? C_AMBER : C_DARK);
+
+		// Bottom row inside card: LOAD A | C-STICK X HINT | LOAD B
+		int ly = fy + fh - 21;
+		srect(fx + 6, ly, 62, 16, C_BTN); rframe(fx + 6, ly, 62, 16, hasA ? C_BTNE : C_LINE);
+		textFitC(fx + 37, ly + 4, 56, "LOAD A", hasA ? C_TEXT : C_DIM);
+		textFitC(fx + fw / 2, ly + 4, fw - 144, "C-STICK X: MORPH", C_DIM);
+		srect(fx + fw - 68, ly, 62, 16, C_BTN); rframe(fx + fw - 68, ly, 62, 16, hasB ? C_BTNE : C_LINE);
+		textFitC(fx + fw - 37, ly + 4, 56, "LOAD B", hasB ? C_TEXT : C_DIM);
+	}
+
+	// Bottom: 8-track live morph diff map (tap a track to toggle EX exclude)
+	{
+		int my = by + 118, mh = bh - 122;
+		int tw = VP_W / 4, rh = mh / 2;
+		for (int t = 0; t < NTRK; t++) {
+			int x = VP_X + (t & 3) * tw + 3, y = my + (t >> 2) * rh + 2;
+			int w = tw - 6, h = rh - 4;
+			int ex = (gSong.caExcl >> t) & 1;
+			int diff = engSceneDiffTrack(t);
+			u32 tc = TCOL[t];
+			srect(x, y, w, h, C_BTN);
+			rframe(x, y, w, h, ex ? C_AMBER : diff ? tc : C_LINE);
+			rect(x + 2, y + 2, w - 4, 2, tc);
+			char nm[6]; int k = 0; for (; gSong.name[t][k] && k < 5; k++) nm[k] = gSong.name[t][k]; nm[k] = 0;
+			textFitC(x + w / 2, y + 7, w - 6, nm, ex ? C_DIM : C_WHITE);
+			if (ex) {
+				srect(x + w / 2 - 12, y + h - 13, 24, 10, C_AMBER);
+				text7C(x + w / 2, y + h - 11, "EX", C_DARK);
+			} else {
+				textFitC(x + w / 2, y + h - 11, w - 6, diff ? "MORPH" : "SAME", diff ? tc : C_DIM);
+			}
+		}
+	}
+}
+
 static void drawViewBrws(int by, int bh) {
 	int cw = VP_W / 2, ch = bh / 4;
 	for (int i = 0; i < NBR; i++) {
@@ -2287,6 +2458,9 @@ static void pickFmtItem(int k, char* o) {
 		if (s.idx == OPT_TUNEQ) { static const char* TQ[3] = {"FREE", "SEMI", "SCALE"}; mm_str(o, 12, TQ[k % 3], 0, 0); return; }
 		if (s.idx == OPT_GROOVE) { mm_str(o, 12, GROOVE_NAMES[k % NGROOVE], 0, 0); return; }
 		if (s.idx == OPT_AFILL) { static const char* AF[5] = {"OFF", "2B", "4B", "8B", "16B"}; mm_str(o, 12, AF[k % 5], 0, 0); return; }
+		if (s.idx == OPT_ARP) { mm_str(o, 12, ARP_NAMES[k % NARP], 0, 0); return; }
+		if (s.idx == OPT_ARPR) { mm_str(o, 12, ARPR_NAMES[k % NARPR], 0, 0); return; }
+		if (s.idx == OPT_ARPS) { mm_str(o, 12, ARPS_NAMES[k % NARPS], 0, 0); return; }
 		if (s.idx == OPT_SCALE) { mm_str(o, 12, SCALE_NAMES[k % NSCALE], 0, 0); return; }
 		if (s.idx == OPT_KEY) { mm_str(o, 12, KN[k % 12], 0, 0); return; }
 		if (s.idx == OPT_OCT) {
@@ -2660,6 +2834,8 @@ static void drawCockpit(u32* bot) {
 	case VW_PANSND: drawViewPanSnd(by, bh); break;
 	case VW_4D:     drawView4D(by, bh); break;
 	case VW_XY:     drawViewXY(by, bh); break;
+	case VW_PUNCH:  drawViewPunch(by, bh); break;
+	case VW_SCENE:  drawViewScene(by, bh); break;
 	case VW_BRWS:   drawViewBrws(by, bh); break;
 	default:        drawViewSlots(sub, by, bh); break;
 	}
@@ -3099,8 +3275,11 @@ static void cTouchDown(int x, int y) {
 					if (st->on && !(st->ratchet & RATCH_CNT)) st->ratchet |= 1;
 					if (st->on && !st->chance) st->chance = 100;
 					__sync_synchronize(); gChanged = 1; toast(ON_T[st->on & 3], 0);
-				} else if (b == 4 && st) {   // R.MD: the repeats FLAT, ramping UP, DOWN, or a FLAM
-					static const char* RM_T[NRM] = {"REPEATS: FLAT", "REPEATS: RAMP UP", "REPEATS: RAMP DOWN", "FLAM: A GRACE HIT BEFORE"};
+				} else if (b == 4 && st) {   // R.MD: FLAT, UP, DN, FLAM, ACCEL, DECEL, OCT
+					static const char* RM_T[NRM] = {
+						"REPEATS: FLAT", "REPEATS: RAMP UP", "REPEATS: RAMP DOWN", "FLAM: A GRACE HIT BEFORE",
+						"REPEATS: ACCEL BOUNCE", "REPEATS: DECEL BOUNCE", "REPEATS: OCTAVE CLIMB"
+					};
 					histBegin(); int m = (RATCH_MODE(st->ratchet) + 1) % NRM;
 					st->ratchet = (u8)((st->ratchet & RATCH_CNT) | (m << 4));
 					if (!(st->ratchet & RATCH_CNT)) st->ratchet |= 1;
@@ -3546,6 +3725,112 @@ static void cTouchDown(int x, int y) {
 		}
 		return;
 	}
+	case VW_PUNCH: {
+		if (y < by + 24) {
+			if (x < VP_X + 70) {
+				gWin.punchLatchMode ^= 1;
+				toast(gWin.punchLatchMode ? "PUNCH: LATCH MODE" : "PUNCH: MOMENTARY", 0);
+			} else if (x < VP_X + 140) {
+				if (gPunchLatch) {
+					gPunchLatch = 0;
+					toast("PUNCH LATCHES CLEARED", 0);
+				} else {
+					histBegin();
+					engPunchClear(gSong.curPat);
+					gChanged = 1;
+					toast("PUNCH LANE CLEARED", 0);
+				}
+			}
+			return;
+		}
+		int gy = by + 26, gh = bh - 30, pw = VP_W / 4, ph = gh / 2;
+		int c = (x - VP_X) / pw, r = (y - gy) / ph;
+		if (c < 0) c = 0;
+		if (c > 3) c = 3;
+		if (r < 0) r = 0;
+		if (r > 1) r = 1;
+		int f = r * 4 + c;
+		u8 bit = (u8)(1u << f);
+		if (gHeldKeys & K_B) {
+			histBegin();
+			gPunchLatch &= (u8)~bit;
+			for (int i = 0; i < NSTEP; i++) gSong.punchLane[gSong.curPat % NPAT][i] &= (u8)~bit;
+			gChanged = 1;
+			toast("CLEARED ", PUNCH_NAMES[f]);
+			return;
+		}
+		if (gWin.punchLatchMode || gWin.lHeld) {
+			if (gWin.lHeld) gWin.lUsed = 1;
+			gPunchLatch ^= bit;
+			toast(PUNCH_NAMES[f], (gPunchLatch & bit) ? " LATCHED" : " OFF");
+			return;
+		}
+		gPunchMask |= bit;
+		gTouchKind = 75;
+		gTouchIdx = f;
+		if (gRec && gPlaying) {
+			int plen = engPunchLen();
+			int ps = (int)(((long)engPos16()) % plen);
+			if (ps >= 0 && ps < NSTEP) { gSong.punchLane[gSong.curPat % NPAT][ps] |= bit; gChanged = 1; }
+		}
+		return;
+	}
+	case VW_SCENE: {
+		if (y < by + 26) {
+			int bw = (VP_W - 10) / 5;
+			int b = (x - (VP_X + 5)) / bw;
+			if (b < 0) b = 0;
+			if (b > 4) b = 4;
+			if (b == 0) {
+				if (!gSceneOn && !(gSong.sceneMask & 3)) engSceneCapture(0);
+				gSceneOn ^= 1;
+				toast(gSceneOn ? "SCENE MORPH ON" : "SCENE MORPH OFF", 0);
+			} else if (b == 1) {
+				histBegin(); engSceneCapture(0); gChanged = 1; toast("SCENE A CAPTURED", 0);
+			} else if (b == 2) {
+				histBegin(); engSceneCapture(1); gChanged = 1; toast("SCENE B CAPTURED", 0);
+			} else if (b == 3) {
+				histBegin(); engSceneSwap(); gChanged = 1; toast("SCENES A <-> B SWAPPED", 0);
+			} else {
+				histBegin(); engSceneClear(); gChanged = 1; toast("SCENES CLEARED", 0);
+			}
+			return;
+		}
+		if (y < by + 114) {
+			int fx = VP_X + 6, fy = by + 28, fw = VP_W - 12, fh = 84;
+			if (y >= fy + fh - 23) {
+				if (x < fx + 72 && (gSong.sceneMask & 1)) {
+					histBegin(); engSceneRecall(0); gSceneMorph = 0.f; gChanged = 1; toast("SCENE A LOADED", 0); return;
+				}
+				if (x > fx + fw - 72 && (gSong.sceneMask & 2)) {
+					histBegin(); engSceneRecall(1); gSceneMorph = 1.f; gChanged = 1; toast("SCENE B LOADED", 0); return;
+				}
+			}
+			int tx = fx + 14, tw = fw - 28;
+			float v = (float)(x - tx) / (float)tw;
+			if (v < 0.f) v = 0.f;
+			if (v > 1.f) v = 1.f;
+			gSceneMorph = v;
+			if (!gSceneOn && (gSong.sceneMask & 3)) gSceneOn = 1;
+			gTouchKind = 76;
+			{ char ov[16]; int k = mm_itoa((int)(v * 100.f + 0.5f), ov); ov[k++] = '%'; ov[k] = 0; valOvrShow("SCENE A<>B", ov, C_AMBER); }
+			return;
+		}
+		// Bottom 8-track strip: tap track to toggle caExcl (EX)
+		int my = by + 118, mh = bh - 122;
+		int c = (x - VP_X) / (VP_W / 4);
+		int r = (y - my) / (mh / 2);
+		if (c < 0) c = 0;
+		if (c > 3) c = 3;
+		if (r < 0) r = 0;
+		if (r > 1) r = 1;
+		int t = r * 4 + c;
+		histBegin();
+		gSong.caExcl ^= (u8)(1u << t);
+		gChanged = 1;
+		toast(gSong.name[t], (gSong.caExcl >> t) & 1 ? ": SCENE / CA EXCLUDED" : ": INCLUDED");
+		return;
+	}
 	case VW_BRWS: {
 		int cw = VP_W / 2, ch = bh / 4;
 		int c = (x - VP_X) / cw;
@@ -3841,6 +4126,18 @@ static void cTouchHeld(int x, int y, float dt) {
 		return;
 	}
 
+	// Scene A/B Crossfader horizontal drag
+	if (gTouchKind == 76) {
+		int tx = VP_X + 20, tw = VP_W - 40;
+		float v = (float)(x - tx) / (float)tw;
+		if (v < 0.f) v = 0.f;
+		if (v > 1.f) v = 1.f;
+		gSceneMorph = v;
+		if (!gSceneOn && (gSong.sceneMask & 3)) gSceneOn = 1;
+		{ char ov[16]; int k = mm_itoa((int)(v * 100.f + 0.5f), ov); ov[k++] = '%'; ov[k] = 0; valOvrShow("SCENE A<>B", ov, C_AMBER); }
+		return;
+	}
+
 	// Mute hold -> global mute
 	if (gTouchKind == 49 && !gTouchMoved && gTouchT >= 0.4f) {
 		toggleGlobMute(gTouchIdx);
@@ -3859,6 +4156,9 @@ static void cTouchUp(void) {
 			if (gPlaying) { engTransport(2); toast("PAUSED", 0); }
 			else if (gPaused) { engTransport(1); toast("RESUMED", 0); }
 		}
+		break;
+	case 75:
+		gPunchMask &= (u8)~(1u << (gTouchIdx & 7));
 		break;
 	case 40:
 		browseOpen(gBrowseSel);
@@ -4026,7 +4326,9 @@ static void cTouchUp(void) {
 				if (ck == 2) {
 					pickOpenSlot(us, gTouchIdx, &s, n);   // many values: the picker
 				} else if (ck == 1) {   // a few: the arrow half that was touched
-					int i = gTouchIdx & 15, up = gCellR[i].horiz ? gTouchX0 >= gCellR[i].x + gCellR[i].w / 2 : gTouchY0 < gCellR[i].y + gCellR[i].h / 2 + 4;
+					int i = gTouchIdx & 15;
+					int cy = gCellR[i].h > 0 ? (gCellR[i].y + gCellR[i].h / 2 + 4) : (vpBodyY() + (i >= 4 ? vpBodyH() * 3 / 4 : vpBodyH() / 4));
+					int up = gCellR[i].horiz ? gTouchX0 >= gCellR[i].x + gCellR[i].w / 2 : gTouchY0 < cy;
 					int nxt = cur + (up ? 1 : -1); if (nxt < 0) nxt = 0; if (nxt > n - 1) nxt = n - 1;
 					cSlotSet(&s, (float)nxt / (float)(n - 1));
 					gWin.helpT = 2.5f;
@@ -4117,6 +4419,22 @@ static int cockpitUpdate(const UiIn* in) {
 				gWin.selUsed = 1;
 				gRec ^= 1;
 				toast(gRec ? "REC ARMED" : "REC OFF", 0);
+			}
+			if (d & K_A) {   // button-only C (COLOR): toggles live COLOR, or step COLOR while editing a step
+				gWin.selUsed = 1;
+				colorTap();
+			}
+			if (d & K_B) {   // button-only Euclid rotate
+				gWin.selUsed = 1;
+				cAction(A_EUCR);
+			}
+			if (!(h & K_X) && (d & K_DLEFT)) {   // button-only Euclid -
+				gWin.selUsed = 1;
+				cAction(A_EUCM);
+			}
+			if (!(h & K_X) && (d & K_DRIGHT)) {   // button-only Euclid +
+				gWin.selUsed = 1;
+				cAction(A_EUCP);
 			}
 			if (gWin.selT > 0.6f && !gWin.selUsed && !in->touch) {
 				gWin.selUsed = 1;
@@ -4342,7 +4660,14 @@ static int cockpitUpdate(const UiIn* in) {
 		gXYy = 0;
 	}
 
-	// ---- C-stick: adjust focused slot
+	// ---- C-stick: X sweeps Scene A/B morph when active; Y adjusts focused slot
+	if (gSceneOn && (in->sx > 0.20f || in->sx < -0.20f)) {
+		float nv = gSceneMorph + in->sx * dt * 1.4f;
+		if (nv < 0.f) nv = 0.f;
+		if (nv > 1.f) nv = 1.f;
+		gSceneMorph = nv;
+		{ char ov[16]; int k = mm_itoa((int)(nv * 100.f + 0.5f), ov); ov[k++] = '%'; ov[k] = 0; valOvrShow("SCENE A<>B", ov, C_AMBER); }
+	}
 	if (gWin.focusSlot >= 0 && gCock && (in->sy > 0.25f || in->sy < -0.25f)) {
 		const UiSlot* us = activeUiSlot(gWin.focusSlot);
 		if (us) {
@@ -4352,6 +4677,14 @@ static int cockpitUpdate(const UiIn* in) {
 				cSlotSet(&s, s.steps > 1 ? quant(nv, s.steps) : nv);
 				gWin.helpT = 2.5f;
 			}
+		}
+	}
+	if (gTouchKind == 75 && gRec && gPlaying) {
+		int plen = engPunchLen();
+		int ps = (int)(((long)engPos16()) % plen);
+		if (ps >= 0 && ps < NSTEP) {
+			gSong.punchLane[gSong.curPat % NPAT][ps] |= (u8)(1u << (gTouchIdx & 7));
+			gChanged = 1;
 		}
 	}
 	if (gWin.helpT > 0) gWin.helpT -= dt;
