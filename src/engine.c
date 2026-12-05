@@ -15,7 +15,7 @@ volatile float gXYx, gXYy;
 volatile int gHitFlash[NTRK];
 volatile int gPlayStep[NTRK];
 volatile int gQueuedPat = -1;
-volatile int gFill;
+volatile int gFill, gAutoFillOn;
 volatile float gMeter[NTRK], gMeterL, gMeterR;
 const char* TC_NAMES[NTC] = {"OFF", "1/32", "1/16T", "1/16", "1/8T", "1/8"};
 const float TC_GRID[NTC] = {0.f, 0.5f, 2.f / 3.f, 1.f, 4.f / 3.f, 2.f};
@@ -23,7 +23,7 @@ volatile int gRptFreeN; volatile u32 gRptMask; volatile float gRptG16 = 1.f; vol
 RptHit gRptLog[64]; volatile int gRptW;
 volatile float gRptVel[NTRK] = {0.85f, 0.85f, 0.85f, 0.85f, 0.85f, 0.85f, 0.85f, 0.85f};
 volatile int gOvrPar[NTRK] = {-1, -1, -1, -1, -1, -1, -1, -1}; volatile float gOvrVal[NTRK];
-const char* COND_NAMES[NCOND] = {"1:2", "2:2", "1:3", "2:3", "3:3", "1:4", "2:4", "3:4", "4:4", "1ST", "!1ST", "FILL", "!FILL", "PRE", "!PRE", "OCT?", "WT?", "VEL?"};
+const char* COND_NAMES[NCOND] = {"1:2", "2:2", "1:3", "2:3", "3:3", "1:4", "2:4", "3:4", "4:4", "1ST", "!1ST", "FILL", "!FILL", "PRE", "!PRE", "OCT?", "WT?", "VEL?", "RMP+", "RMP-", "LK12"};
 const char* XYT_NAMES[NXYT] = {"POS", "TUNE", "DECAY", "FM", "COLOR", "FILTER", "DRIVE", "SEND", "SMART"};
 static const int XYT_P[NXYT] = {P_POS, P_TUNE, P_DECAY, P_FM, P_COLOR, P_FILTER, P_DRIVE, P_SEND, -1};
 float gTables[NTAB][TFR][TLEN];
@@ -1461,6 +1461,32 @@ static void smartAxis(const Voice* v, float* lo, int a, float ax, float amt) {  
 		else lo[0] += ax * 0.17f * amt;
 	}
 }
+// MOTION SMOOTH: a track's locked knobs glide from this step's lock to the next locked step's, instead of jumping
+#define NSMP 13
+static const int SMP[NSMP] = {P_POS, P_TUNE, P_FCUT, P_FRES, P_DRIVE, P_M1, P_M2, P_M3, P_M4, P_M5, P_M6, P_M7, P_M8};
+static struct { int n, step; s8 k[NSMP]; float d[NSMP]; double t0, t1; } gSm[NTRK];   // per track: the glides (param index, total change) over t0..t1 (16ths)
+static int smLock(int pat, int t, int si, int par, float* v) {   // the step's lock on par (the pool, or the POS / TUNE lanes)
+	const Step* st = &gSong.pat[pat].s[t][si];
+	if (par == P_POS && st->lock[L_POS]) { *v = (float)(st->lock[L_POS] - 1) / 254.f; return 1; }
+	if (par == P_TUNE && st->lock[L_TUNE]) { *v = (float)(st->lock[L_TUNE] - 1) / 254.f; return 1; }
+	Lock* L = engLockFind(pat, t, si, par); if (L) { *v = (float)L->val / 255.f; return 1; }
+	return 0;
+}
+static void smoothPlan(int t, long relJ, long absJ, float rm, int len, int pat) {   // a new step on a SMOOTH track: plan the glides to the next locks
+	if (pat < 0 || len < 2) { gSm[t].n = 0; return; }
+	int si = engStepIdx(t, relJ, len), any = 0;
+	for (int p = 0; p < NSMP && !any; p++) { float a; any = smLock(pat, t, si, SMP[p], &a); }
+	if (!any) { if ((double)absJ * rm >= gSm[t].t1) gSm[t].n = 0; return; }   // no locks here: the glide under way carries on to its lock
+	gSm[t].n = 0;
+	for (int p = 0; p < NSMP; p++) {
+		float a, b; if (!smLock(pat, t, si, SMP[p], &a)) continue;
+		for (int k = 1; k < len; k++) {
+			int sk = engStepIdx(t, relJ + k, len);
+			if (smLock(pat, t, sk, SMP[p], &b)) { if (gSm[t].n == 0) { gSm[t].t0 = (double)absJ * rm; gSm[t].t1 = (double)(absJ + k) * rm; }
+				if ((double)(absJ + k) * rm == gSm[t].t1) { gSm[t].k[gSm[t].n] = (s8)p; gSm[t].d[gSm[t].n] = b - a; gSm[t].n++; } break; }
+		}
+	}
+}
 static float gClrLast[NTRK];   // each track's last COLOR value: a new hit starts its smoother from there (no step in the tone)
 static float gClrK = 0.3f;     // 1 - exp(-CTRL / (1.5 ms * SR)): a 1.5 ms one-pole per control block (set in engInit)
 static void voiceCtrl(Voice* v) {
@@ -1497,6 +1523,14 @@ static void voiceCtrl(Voice* v) {
 				if (ax > -0.001f && ax < 0.001f) continue;
 				smartAxis(v, lo, a, ax, xy);
 			}
+		}
+	}
+	if (gSm[v->trk].n && gPlaying && ((gSong.smoothMask >> v->trk) & 1)) {   // MOTION SMOOTH: part of the way to the next lock
+		double span = gSm[v->trk].t1 - gSm[v->trk].t0; float f = span > 0 ? (float)((gPos16 - gSm[v->trk].t0) / span) : 0.f; f = f < 0 ? 0 : f > 1 ? 1 : f;
+		for (int i = 0; i < gSm[v->trk].n; i++) {
+			int p = SMP[(int)gSm[v->trk].k[i]]; float d = gSm[v->trk].d[i] * f;
+			if (p == P_POS) lo[1] += d; else if (p == P_TUNE) lo[0] += d * (72.f / 48.f); else if (p == P_FCUT) lo[5] += d * (9.966f / 8.f);
+			else if (p == P_FRES) lo[10] += d; else if (p == P_DRIVE) lo[14] += d; else lo[18 + (p - P_M1)] += d;
 		}
 	}
 	{   // COLOR: a one-pole (1.5 ms) toward this hit's live ^ step colour; a fixed macro on top of the knobs
@@ -1600,6 +1634,17 @@ static float quantMidi(float m) {   // TUNE.Q: FREE, SEMI (to the semitone), SCA
 	}
 	return m;
 }
+static float degShift(float m, int deg) {   // m moved deg notes along the pads' scale (from KEY), keeping any detune
+	int sc = gSong.opt[OPT_SCALE] % NSCALE, key = gSong.opt[OPT_KEY] % 12;
+	const u8* iv = SCALE_IV[sc]; int n = 0; while (iv[n + 1] != 12) n++; n++;
+	float r = m - (float)key; int o = (int)floorx((double)(r / 12.f)); float w = r - (float)(o * 12);
+	int bi = 0; float bd = 1e9f;
+	for (int i = 0; i <= n; i++) { float d = w - (float)(i < n ? iv[i] : 12); d = d < 0 ? -d : d; if (d < bd) { bd = d; bi = i; } }
+	if (bi == n) { bi = 0; o++; }
+	float detune = r - (float)(o * 12 + iv[bi]);
+	int ni = bi + deg, oo = o + (ni >= 0 ? ni / n : -((-ni + n - 1) / n)); ni = ((ni % n) + n) % n;
+	return (float)(key + oo * 12 + iv[ni]) + detune;
+}
 static void voiceKill(int t) {   // a KILL step: what the track plays lets go now (8 ms)
 	for (int k = 0; k < 2; k++) { Voice* v = &gV[t][k]; if (!v->on) continue; if (!v->dying || v->fadeC < coef60(0.008f, 1)) { v->dying = 1; v->fadeC = coef60(0.008f, 1); } v->bs.gate = 1; v->bs.held = 0; }
 }
@@ -1655,8 +1700,13 @@ static void voiceStart(int t, float vel, const Step* st, int si, int pat) {
 		if (st->lock[L_DEC]) dec = (float)(st->lock[L_DEC] - 1) / 254.f;
 		if (st->lock[L_FM]) fm = (float)(st->lock[L_FM] - 1) / 254.f;
 	}
-	if (gStartAct == 1) semis += 12.f;   // OCT?: up an octave this time
-	if (gStartAct == 2) pos = (float)(hash2((u32)gClock, (u32)t * 977u + 5u) & 0xFFFF) / 65535.f;   // WT?: somewhere else in the table
+	if (st) {   // BRAIN (the pattern's transpose, in scale degrees) and RMP+ / RMP- (a degree a pass)
+		int deg = ((gSong.brainMask >> t) & 1) ? gSong.brainRoot[cp] : 0, rd = (gStartAct >> 8) & 15;
+		deg += rd >= 8 ? rd - 16 : rd;
+		if (deg) semis = degShift(tuneMidi(tune) + semis, deg) - tuneMidi(tune);
+	}
+	if ((gStartAct & 3) == 1) semis += 12.f;   // OCT?: up an octave this time
+	if ((gStartAct & 3) == 2) pos = (float)(hash2((u32)gClock, (u32)t * 977u + 5u) & 0xFFFF) / 65535.f;   // WT?: somewhere else in the table
 	if (TUNEQ(gSong.opt[OPT_VARIP])) semis = quantMidi(tuneMidi(tune) + semis) - tuneMidi(tune);   // TUNE.Q
 	v->on = 1; v->fade = 1; v->vel = 1.f - P[P_VEL] + P[P_VEL] * vel;
 	v->tabI = pstep(P[P_TABLE], NTAB); v->tab = (const float (*)[TLEN])gTables[v->tabI];
@@ -2614,6 +2664,9 @@ int engStepIdx(int t, long j, int len) {   // FWD, REV, PING-PONG, RANDOM (in RN
 	case DIR_RND: { int b = pstep(gSong.p[t][P_RNDSTP], 16) + 1; long blk = j / b; u32 h = (u32)blk * 2654435761u ^ (u32)(t + 1) * 40503u ^ (u32)gRunSeed * 2246822519u; h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
 		int nb = (len + b - 1) / b; return (int)(((h % (u32)nb) * (u32)b + (u32)(j % b)) % (u32)len); }
 	case DIR_STUT: { int s = gStutStep[t]; if (s >= 0 && s < len) return s; return (int)(j % len); }   // a held step repeats
+	case DIR_DRUNK: { u32 h = hash2((u32)j * 2654435761u + 11u, (u32)(t + 1) * 40503u ^ (u32)gRunSeed * 2246822519u); long k = j + (long)(h % 3u) - 1; return (int)(((k % len) + len) % len); }   // a step back, still or on
+	case DIR_SKIP: { int k = (int)(j % len), half = (len + 1) / 2; return k < half ? 2 * k : 2 * (k - half) + 1; }   // 0 2 4 .. then 1 3 5 ..
+	case DIR_CONV: { int k = (int)(j % len); return (k & 1) ? len - 1 - k / 2 : k / 2; }   // 0, last, 1, last-1 .. (outside in)
 	default: return (int)(j % len);
 	}
 }
@@ -2632,6 +2685,8 @@ static void songBar(void) {   // a bar went by: the next entry when this one has
 	if (++gSongRep > gSong.chainRep[i % NCHAIN]) { gSongRep = 0; i++; if (i >= gSong.chainN) { if (gSong.chainLoop) i = 0; else { gPlaying = 0; i = 0; } } gSongIdx = i; }
 	gSong.curPat = gSong.chainPat[gSongIdx % NCHAIN] % NPAT; gQueuedPat = -1;
 }
+static double gEvAt;   // when the hit being decided lands (16ths): AUTO FILL goes by the bar it lands in
+static int autoFillAt(double pos16) { static const int AFN[5] = {0, 2, 4, 8, 16}; int af = gSong.autoFill; return gPlaying && af >= 1 && af <= 4 && ((long)(pos16 / 16.0) % AFN[af]) == AFN[af] - 1; }
 static int stepPlays(int t, long j, int len, const Pattern* pat, int depth) {
 	const Step* st = &pat->s[t][engStepIdx(t, j, len)]; int c = st->chance;
 	if (c == 100) return 1;
@@ -2642,7 +2697,7 @@ static int stepPlays(int t, long j, int len, const Pattern* pat, int depth) {
 	case COND_1_3: return loop % 3 == 0; case COND_2_3: return loop % 3 == 1; case COND_3_3: return loop % 3 == 2;
 	case COND_1_4: return loop % 4 == 0; case COND_2_4: return loop % 4 == 1; case COND_3_4: return loop % 4 == 2; case COND_4_4: return loop % 4 == 3;
 	case COND_1ST: return loop == 0; case COND_NOT1ST: return loop != 0;
-	case COND_FILL: return gFill; case COND_NOTFILL: return !gFill;
+	case COND_FILL: return gFill || autoFillAt(gEvAt); case COND_NOTFILL: return !(gFill || autoFillAt(gEvAt));
 	case COND_PRE: case COND_NOTPRE: {   // the last conditional step before this one on the track
 		int r = 1;
 		if (depth < 4) for (long k = j - 1; k >= 0 && k > j - len; k--) {
@@ -2650,11 +2705,16 @@ static int stepPlays(int t, long j, int len, const Pattern* pat, int depth) {
 			if (p->on && p->chance != 100) { r = stepPlays(t, k, len, pat, depth + 1); break; }
 		}
 		return c == COND_PRE ? r : !r; }
-	case COND_OCT: case COND_WT: case COND_VEL: return 1;   // chance actions: the step plays; the roll picks the action
+	case COND_OCT: case COND_WT: case COND_VEL: case COND_RAMP_U: case COND_RAMP_D: case COND_LK12: return 1;   // actions and components: the step plays
 	}
 	return 1;
 }
 
+const char* GROOVE_NAMES[NGROOVE] = {"OFF", "MPC54", "MPC62", "DILLA", "DRUNK", "PUSH", "PULL"};
+static const float GROOVE_T[NGROOVE][4] = {   // each 16th's offset in a 4-step cycle, in steps
+	{0, 0, 0, 0}, {0, 0.08f, 0, 0.08f}, {0, 0.24f, 0, 0.24f}, {0, 0.17f, -0.04f, 0.12f},
+	{0.03f, -0.05f, 0.07f, -0.02f}, {-0.06f, -0.06f, -0.06f, -0.06f}, {0.06f, 0.06f, 0.06f, 0.06f}
+};
 volatile int gPaused;
 static long patResetJ(long j, float rm) {   // M.RST: the pattern's master reset puts every track back to step 1 every 16 / 32 / 48 / 64 master 16ths
 	int r = gSong.patReset[gSong.curPat % NPAT];
@@ -2693,6 +2753,7 @@ static int gatherEvents2(double from, double p0, double p1, float sps16, Ev* ev,
 			int si = engStepIdx(t, relJ, len); const Step* st = &pat->s[t][si];
 			if (!st->on) continue;
 			double tm = (double)j * rm + ((j & 1) ? swing * rm : 0) + (double)st->nudge * (1.0 - (double)qt) / 133.3 * rm;
+			{ int g = gSong.groove[t] % NGROOVE; if (g) { tm += (double)GROOVE_T[g][j & 3] * rm; if (tm < 0) tm = 0; } }   // the track's groove table
 			float dr = gSong.p[t][P_DRIFT];
 			if (dr > 0.01f) { u32 h = hash2((u32)t * 7919u + 17u, (u32)j ^ (gRunSeed << 20)); tm += ((double)(h & 0xFFFF) / 65535.0 - 0.5) * 0.5 * dr * rm; }   // DRIFT: timing
 			int trig = st->on == STEP_TRIG, rc = st->ratchet & RATCH_CNT, rmode = RATCH_MODE(st->ratchet);
@@ -2702,14 +2763,22 @@ static int gatherEvents2(double from, double p0, double p1, float sps16, Ev* ev,
 				u32 h = hash2((u32)j * 2246822519u + 7u, (u32)t * 3266489917u ^ gRunSeed);
 				if (h & 0x10000u) { int c = st->chance - 101; if (c == COND_OCT) act = 1; else if (c == COND_WT) act = 2; else actVel = 0.35f + 0.65f * (float)(h & 0xFFFF) / 65535.f; }
 			}
+			if (trig && st->chance >= 101 + COND_RAMP_U && st->chance <= 101 + COND_LK12) {   // step components: which pass this is
+				long loop = len > 0 ? relJ / len : 0; int c = st->chance - 101;
+				if (c == COND_RAMP_U) act |= (int)((loop % 8) & 15) << 8;
+				if (c == COND_RAMP_D) act |= (int)((-(loop % 8)) & 15) << 8;
+				if (c == COND_LK12 && (loop & 1)) act |= 4;   // locks only on the even passes
+			}
 			if (trig && rmode == RM_FLAM && R >= 1) {   // FLAM: a grace hit 22 ms before, softer
 				double e = tm - 0.022 * (double)SR * (double)sps16; if (e < 0) e = 0;
+				gEvAt = tm;
 				if (e >= from && e < p1 && (st->chance == 100 || stepPlays(t, relJ, len, pat, 0)) && diceOk(t, j) && !engSilent(t) && ne < maxEv) {
 					ev[ne].off = (int)floorx((e - p0) / sps16 + 0.5); ev[ne].t = t; ev[ne].vel = (actVel >= 0 ? actVel : (float)st->vel / 127.f) * 0.55f; ev[ne].st = st; ev[ne].at = e; ev[ne].si = si; ev[ne].pat = cp; ev[ne].act = act; ne++; }
 			}
 			for (int r = 0; r < R; r++) {
 				double e = tm + (double)r * rm / R;
 				if (e < from || e >= p1) continue;
+				gEvAt = tm;
 				if (st->chance != 100 && !stepPlays(t, relJ, len, pat, 0)) break;
 				if (!r && !diceOk(t, j)) break;
 				if (engSilent(t) && trig) continue;
@@ -3015,6 +3084,7 @@ static void renderChunk(float* l, float* r, int n) {
 		if (gSong.songOn && gSong.chainN) songBar();
 		else if (gQueuedPat >= 0) { gSong.curPat = gQueuedPat; gQueuedPat = -1; }
 	}
+	gAutoFillOn = autoFillAt(p0);   // AUTO FILL: FILL holds itself through the last bar of every N (shown; each hit checks its own bar)
 	if (gDoneTo < p0 - 0.5 || gDoneTo > p1 + 2.0 || !gPlaying) gDoneTo = p0;   // a real jump: start clean from here
 	Ev ev[48]; int ne = gatherEvents2(gDoneTo < p0 ? gDoneTo : p0, p0, p1, sps16, ev, 48), keep = 0;
 	for (int e = 0; e < ne; e++) {   // drop what already played; what a forward nudge stepped over plays now
@@ -3057,7 +3127,9 @@ static void renderChunk(float* l, float* r, int n) {
 			else if (es && es->on == STEP_KILL) voiceKill(ev[e].t);
 			else {
 				gStartAct = ev[e].act;
-				voiceStart(ev[e].t, ev[e].vel, es, ev[e].si, ev[e].pat);
+				int si = ev[e].si; Step noLk;
+				if (es && (ev[e].act & 4)) { noLk = *es; mm_set(noLk.lock, 0, NL); es = &noLk; si = -1; }   // LK12 on an odd pass: no locks
+				voiceStart(ev[e].t, ev[e].vel, es, si, ev[e].pat);
 				gStartAct = 0;
 				if (es) midiOutHit(ev[e].t, ev[e].vel, at, es);
 			}
@@ -3076,6 +3148,8 @@ static void renderChunk(float* l, float* r, int n) {
 			long origJ = gClipMode ? (long)floorx(gClipOrig[t] / rm + 0.5) : 0;
 			long relJ = gClipMode ? (long)(gPos16 / rm) - origJ : patResetJ((long)(gPos16 / rm), rm);
 			gPlayStep[t] = engStepIdx(t, relJ < 0 ? 0 : relJ, len);
+			if ((gSong.smoothMask >> t) & 1) { long aj = (long)(gPos16 / rm); if (aj != gSm[t].step) { gSm[t].step = (int)aj; smoothPlan(t, relJ < 0 ? 0 : relJ, aj, rm, len, engActivePat(t)); } }
+			else gSm[t].n = 0;
 		}
 	}
 	inputRun(n, gSong.fx[FX_SCD] > 0.005f && anyKeyTrack());
@@ -3190,6 +3264,7 @@ void engTransport(int play) {
 	if (play == 2) { if (gPlaying) { gPlaying = 0; gPaused = 1; } return; }   // PAUSE: the playhead stays; tails ring out
 	if (play == 1 && gPaused) { gPaused = 0; gDoneTo = gPos16; gPlaying = 1; return; }   // RESUME from where it paused
 	gPaused = 0;
+	for (int t = 0; t < NTRK; t++) { gSm[t].n = 0; gSm[t].step = -1; }   // MOTION SMOOTH plans afresh
 	if (play) {
 		gPos16 = 0; gDoneTo = 0; gRunSeed++;
 		for (int t = 0; t < NTRK; t++) gClipOrig[t] = 0.0;

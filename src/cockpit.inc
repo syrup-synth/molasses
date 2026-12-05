@@ -67,6 +67,10 @@ static const char* ACT_H[NACT] = {
 };
 #define OPT_RVMUTE 200   // virtual option id -> bit 1 of gSong.opt[OPT_MUTE] (PRE vs POST reverb mute)
 #define OPT_TUNEQ 201    // virtual option id -> bits 1..2 of gSong.opt[OPT_VARIP]: TUNE.Q FREE / SEMI / SCALE
+#define OPT_AFILL 202    // virtual: gSong.autoFill (OFF 2B 4B 8B 16B)
+#define OPT_GROOVE 203   // virtual: gSong.groove[gTrk]
+#define OPT_SMTH 204     // virtual: gSong.smoothMask bit gTrk
+#define OPT_BRAIN 205    // virtual: gSong.brainMask bit gTrk
 
 typedef struct {
 	const char* lbl;   // override label (0 = use engine/slot name)
@@ -286,6 +290,10 @@ static const UiSub SUB_GROOV[] = {
 		{0, DOM_ACT, A_EUCM, UI_BTN}, {0, DOM_ACT, A_EUCP, UI_BTN},
 		{0, DOM_ACT, A_EUCR, UI_BTN}, {0, DOM_ACT, A_RIFF, UI_BTN},
 		{0, DOM_ACT, A_MUTATE, UI_BTN}, {0, DOM_ACT, A_CLRLK, UI_BTN}
+	}},
+	{"FEEL", "GROOVE TABLE, MOTION SMOOTH, BRAIN, AUTO FILL", VW_SLOTS, 4, {
+		{"GROOVE", DOM_OPT, OPT_GROOVE, UI_BTN}, {"SMOOTH", DOM_OPT, OPT_SMTH, UI_BTN},
+		{"BRAIN", DOM_OPT, OPT_BRAIN, UI_BTN}, {"A.FILL", DOM_OPT, OPT_AFILL, UI_BTN}
 	}}
 };
 static const UiSub SUB_TRKS[] = {
@@ -355,7 +363,7 @@ static const UiSection WGRID[WROWS][WCOLS] = {
 	{
 		{"STEPS", "STP", 1, SUB_STEPS},
 		{"LOCKS", "LCK", 2, SUB_LOCKS},
-		{"GROOV", "GRV", 3, SUB_GROOV},
+		{"GROOV", "GRV", 4, SUB_GROOV},
 		{"TRKS",  "TRK", 1, SUB_TRKS},
 		{"CLIPS", "CLP", 2, SUB_CLIPS}
 	},
@@ -621,6 +629,18 @@ static Slot wMakeSlot(const UiSlot* us, int slotIdx) {
 		} else if (i == OPT_RVMUTE) {
 			gWin.optBuf[bi] = (float)((gSong.opt[OPT_MUTE] >> 1) & 1);
 			s.name = "RV.MT"; s.help = "REVERB MUTE: PRE (TAILS RING) OR POST (KILL WET)"; s.steps = 2;
+		} else if (i == OPT_AFILL) {
+			gWin.optBuf[bi] = (float)(gSong.autoFill % 5) / 4.f;
+			s.name = "A.FILL"; s.help = "AUTO FILL: FILL STEPS PLAY IN THE LAST BAR OF EVERY 2 / 4 / 8 / 16"; s.steps = 5;
+		} else if (i == OPT_GROOVE) {
+			gWin.optBuf[bi] = (float)(gSong.groove[gTrk] % NGROOVE) / (float)(NGROOVE - 1);
+			s.name = "GROOVE"; s.help = "THIS TRACK'S GROOVE TABLE: MPC54 MPC62 DILLA DRUNK PUSH PULL"; s.steps = NGROOVE;
+		} else if (i == OPT_SMTH) {
+			gWin.optBuf[bi] = (float)((gSong.smoothMask >> gTrk) & 1);
+			s.name = "SMOOTH"; s.help = "MOTION SMOOTH: LOCKS GLIDE TO THE NEXT LOCKED STEP"; s.steps = 2;
+		} else if (i == OPT_BRAIN) {
+			gWin.optBuf[bi] = (float)((gSong.brainMask >> gTrk) & 1);
+			s.name = "BRAIN"; s.help = "FOLLOW BRAIN: THE PATTERN'S TRANSPOSE (CHAIN > BRN) MOVES THIS TRACK'S NOTES"; s.steps = 2;
 		} else if (i == OPT_TUNEQ) {
 			gWin.optBuf[bi] = (float)(TUNEQ(gSong.opt[OPT_VARIP]) % 3) / 2.f;
 			s.name = "TUNE.Q"; s.help = "TUNE QUANTIZE: FREE, SEMITONES, OR THE SCALE + KEY (SETUP)"; s.steps = 3;
@@ -739,6 +759,12 @@ static void cSlotSet(const Slot* s, float v) {
 			cSlotShowOvr(s);
 			return;
 		}
+		if (s->idx == OPT_AFILL) { gSong.autoFill = (u8)((int)(v * 4.f + 0.5f) % 5); gChanged = 1; cSlotShowOvr(s); return; }
+		if (s->idx == OPT_GROOVE) { gSong.groove[gTrk] = (u8)((int)(v * (float)(NGROOVE - 1) + 0.5f) % NGROOVE); gChanged = 1; cSlotShowOvr(s); return; }
+		if (s->idx == OPT_SMTH || s->idx == OPT_BRAIN) {
+			u8* m = s->idx == OPT_SMTH ? &gSong.smoothMask : &gSong.brainMask;
+			*m = (u8)(v >= 0.5f ? (*m | (1u << gTrk)) : (*m & ~(1u << gTrk))); gChanged = 1; cSlotShowOvr(s); return;
+		}
 		if (s->idx == OPT_TUNEQ || s->idx == OPT_VARIP) {   // the two share OPT_VARIP: VARI.P bit 0, TUNE.Q bits 1..2
 			u8 o = gSong.opt[OPT_VARIP];
 			if (s->idx == OPT_TUNEQ) o = (u8)((o & ~6u) | (((u8)(int)(v * 2.f + 0.5f) % 3) << 1));
@@ -799,6 +825,10 @@ static void cFmt(const Slot* s, char* o) {
 		if (s->idx == OPT_RVMUTE) { mm_str(o, 12, (gSong.opt[OPT_MUTE] & 2) ? "POST" : "PRE", 0, 0); return; }
 		if (s->idx == OPT_VARIP) { mm_str(o, 12, (gSong.opt[OPT_VARIP] & 1) ? "TAPE" : "TEMPO", 0, 0); return; }
 		if (s->idx == OPT_TUNEQ) { static const char* TQ[3] = {"FREE", "SEMI", "SCALE"}; mm_str(o, 12, TQ[TUNEQ(gSong.opt[OPT_VARIP]) % 3], 0, 0); return; }
+		if (s->idx == OPT_AFILL) { static const char* AF[5] = {"OFF", "2B", "4B", "8B", "16B"}; mm_str(o, 12, AF[gSong.autoFill % 5], 0, 0); return; }
+		if (s->idx == OPT_GROOVE) { mm_str(o, 12, GROOVE_NAMES[gSong.groove[gTrk] % NGROOVE], 0, 0); return; }
+		if (s->idx == OPT_SMTH) { mm_str(o, 12, (gSong.smoothMask >> gTrk) & 1 ? "ON" : "OFF", 0, 0); return; }
+		if (s->idx == OPT_BRAIN) { mm_str(o, 12, (gSong.brainMask >> gTrk) & 1 ? "ON" : "OFF", 0, 0); return; }
 		if (s->idx == OPT_SCALE) { mm_str(o, 12, SCALE_NAMES[gSong.opt[OPT_SCALE] % NSCALE], 0, 0); return; }
 		if (s->idx == OPT_KEY) { mm_str(o, 12, KN[gSong.opt[OPT_KEY] % 12], 0, 0); return; }
 		if (s->idx == OPT_OCT) {
@@ -1572,10 +1602,13 @@ static void drawViewTrks(int by, int bh) {
 		rect(x + 3, y + 3, w - 6, 2, tc);
 		char hd[10], tn[4]; mm_itoa(t + 1, tn);
 		mm_str(hd, 10, tn, " ", gSong.name[t]);
-		if ((gSong.caExcl >> t) & 1) {   // left out of CONTROL ALL: a small EX beside the name
-			lbox(x + 3 + (w - 26) / 2, y + 7, w - 26, hd, (pmut || gmut) && !so);
-			srect(x + w - 21, y + 3, 18, 11, C_AMBER); text7C(x + w - 12, y + 5, "EX", C_DARK);
-		} else lbox(x + w / 2, y + 7, w - 6, hd, (pmut || gmut) && !so);
+		{   // EX (left out of CONTROL ALL) and BR (follows BRAIN): small tags beside the name
+			int ex = (gSong.caExcl >> t) & 1, br = (gSong.brainMask >> t) & 1, nb = ex + br, bw = w - 6 - nb * 20;
+			lbox(x + 3 + bw / 2, y + 7, bw, hd, (pmut || gmut) && !so);
+			int tx = x + w - 21;
+			if (ex) { srect(tx, y + 3, 18, 11, C_AMBER); text7C(tx + 9, y + 5, "EX", C_DARK); tx -= 20; }
+			if (br) { srect(tx, y + 3, 18, 11, C_CYAN); text7C(tx + 9, y + 5, "BR", C_DARK); }
+		}
 		// structure / layer tag + meter bar
 		int st = pstep(gSong.p[t][P_STRUCT], NSTRUCT);
 		textFitC(x + w / 2, y + 23, w - 8, st ? engStructShort(st) : "LAYERS", C_DIM);
@@ -1778,7 +1811,7 @@ static void drawViewSong(int by, int bh) {
 	}
 	// Per-pattern volume bar (y = by + 39..56): drag left/right to level-match P1-P8 (unity 100% at 75%)
 	{
-		int vx = VP_X + 4, vy = by + 39, vw = VP_W - 76, vh = 17;
+		int vx = VP_X + 4, vy = by + 39, vw = VP_W - 144, vh = 17;
 		float pv = (S->p[S->curPat][P_EXINIT] > 0.5f) ? S->p[S->curPat][P_PATVOL] : 0.75f;
 		srect(vx, vy, vw, vh, C_BTN);
 		rframe(vx, vy, vw, vh, gTouchKind == 65 ? C_WHITE : C_BTNE);
@@ -1801,6 +1834,11 @@ static void drawViewSong(int by, int bh) {
 		rframe(rx, ry, 64, 17, r ? C_AMBER : C_BTNE);
 		if (r) rect(rx + 1, ry + 14, 62, 2, C_AMBER);
 		text7C(rx + 32, ry + 5, RN[r], r ? C_WHITE : C_TEXT);
+		int b = S->brainRoot[S->curPat % NPAT], bx = VP_X + VP_W - 136;   // BRN: this pattern's transpose in scale degrees (tap left -, right +)
+		char bv[12], bn[6]; int k = 0; if (b > 0) bn[k++] = '+'; mm_itoa(b, bn + k); mm_str(bv, 12, "BRN:", bn, 0);
+		srect(bx, ry, 64, 17, C_BTN); rframe(bx, ry, 64, 17, b ? C_CYAN : C_BTNE);
+		if (b) rect(bx + 1, ry + 14, 62, 2, C_CYAN);
+		text7C(bx + 32, ry + 5, bv, b ? C_WHITE : C_TEXT);
 	}
 	static const char* CB[5] = {"SONG", "LOOP", "+ADD", "-POP", "CLR"};
 	int cy = by + 59, cw = (VP_W - 8) / 5;
@@ -2247,6 +2285,8 @@ static void pickFmtItem(int k, char* o) {
 		static const char* const CTN[3] = {"OFF", "1 BAR", "2 BAR"};
 		if (s.idx == OPT_EFXRT) { mm_str(o, 12, EFXRT_NAMES[k % NEFXRT], 0, 0); return; }
 		if (s.idx == OPT_TUNEQ) { static const char* TQ[3] = {"FREE", "SEMI", "SCALE"}; mm_str(o, 12, TQ[k % 3], 0, 0); return; }
+		if (s.idx == OPT_GROOVE) { mm_str(o, 12, GROOVE_NAMES[k % NGROOVE], 0, 0); return; }
+		if (s.idx == OPT_AFILL) { static const char* AF[5] = {"OFF", "2B", "4B", "8B", "16B"}; mm_str(o, 12, AF[k % 5], 0, 0); return; }
 		if (s.idx == OPT_SCALE) { mm_str(o, 12, SCALE_NAMES[k % NSCALE], 0, 0); return; }
 		if (s.idx == OPT_KEY) { mm_str(o, 12, KN[k % 12], 0, 0); return; }
 		if (s.idx == OPT_OCT) {
@@ -3126,6 +3166,11 @@ static void cTouchDown(int x, int y) {
 		if (r > 1) r = 1;
 		int t = r * 4 + c;
 		int cardX = VP_X + c * cw + 2, cardY = by + r * ch + 2, w = cw - 4, h = ch - 4;
+		if (gHeldKeys & K_B) {   // B + a card: this track follows BRAIN (BR)
+			gSong.brainMask ^= (u8)(1u << t); gChanged = 1;
+			toast(gSong.name[t], (gSong.brainMask >> t) & 1 ? " FOLLOWS BRAIN" : " IGNORES BRAIN");
+			return;
+		}
 		if ((gHeldKeys & K_L) && (gHeldKeys & K_R)) {   // L+R + a card: leave this track out of CONTROL ALL (EX)
 			gWin.lUsed = gWin.rUsed = 1;
 			gSong.caExcl ^= (u8)(1u << t); gChanged = 1;
@@ -3290,6 +3335,14 @@ static void cTouchDown(int x, int y) {
 			}
 			return;
 		}
+		if (y >= by + 39 && y < by + 58 && x >= VP_X + VP_W - 138 && x < VP_X + VP_W - 70) {   // BRN: - / +
+			int pt = gSong.curPat % NPAT, b = gSong.brainRoot[pt] + (x < VP_X + VP_W - 104 ? -1 : 1);
+			gSong.brainRoot[pt] = (s8)(b < -12 ? -12 : b > 12 ? 12 : b);
+			__sync_synchronize(); gChanged = 1;
+			{ char bn[8]; int k = 0; if (gSong.brainRoot[pt] > 0) bn[k++] = '+'; mm_itoa(gSong.brainRoot[pt], bn + k); valOvrShow("BRAIN", bn, C_CYAN); }
+			if (!gSong.brainMask) toast("BRAIN: SET TRACKS TO FOLLOW (GROOV > FEEL, OR B + TAP IN TRKS)", 0);
+			return;
+		}
 		if (y >= by + 39 && y < by + 58 && x >= VP_X + VP_W - 70) {   // M.RST
 			static const char* RV[5] = {"OFF", "16", "32", "48", "64"};
 			int pt = gSong.curPat % NPAT, r = (gSong.patReset[pt] + 1) % 5;
@@ -3300,7 +3353,7 @@ static void cTouchDown(int x, int y) {
 			return;
 		}
 		if (y >= by + 39 && y < by + 58) {
-			float v = (float)(x - (VP_X + 5)) / (float)(VP_W - 78);
+			float v = (float)(x - (VP_X + 5)) / (float)(VP_W - 146);
 			engSetPatVol(gSong.curPat, v);
 			gChanged = 1;
 			{ char ov[16]; int k = mm_itoa((int)(engPatVol(gSong.curPat) / 0.75f * 100.f + 0.5f), ov); ov[k++] = '%'; ov[k] = 0; valOvrShow("PAT VOL", ov, C_AMBER); }
@@ -3739,7 +3792,7 @@ static void cTouchHeld(int x, int y, float dt) {
 		return;
 	}
 	if (gTouchKind == 65) {
-		float v = (float)(x - (VP_X + 5)) / (float)(VP_W - 78);
+		float v = (float)(x - (VP_X + 5)) / (float)(VP_W - 146);
 		engSetPatVol(gSong.curPat, v);
 		gChanged = 1;
 		{ char ov[16]; int k = mm_itoa((int)(engPatVol(gSong.curPat) / 0.75f * 100.f + 0.5f), ov); ov[k++] = '%'; ov[k] = 0; valOvrShow("PAT VOL", ov, C_AMBER); }

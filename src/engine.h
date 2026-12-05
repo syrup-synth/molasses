@@ -127,9 +127,11 @@ typedef struct { u8 trk, step, par, val; } Lock;   // val: 0..255 -> 0..1
 enum { COND_1_2, COND_2_2, COND_1_3, COND_2_3, COND_3_3, COND_1_4, COND_2_4, COND_3_4, COND_4_4, COND_1ST, COND_NOT1ST,
 	COND_FILL, COND_NOTFILL, COND_PRE, COND_NOTPRE,
 	COND_OCT, COND_WT, COND_VEL,   // MOLC chance actions: always plays; half the time up an octave / a random WT position / a random velocity
+	COND_RAMP_U, COND_RAMP_D, COND_LK12,   // MOLC step components: the note climbs / falls a scale degree each pass (8 then round); locks on every other pass
 	NCOND };
 extern const char* COND_NAMES[NCOND];
 extern volatile int gFill;   // FILL held
+extern volatile int gAutoFillOn;   // AUTO FILL: the last bar of every 2 / 4 / 8 / 16 (gSong.autoFill)
 extern volatile float gMeter[NTRK], gMeterL, gMeterR;   // peaks since the UI last read them (it zeroes them)
 
 // what the touch XY page (and the circle pad) moves (SMART adapts per track / active Sound Structure)

@@ -174,6 +174,19 @@ int main(int argc, char** argv) {
 		tap(140, 50, 2); in.held = K_L | K_R; step(1); in.up = K_L | K_R; in.held = 0; step(2);
 		if (gSong.caExcl != 2) { fprintf(stderr, "CA EXCL: %d, wanted 2\n", gSong.caExcl); return 1; }
 	}
+	if (!strcmp(sc, "feel")) {   // SEQ > GROOV > FEEL: SMOOTH on for this track
+		JUMP(2, 2); sub(3, 4);
+		tap(140, 120, 2); step(3);
+		if (!(gSong.smoothMask & 1)) { fprintf(stderr, "FEEL: SMOOTH not on (%d)\n", gSong.smoothMask); return 1; }
+	}
+	if (!strcmp(sc, "brain")) {   // CHAIN: BRN +1; TRKS: B + tap a card = it follows BRAIN
+		JUMP(2, 4); sub(1, 2);
+		tap(232, 68, 2); step(2);
+		if (gSong.brainRoot[gSong.curPat] != 1) { fprintf(stderr, "BRN: %d, wanted 1\n", gSong.brainRoot[gSong.curPat]); return 1; }
+		JUMP(2, 3);
+		in.down = K_B; step(1); in.held = K_B; tap(140, 50, 2); in.held = K_B; step(1); in.up = K_B; in.held = 0; step(2);
+		if (gSong.brainMask != 2) { fprintf(stderr, "BRAIN mask %d, wanted 2\n", gSong.brainMask); return 1; }
+	}
 	if (!strcmp(sc, "mod")) {
 		JUMP(1, 1);   // FX/M > V/PRS
 		dragXY(34 + 71 + 20, 80, 34 + 71 + 58, 80); step(6);
@@ -348,7 +361,7 @@ int main(int argc, char** argv) {
 	if (!strcmp(sc, "song")) {
 		JUMP(2, 4); sub(1, 2);   // SEQ > CLIPS > CHAIN (PAT VOL + Song Chain)
 		float v0 = engPatVol(gSong.curPat);
-		dragXY(200, 74, 120, 74); step(4);
+		dragXY(160, 74, 70, 74); step(4);   // (the bar ends before BRN and RST)
 		if (fabsf(engPatVol(gSong.curPat) - v0) < 0.1f) {
 			fprintf(stderr, "SEQ > SONG PAT VOL drag did not move (%.2f -> %.2f)\n", v0, engPatVol(gSong.curPat));
 			return 1;
