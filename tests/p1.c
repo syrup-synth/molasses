@@ -30,7 +30,8 @@ int main(void) {
 	check(ok, "16 scan modes");
 	// noise colours: pink and brown darker than white, purple brighter
 	quiet(); p[P_NOISE] = 1; p[P_NDEC] = 1; p[P_NMODE] = 0; p[P_COLOR] = 1; p[P_RES] = 0;
-	float br[NNTYPE]; for (int k = 0; k < NNTYPE; k++) { p[P_NTYPE] = (float)k / 4; ok = !hit(8000); br[k] = hf(0, 8000); }
+	float br[NNTYPE]; for (int k = 0; k < NNTYPE_A; k++) { p[P_NTYPE] = (float)k / (NNTYPE - 1);   // the five filtered colours (CLK8: tests/hexdrums.c; the same noise run as before keeps the filter checks below steady)
+		ok = !hit(8000); br[k] = hf(0, 8000); }
 	printf("  white %.3f pink %.3f brown %.3f purple %.3f res %.3f\n", br[0], br[1], br[2], br[3], br[4]);
 	check(br[1] < br[0] && br[2] < br[1] && br[3] > br[0], "noise colours");
 	// filter types on white noise

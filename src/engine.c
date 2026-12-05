@@ -171,7 +171,7 @@ const ParamInfo PINFO[NP] = {
 	{"DEC", "DECAY: how long the sweep takes to fall", 0},
 	{"ACC", "ACCENT: hard hits (velocity 92+) open it further, harder, and stack", 0},
 	{"GLIDE", "GLIDE: how long a SLIDE step takes to get there", 0},
-	{"DIR", "PLAY ORDER: FWD, REV, PING-PONG, RANDOM, STUT (hold a step while it plays)", NDIR},
+	{"DIR", "PLAY ORDER: FWD, REV, PING-PONG, PP2 (PING-PONG REPEATING THE ENDS), RANDOM, STUT (HOLD A STEP WHILE IT PLAYS)", NDIR},
 	{"RND.ST", "RANDOM STEP: RANDOM jumps in blocks this long", 16},
 	{"SWING", "SWING for this track (GLOBAL = the FX page's)", 0},
 	{"DICE", "DICE: how likely each hit is to play", 0},
@@ -196,7 +196,7 @@ const ParamInfo PINFO[NP] = {
 	{"MODE1", "OSC 1 SCAN MODE (the TONE page's SCAN / SWEEP)", NSMODE},
 	{"O2 DEC", "OSC 2 DECAY", 0},
 	{"O2 FM", "OSC 2 FM from the body", 0},
-	{"N.TYPE", "NOISE COLOUR: WHITE PINK BROWN PURPLE RES", NNTYPE},
+	{"N.TYPE", "NOISE COLOUR: WHITE PINK BROWN PURPLE RES CLK8 (STEPPED 8-BIT, CLOCKED BY COLOR)", NNTYPE},
 	{"TICK", "TICK: a short pitched tick on the attack", 0},
 	{"T.TONE", "TICK TONE", 0},
 	{"T.DEC", "TICK DECAY", 0},
@@ -288,7 +288,7 @@ const char* FTYPE_NAMES[NFTYPE] = {"OFF", "LPF", "HPF", "BPF", "LSF", "HSF", "PE
 const char* TTYPE_NAMES[NTTYPE] = {"SINE", "PULSE", "H.SAW", "BURST", "CLICK", "SNAP", "METAL", "WOOD", "ZAP", "CRACK"};
 const char* EFXRT_NAMES[NEFXRT] = {"PAR", "SER", "SER-M", "PAR-M", "SPLIT"};
 const char* SNIP_NAMES[NSNIP] = {"1/1", "1/2", "1/4", "1/8", "1/12", "1/16", "1/24", "1/32", "1/48", "1/64", "1/128"};
-static const char* NTYPE_N[NNTYPE] = {"WHITE", "PINK", "BROWN", "PURPLE", "RES"};
+static const char* NTYPE_N[NNTYPE] = {"WHITE", "PINK", "BROWN", "PURPLE", "RES", "CLK8"};
 // mod targets: OFF, then the live ones (the mod envelope's; pressure moves them while a note sounds), then the
 // ones a hit sets as it starts (velocity, and pressure at the hit). 65 in all.
 static const int MT_P[NMT] = {-1,
@@ -424,7 +424,7 @@ void engFmtParam(int idx, float v, char* o, int n) {
 	case P_CHOKE: { static const char* C[4] = {"OFF", "A", "B", "C"}; mm_str(o, n, C[pstep(v, 4)], 0, 0); return; }
 	case P_LEN: mm_itoa(pstep(v, NSTEP) + 1, o); return;
 	case P_RATE: mm_str(o, n, RATE_N[pstep(v, NRATE)], 0, 0); return;
-	case P_DIR: { static const char* DN[NDIR] = {"FWD", "REV", "PING", "RND", "STUT"}; mm_str(o, n, DN[pstep(v, NDIR)], 0, 0); return; }
+	case P_DIR: { static const char* DN[NDIR] = {"FWD", "REV", "PING", "PP2", "RND", "STUT"}; mm_str(o, n, DN[pstep(v, NDIR)], 0, 0); return; }
 	case P_RNDSTP: mm_itoa(pstep(v, 16) + 1, o); return;
 	case P_TSWING: if (v < 0.02f) { mm_str(o, n, "GLOBAL", 0, 0); return; } { int k = mm_itoa(50 + (int)((v - 0.02f) / 0.98f * 25.f + 0.5f), o); o[k++] = '%'; o[k] = 0; } return;
 	case P_DICE: { int k = mm_itoa(25 + (int)(v * 75.f + 0.5f), o); o[k++] = '%'; o[k] = 0; return; }
@@ -1048,6 +1048,7 @@ typedef struct {
 	float phW2, incW2, fpos2, pos2, scan2, st1, st2, semi2, lO2, aO2, cO2, fm2, fmMod; const float (*tab2)[TLEN];
 	int sm1, sm2; long rIdx[2]; float rCur[2], rPrev[2];
 	int ntype; float pk0, pk1, pk2, brown, prevN, rlo, rbd, ncolor;
+	float nPhase, nHold, nInc;   // CLK8: a sample-and-hold of 8-bit noise, clocked by COLOR
 	float lT, aT, cT, phT, incT; int ttype;
 	int ftype; float fcut, fres, fA, fenvAmt, fkey, fic1, fic2, fa1, fa2, fa3, fk, fd[4];
 	float sfa[3][4], sfad[3][4]; int nSvf;   // precomputed TPT SVF (a1, a2, a3, k) + per-sample ramps for Sound Structures
@@ -1649,6 +1650,7 @@ static void voiceStart(int t, float vel, const Step* st, int si, int pat) {
 		v->st2 = tScan(P[P_O2STIME]) * 4.f; v->sm2 = pstep(P[P_O2SMODE], NSMODE); v->semi2 = (float)(pstep(P[P_O2SEMI], 49) - 24) + (P[P_O2FINE] - 0.5f);
 		v->aO2 = 1; v->cO2 = coef60(tDecay(P[P_O2DEC]) * relM, 1); v->fm2 = P[P_O2FM] * P[P_O2FM] * 1.5f; v->phW2 = 0.25f;
 		v->ntype = pstep(P[P_NTYPE], NNTYPE); v->ncolor = colorHz(P[P_COLOR]);
+		{ float ci = 0.004f * mm_exp2(P[P_COLOR] * 7.965f); v->nInc = ci > 1.f ? 1.f : ci; v->nPhase = 1.f; v->nHold = 0; }   // CLK8: the first sample takes a value
 		v->lT = P[P_TICK] * 0.9f; v->aT = 1; v->cT = coef60(0.0005f * mm_exp2(P[P_TDEC] * 6.f), 1); v->incT = tickHz(P[P_TTONE]) / SR; v->phT = 0; v->ttype = pstep(P[P_TTYPE], NTTYPE);
 		v->ftype = pstep(P[P_FTYPE], NFTYPE); v->fcut = P[P_FCUT]; v->fres = P[P_FRES]; v->fenvAmt = (P[P_FENV] - 0.5f) * 16.f; v->fkey = P[P_FKEY];
 		v->fA = mm_exp2((P[P_FGAIN] - 0.5f) * 36.f / 6.0206f); v->fk = 2.f - 1.96f * v->fres;
@@ -1779,6 +1781,7 @@ static void voiceRun(Voice* v, int off, int n) {
 			case 2: v->brown = (v->brown + 0.02f * nz) * (1.f / 1.02f); src = v->brown * 3.5f; break;   // BROWN
 			case 3: src = (nz - v->prevN) * 0.5f; v->prevN = nz; break;   // PURPLE
 			case 4: { float rf = v->nf > 0.9f ? 0.9f : v->nf, hh = nz + DENORM - v->rlo - 0.06f * v->rbd; v->rbd += rf * hh; v->rlo += rf * v->rbd; src = v->rbd * 0.35f; break; }   // RES: rings at COLOR
+			case 5: v->nPhase += v->nInc; if (v->nPhase >= 1.f) { v->nPhase -= 1.f; v->nHold = (float)(int)(nz * 127.f) * (1.f / 127.f); } src = v->nHold; break;   // CLK8: held 8-bit steps
 			}
 			if (v->nmode >= 5) {   // squares at clangy, unrelated frequencies: the 808's metal
 				src = 0; int nk = v->nmode == 5 ? 6 : 2;
@@ -2186,12 +2189,13 @@ static void efxRun(Efx* e, int type, float A, float B, float C, float* L, float*
 void engFxName(int i, char* o) {
 	static const char* N[NFX] = {"EFX 1", "", "", "", "EFX 2", "", "", "", "DUCK", "REL", "FILT", "RES", "INPUT", "IN BUS", "COMP", "IN SND"};
 	if (i == FX_E1A || i == FX_E1B || i == FX_E1C || i == FX_E2A || i == FX_E2B || i == FX_E2C) { int slot = i >= FX_E2T, k = i - (slot ? FX_E2A : FX_E1A); mm_str(o, 8, EFX_K[pstep(gSong.fx[slot ? FX_E2T : FX_E1T], NEFX)][k], 0, 0); return; }
-	mm_str(o, 8, i < NFX ? N[i] : "", 0, 0);
+	mm_str(o, 8, i < NFX ? N[i] : i == FX_MDRV ? "M.DRV" : i == FX_MBLD ? "M.BLD" : "", 0, 0);
 }
 void engFmtFx(int i, float v, char* o) {
 	if (i == FX_E1T || i == FX_E2T) { static const char* SH[NEFX] = {"OFF", "CHRUS", "FLANG", "PHASE", "RING", "CRUSH", "ISOL", "VINYL", "WOW", "COMP", "PAN", "DRIVE", "FUZZ", "EQ", "DELAY", "PING", "LP", "HP", "COMB", "ROOM", "TREM", "WAH", "DECIM"}; mm_str(o, 12, SH[pstep(v, NEFX)], 0, 0); return; }
 	if (i == FX_SCD) { int d = (int)(v * 24.f + 0.5f), k = 0; if (d) o[k++] = '-'; k += mm_itoa(d, o + k); o[k++] = 'D'; o[k++] = 'B'; o[k] = 0; return; }
 	if (i == FX_SCR) { fmtMs(0.03f + v * v * 0.8f, o); return; }
+	if (i == FX_MDRV || i == FX_MBLD) { if (v < 0.005f) { mm_str(o, 12, "OFF", 0, 0); return; } fmtPct(v, o); return; }
 	if (i == FX_INLV || i == FX_INSEND) { if (v < 0.005f) { mm_str(o, 12, "OFF", 0, 0); return; } fmtPct(v, o); return; }
 	if (i == FX_INBUS) { static const char* B[6] = {"DRY", "EFX 1", "EFX 2", "DRY 12", "E1 12", "E2 12"}; mm_str(o, 12, B[pstep(v, 6)], 0, 0); return; }
 	if (i == FX_MCOMP) { if (v < 0.01f) { mm_str(o, 12, "GLUE", 0, 0); return; } fmtPct(v, o); return; }
@@ -2460,7 +2464,8 @@ static inline float masterClip(float x) {
 	if (x < -0.65f) return -0.65f - 0.35f * mtanh((-x - 0.65f) * (1.f / 0.35f));
 	return x;
 }
-// MASTER: COLOR (ensemble, DeRez, tape), DC blocker, glue compressor, soft clip, volume. Last in the chain.
+static float gMDrv, gMBld;   // M.DRV / M.BLD, smoothed
+// MASTER: COLOR (ensemble, DeRez, tape), DC blocker, glue compressor, parallel drive, soft clip, volume. Last in the chain.
 static void fxMaster(float* l, float* r, int n) {
 	const float* X = gSong.x;
 	float crel = gKCompRel, catt = gKCompAtt, ensk = gKEnsLp;
@@ -2469,6 +2474,8 @@ static void fxMaster(float* l, float* r, int n) {
 	float tVol = gSong.m[M_VOL], smk = gKSm20; if (gSmVol < 0.f) gSmVol = tVol;
 	float patVolTgt = engPatVol(gSong.curPat);
 	float mmT = gMasterMute ? 0.f : 1.f, mmk = gKSm4;   // MASTER MUTE: ~10 ms to silence
+	float drT = gSong.mDrive, blT = gSong.mBlend;   // M.DRV / M.BLD: parallel soft-clip drive after the glue compressor
+	int drOn = (drT > 0.001f && blT > 0.001f) || gMDrv > 0.0005f || gMBld > 0.0005f;
 	if (ens || lofi) {
 		for (int i = 0; i < n; i++) {
 			float L = l[i], R = r[i];
@@ -2496,7 +2503,17 @@ static void fxMaster(float* l, float* r, int n) {
 		gSmVol += (tVol - gSmVol) * smk;
 		gMmG += (mmT - gMmG) * mmk; if (gMmG < 1e-5f && mmT == 0.f) gMmG = 0.f;
 		float tv = gSmVol * gPatVolSm * gMmG;
-		l[i] = masterClip(yl * gComp) * tv; r[i] = masterClip(yr * gComp) * tv;
+		float cl = yl * gComp, cr = yr * gComp;
+		if (drOn) {   // gain, a rational soft clip (no libm), trim, then wet / dry
+			gMDrv += (drT - gMDrv) * smk; gMBld += (blT - gMBld) * smk;
+			float gain = 1.f + gMDrv * 7.f, trim = 1.f / (1.f + gMDrv * 0.45f);
+			float u = cl * gain; u = u > 3.f ? 3.f : u < -3.f ? -3.f : u;
+			float wl = u * (27.f + u * u) / (27.f + 9.f * u * u) * trim;
+			u = cr * gain; u = u > 3.f ? 3.f : u < -3.f ? -3.f : u;
+			float wr = u * (27.f + u * u) / (27.f + 9.f * u * u) * trim;
+			cl += (wl - cl) * gMBld; cr += (wr - cr) * gMBld;
+		}
+		l[i] = masterClip(cl) * tv; r[i] = masterClip(cr) * tv;
 		{ float a = fabsf_(l[i]), b = fabsf_(r[i]); if (a > gMeterL) gMeterL = a; if (b > gMeterR) gMeterR = b; }
 	}
 }
@@ -2519,6 +2536,7 @@ int engStepIdx(int t, long j, int len) {   // FWD, REV, PING-PONG, RANDOM (in RN
 	switch (d) {
 	case DIR_REV: return len - 1 - (int)(j % len);
 	case DIR_PING: { if (len < 2) return 0; long P = 2L * len - 2, k = j % P; return (int)(k < len ? k : P - k); }
+	case DIR_PING2: { long P = 2L * len, k = j % P; return (int)(k < len ? k : P - 1 - k); }   // the ends twice: 16 steps lock to 32
 	case DIR_RND: { int b = pstep(gSong.p[t][P_RNDSTP], 16) + 1; long blk = j / b; u32 h = (u32)blk * 2654435761u ^ (u32)(t + 1) * 40503u ^ (u32)gRunSeed * 2246822519u; h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
 		int nb = (len + b - 1) / b; return (int)(((h % (u32)nb) * (u32)b + (u32)(j % b)) % (u32)len); }
 	case DIR_STUT: { int s = gStutStep[t]; if (s >= 0 && s < len) return s; return (int)(j % len); }   // a held step repeats
@@ -2562,6 +2580,14 @@ static int stepPlays(int t, long j, int len, const Pattern* pat, int depth) {
 	return 1;
 }
 
+volatile int gPaused;
+static long patResetJ(long j, float rm) {   // M.RST: the pattern's master reset puts every track back to step 1 every 16 / 32 / 48 / 64 master 16ths
+	int r = gSong.patReset[gSong.curPat % NPAT];
+	if (r <= 0 || r > 4) return j;
+	double R = (double)r * 16.0, o = floorx((double)j * (double)rm / R) * R;
+	long oj = (long)(o / (double)rm); if ((double)oj * (double)rm < o - 1e-6) oj++;   // the first step at or after the reset
+	return j - oj;
+}
 static int gatherEvents2(double from, double p0, double p1, float sps16, Ev* ev, int maxEv) {
 	int ne = 0;
 	if (!gPlaying) return 0;
@@ -2575,7 +2601,7 @@ static int gatherEvents2(double from, double p0, double p1, float sps16, Ev* ev,
 		long j0 = (long)(from / rm) - 2, j1 = (long)(p1 / rm) + 2;
 		if (j0 < 0) j0 = 0;
 		for (long j = j0; j <= j1; j++) {
-			long relJ = j - origJ;
+			long relJ = gClipMode ? j - origJ : patResetJ(j, rm);   // (clips keep their own starts)
 			if (relJ < 0) continue;
 			if (gClipMode && gClipOneShot[t] && relJ >= len) {
 				int prev = gClipPrev[t];
@@ -2954,7 +2980,7 @@ static void renderChunk(float* l, float* r, int n) {
 			float rm = RATE_M[pstep(gSong.p[t][P_RATE], NRATE)];
 			int len = engPlayLen(t);
 			long origJ = gClipMode ? (long)floorx(gClipOrig[t] / rm + 0.5) : 0;
-			long relJ = (long)(gPos16 / rm) - origJ;
+			long relJ = gClipMode ? (long)(gPos16 / rm) - origJ : patResetJ((long)(gPos16 / rm), rm);
 			gPlayStep[t] = engStepIdx(t, relJ < 0 ? 0 : relJ, len);
 		}
 	}
@@ -3067,6 +3093,9 @@ void engAuditionNote(int t, float vel, int note, int slide) { if (t < 0 || t >= 
 void engNoteOff(int t) { if (t >= 0 && t < NTRK) gNoteOff[t] = 1; }
 void engTransport(int play) {
 	gCountReq = -1;
+	if (play == 2) { if (gPlaying) { gPlaying = 0; gPaused = 1; } return; }   // PAUSE: the playhead stays; tails ring out
+	if (play == 1 && gPaused) { gPaused = 0; gDoneTo = gPos16; gPlaying = 1; return; }   // RESUME from where it paused
+	gPaused = 0;
 	if (play) {
 		gPos16 = 0; gDoneTo = 0; gRunSeed++;
 		for (int t = 0; t < NTRK; t++) gClipOrig[t] = 0.0;
@@ -3185,7 +3214,7 @@ void engKitPreset(Song* s, int t, int kind) {
 		q[P_VTHRS] = 0.45f; q[P_V1D] = 15.f / 65.f; q[P_V1A] = 0.76f;
 		break;
 	case 1:   // SNARE: layered body + OSC 2 FD DUAL crack + PINK noise + BURST tick + PEQ presence + 4D mods
-		q[P_NTYPE] = 1.f / 4.f;
+		q[P_NTYPE] = 1.f / (float)(NNTYPE - 1);   // PINK
 		q[P_O2] = 0.40f; q[P_O2TAB] = 19.f / (NTAB - 1); q[P_O2POS] = 0.35f; q[P_O2SEMI] = (24.f + 7.f) / 48.f; q[P_O2DEC] = 0.22f;
 		q[P_TICK] = 0.34f; q[P_TTYPE] = 3.f / (float)(NTTYPE - 1); q[P_TTONE] = 0.62f; q[P_TDEC] = 0.16f;
 		q[P_FTYPE] = 6.f / 7.f; q[P_FCUT] = 0.65f; q[P_FRES] = 0.30f; q[P_FGAIN] = 0.72f; q[P_FENV] = 0.68f; q[P_FDEC] = 0.25f;
@@ -3425,7 +3454,7 @@ static void seqFix(Song* s, const u8* dir) {   // a song from before MOL8: LEN w
 	for (int t = 0; t < NTRK; t++) {
 		float* p = s->p[t]; int len = pstep(p[P_LEN], NSTEP7) + 1; p[P_LEN] = (float)(len - 1) / (float)(NSTEP - 1);
 		p[P_RATE] = (float)R5[pstep(p[P_RATE], 5)] / (float)(NRATE - 1);
-		seqRowDefault(p); if (dir) p[P_DIR] = (float)(dir[t] % 4) / (float)(NDIR - 1);
+		seqRowDefault(p); if (dir) p[P_DIR] = (float)(dir[t] % 4) / (float)(NDIR_A - 1);   // MOLA scale: engSongFix brings it to MOLB
 	}
 }
 static void tableFix(Song* s) {   // before MOL9 there were 8 tables
@@ -3611,10 +3640,20 @@ void engInit(float sampleRate) {
 int engSongValid(const void* buf, int len) {   // a save engSongFix can bring up to date (older ones are shorter)
 	if (len < 4) return 0;
 	u32 m = *(const u32*)buf;
-	return (m == SONG_MAGIC && len >= SONG_SIZE_MOLA) || (m == SONG_MAGIC_MOL9 && len >= SONG_SIZE_MOL9) || (m == SONG_MAGIC_MOL8 && len >= SONG_SIZE_MOL8) || (m == SONG_MAGIC_MOL7 && len >= SONG_SIZE_MOL7)
+	return ((m == SONG_MAGIC || m == SONG_MAGIC_MOLA) && len >= SONG_SIZE_MOLA) || (m == SONG_MAGIC_MOL9 && len >= SONG_SIZE_MOL9) || (m == SONG_MAGIC_MOL8 && len >= SONG_SIZE_MOL8) || (m == SONG_MAGIC_MOL7 && len >= SONG_SIZE_MOL7)
 		|| (m == SONG_MAGIC_MOL6 && len >= SONG_SIZE_MOL6A) || ((m == SONG_MAGIC_OLD || m == SONG_MAGIC_MOL3) && len >= SONG_SIZE_MOL3) || (m == SONG_MAGIC_MOL4 && len >= SONG_SIZE_MOL4) || (m == SONG_MAGIC_MOL5 && len >= SONG_SIZE_MOL5);
 }
+static void legacyP(float* p) {   // one track's knobs from before MOLB: DIR gained PP2 (after PING), N.TYPE gained CLK8 (at the end)
+	static const int DMAP[NDIR_A] = {DIR_FWD, DIR_REV, DIR_PING, DIR_RND, DIR_STUT};
+	p[P_DIR] = (float)DMAP[pstep(p[P_DIR], NDIR_A)] / (float)(NDIR - 1);
+	p[P_NTYPE] = (float)pstep(p[P_NTYPE], NNTYPE_A) / (float)(NNTYPE - 1);
+}
+static void legacyLock(Lock* L) {   // a lock on N.TYPE from before MOLB (DIR can't be locked)
+	if (L->par == P_NTYPE) L->val = (u8)((float)pstep((float)L->val / 255.f, NNTYPE_A) / (float)(NNTYPE - 1) * 255.f + 0.5f);
+}
 void engSongFix(void) {   // a song just loaded: bring an older one up to date, fill in what's missing
+	u32 m0 = gSong.magic;
+	if (m0 == SONG_MAGIC_MOLA) { gSong.magic = SONG_MAGIC; gSong.mDrive = 0; gSong.mBlend = 0; mm_set(gSong.patReset, 0, sizeof(gSong.patReset)); }   // MOLA: the MOLB tail starts off
 	if (gSong.magic == SONG_MAGIC_OLD || gSong.magic == SONG_MAGIC_MOL3 || gSong.magic == SONG_MAGIC_MOL4 || gSong.magic == SONG_MAGIC_MOL5) {
 		static Song5 o; mm_cpy(&o, &gSong, sizeof(o));   // the old layout (four rows of knobs), brought up to MOL5, then widened
 		if (o.magic == SONG_MAGIC_OLD) {   // MOL2: N.MODE had 5 positions (LP BP HP GB GB7); now 7
@@ -3656,7 +3695,14 @@ void engSongFix(void) {   // a song just loaded: bring an older one up to date, 
 	if (gSong.opt[OPT_SCALE] >= NSCALE) gSong.opt[OPT_SCALE] = 0;
 	if (gSong.tc >= NTC || (gSong.tc == 0 && gSong.tcStrength == 0)) { gSong.tc = TC_16; gSong.tcStrength = 100;   // a MOL5 save from before TC
 	}
+	if (m0 != SONG_MAGIC && gSong.magic == SONG_MAGIC) {   // converted from MOLA or older: DIR and N.TYPE to their MOLB positions
+		for (int t = 0; t < NTRK; t++) legacyP(gSong.p[t]);
+		for (int pt = 0; pt < NPAT; pt++) for (int k = 0; k < gSong.nlocks[pt] && k < NLOCK; k++) legacyLock(&gSong.locks[pt][k]);
+	}
 	if (gSong.magic != SONG_MAGIC) engSongDefault(&gSong);
+	if (!(gSong.mDrive >= 0.f && gSong.mDrive <= 1.f)) gSong.mDrive = 0;   // a damaged file (or NaN)
+	if (!(gSong.mBlend >= 0.f && gSong.mBlend <= 1.f)) gSong.mBlend = 0;
+	for (int pt = 0; pt < NPAT; pt++) if (gSong.patReset[pt] > 4) gSong.patReset[pt] = 0;
 	for (int t = 0; t < NTRK; t++) {
 		if (gSong.p[t][P_TRINIT] < 0.5f) { gSong.p[t][P_TRANSP] = 0.5f; gSong.p[t][P_TRINIT] = 1.f; }
 		if (gSong.p[t][P_MDEST2] < 0.01f && gSong.p[t][P_MAMT2] < 0.001f) gSong.p[t][P_MAMT2] = 0.5f;
@@ -3738,7 +3784,7 @@ static int libIsSeqOrPatPar(int p) {
 static void libInitHdr(LibHdr* h, int kind, const char* name, int tag) {
 	mm_set(h, 0, sizeof(*h));
 	h->magic = LIB_MAGIC[kind];
-	h->ver = 1;
+	h->ver = 2;   // 2 = MOLB knob positions (N.TYPE has CLK8); 1 still loads
 	h->tag = (u8)(kind == LIB_PATCH && tag >= 0 && tag < NPTAG ? tag : 0);
 	if (name && name[0]) mm_str(h->name, 16, name, 0, 0);
 }
@@ -3747,7 +3793,7 @@ int engLibPeek(int kind, const void* buf, int len, char* name16, int* tagOut) {
 	if (kind < 0 || kind >= NLIB || !buf || len < (int)sizeof(LibHdr)) return 0;
 	LibHdr h;
 	mm_cpy(&h, buf, sizeof(h));
-	if (h.magic != LIB_MAGIC[kind] || h.ver != 1) return 0;
+	if (h.magic != LIB_MAGIC[kind] || h.ver < 1 || h.ver > 2) return 0;
 	h.name[15] = 0;
 	if (name16) mm_str(name16, 16, h.name, 0, 0);
 	if (tagOut) *tagOut = h.tag < NPTAG ? (int)h.tag : 0;
@@ -3830,10 +3876,11 @@ int engLibApply(int kind, int idx, const void* buf, int len) {
 		if (idx < 0 || idx >= NTRK || len < (int)sizeof(LibPatch)) return 0;
 		LibPatch d;
 		mm_cpy(&d, buf, sizeof(d));
-		if (d.h.magic != LIB_MAGIC[LIB_PATCH] || d.h.ver != 1) return 0;
+		if (d.h.magic != LIB_MAGIC[LIB_PATCH] || d.h.ver < 1 || d.h.ver > 2) return 0;
 		for (int p = 0; p < NP; p++) {
 			if (!libIsSeqOrPatPar(p)) gSong.p[idx][p] = clampf(d.p[p], 0.f, 1.f);
 		}
+		if (d.h.ver < 2) gSong.p[idx][P_NTYPE] = (float)pstep(gSong.p[idx][P_NTYPE], NNTYPE_A) / (float)(NNTYPE - 1);   // a MOLA-era patch
 		gSong.dtype[idx] = clampf(d.dtype, 0.f, 1.f);
 		d.trkName[7] = 0;
 		if (d.trkName[0]) mm_str(gSong.name[idx], 8, d.trkName, 0, 0);
@@ -3844,11 +3891,12 @@ int engLibApply(int kind, int idx, const void* buf, int len) {
 		if (len < (int)sizeof(LibKit)) return 0;
 		static LibKit d;
 		mm_cpy(&d, buf, sizeof(d));
-		if (d.h.magic != LIB_MAGIC[LIB_KIT] || d.h.ver != 1) return 0;
+		if (d.h.magic != LIB_MAGIC[LIB_KIT] || d.h.ver < 1 || d.h.ver > 2) return 0;
 		for (int t = 0; t < NTRK; t++) {
 			for (int p = 0; p < NP; p++) {
 				if (!libIsSeqOrPatPar(p)) gSong.p[t][p] = clampf(d.p[t][p], 0.f, 1.f);
 			}
+			if (d.h.ver < 2) gSong.p[t][P_NTYPE] = (float)pstep(gSong.p[t][P_NTYPE], NNTYPE_A) / (float)(NNTYPE - 1);
 			gSong.dtype[t] = clampf(d.dtype[t], 0.f, 1.f);
 			d.trkName[t][7] = 0;
 			if (d.trkName[t][0]) mm_str(gSong.name[t], 8, d.trkName[t], 0, 0);
@@ -3860,12 +3908,13 @@ int engLibApply(int kind, int idx, const void* buf, int len) {
 		if (idx < 0 || idx >= NPAT || len < (int)sizeof(LibPat)) return 0;
 		static LibPat d;
 		mm_cpy(&d, buf, sizeof(d));
-		if (d.h.magic != LIB_MAGIC[LIB_PAT] || d.h.ver != 1) return 0;
+		if (d.h.magic != LIB_MAGIC[LIB_PAT] || d.h.ver < 1 || d.h.ver > 2) return 0;
 		mm_cpy(&gSong.pat[idx], &d.pat, sizeof(Pattern));
 		gSong.patMute[idx] = d.patMute;
 		engSetPatVol(idx, d.patVol);
 		for (int t = 0; t < NTRK; t++) {
 			for (int k = 0; k < 11; k++) gSong.p[t][LIB_SEQ_PARS[k]] = clampf(d.seqP[t][k], 0.f, 1.f);
+			if (d.h.ver < 2) { static const int DM[NDIR_A] = {DIR_FWD, DIR_REV, DIR_PING, DIR_RND, DIR_STUT}; gSong.p[t][P_DIR] = (float)DM[pstep(gSong.p[t][P_DIR], NDIR_A)] / (float)(NDIR - 1); }   // a MOLA-era pattern
 			if (gSong.p[t][P_TRINIT] < 0.5f) {
 				gSong.p[t][P_TRANSP] = 0.5f;
 				gSong.p[t][P_TRINIT] = 1.f;
@@ -3875,7 +3924,9 @@ int engLibApply(int kind, int idx, const void* buf, int len) {
 		int k = 0;
 		for (int i = 0; i < n; i++) {
 			if (d.locks[i].trk < NTRK && d.locks[i].step < NSTEP && d.locks[i].par < NP) {
-				gSong.locks[idx][k++] = d.locks[i];
+				gSong.locks[idx][k] = d.locks[i];
+				if (d.h.ver < 2) legacyLock(&gSong.locks[idx][k]);
+				k++;
 			}
 		}
 		gSong.nlocks[idx] = (u8)k;
@@ -3886,7 +3937,7 @@ int engLibApply(int kind, int idx, const void* buf, int len) {
 		if (len < (int)sizeof(LibEfx)) return 0;
 		LibEfx d;
 		mm_cpy(&d, buf, sizeof(d));
-		if (d.h.magic != LIB_MAGIC[LIB_EFX] || d.h.ver != 1) return 0;
+		if (d.h.magic != LIB_MAGIC[LIB_EFX] || d.h.ver < 1 || d.h.ver > 2) return 0;
 		for (int i = 0; i < NFX; i++) gSong.fx[i] = clampf(d.fx[i], 0.f, 1.f);
 		for (int i = 0; i < NX; i++) gSong.x[i] = clampf(d.x[i], 0.f, 1.f);
 		gSong.fxSet = 1;

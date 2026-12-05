@@ -116,6 +116,35 @@ int main(int argc, char** argv) {
 		int n = 0; for (int p = 0; p < NPAT; p++) { n += gSong.nlocks[p]; for (int t = 0; t < NTRK; t++) for (int i = 0; i < NSTEP; i++) n += gSong.pat[p].s[t][i].on; }
 		if (n || gSong.chainN || gPlaying) { fprintf(stderr, "NEW SESSION is not blank (%d steps/locks, chain %d)\n", n, gSong.chainN); return 1; }
 	}
+	if (!strcmp(sc, "paint")) {   // hold C: COLOR PAINT; step taps flip COLOR (not on / off); hold again: off
+		JUMP(2, 0);
+		int on2 = gSong.pat[gSong.curPat].s[0][2].on;
+		in.touch = 1; in.tx = 16; in.ty = 200; step(26); in.touch = 0; step(2);
+		tap(STEP_PAD(2), 2); step(2);
+		Step* st = &gSong.pat[gSong.curPat].s[0][2];
+		if (!(st->gate & STEP_CLR) || st->on != on2) { fprintf(stderr, "COLOR PAINT: step 3 not flipped (gate %d, on %d was %d)\n", st->gate, st->on, on2); return 1; }
+		if (gSong.p[0][P_CLR] > 0.5f) { fprintf(stderr, "COLOR PAINT: the hold also toggled live COLOR\n"); return 1; }
+		step(3);
+	}
+	if (!strcmp(sc, "pause")) {   // the corner: tap pauses, tap resumes, hold stops
+		tap(16, 10, 2); step(2);
+		if (gPlaying || !gPaused) { fprintf(stderr, "corner tap did not pause\n"); return 1; }
+		tap(16, 10, 2); step(2);
+		if (!gPlaying || gPaused) { fprintf(stderr, "corner tap did not resume\n"); return 1; }
+		in.touch = 1; in.tx = 16; in.ty = 10; step(30); in.touch = 0; step(2);
+		if (gPlaying || gPaused) { fprintf(stderr, "corner hold did not stop\n"); return 1; }
+		press(K_X); step(10); tap(16, 10, 2); step(2);   // paused for the picture
+	}
+	if (!strcmp(sc, "bus")) {   // FXM > MSTR > BUS: M.DRV and M.BLD
+		JUMP(1, 3); sub(2, 3);
+		drag(34 + 35 + 71, 110, 60); drag(34 + 35 + 142, 110, 60); step(4);
+		if (gSong.mDrive < 0.05f || gSong.mBlend < 0.05f) { fprintf(stderr, "BUS: M.DRV %.2f M.BLD %.2f did not move\n", gSong.mDrive, gSong.mBlend); return 1; }
+	}
+	if (!strcmp(sc, "rst")) {   // SEQ > CLIPS > CHAIN: the RST button cycles this pattern's master reset
+		JUMP(2, 4); sub(1, 2);
+		tap(284, 68, 2); step(2);
+		if (gSong.patReset[gSong.curPat] != 1) { fprintf(stderr, "RST: %d, wanted 1\n", gSong.patReset[gSong.curPat]); return 1; }
+	}
 	if (!strcmp(sc, "mod")) {
 		JUMP(1, 1);   // FX/M > V/PRS
 		dragXY(34 + 71 + 20, 80, 34 + 71 + 58, 80); step(6);

@@ -234,6 +234,11 @@ static const UiSub SUB_MSTR[] = {
 		{0, DOM_MST, M_DFB, UI_FADER}, {"REL.ALL", DOM_PERF, 0, UI_HBAR},
 		{"LEN.ALL", DOM_PERF, 1, UI_FADER}, {"MUTE.B", DOM_PERF, 2, UI_BTN},
 		{"M.MODE", DOM_OPT, OPT_MUTE, UI_BTN}, {"VARI.P", DOM_OPT, OPT_VARIP, UI_BTN}
+	}},
+	{"BUS", "MASTER BUS: COMP, PARALLEL DRIVE + BLEND, SIDECHAIN", VW_SLOTS, 5, {
+		{0, DOM_FX, FX_MCOMP, UI_FADER}, {0, DOM_FX, FX_MDRV, UI_FADER},
+		{0, DOM_FX, FX_MBLD, UI_FADER}, {0, DOM_FX, FX_SCD, UI_FADER},
+		{0, DOM_FX, FX_SCR, UI_FADER}
 	}}
 };
 static const UiSub SUB_COLOR[] = {
@@ -333,7 +338,7 @@ static const UiSection WGRID[WROWS][WCOLS] = {
 		{"M-ENV", "MEN", 1, SUB_MENV},
 		{"V/PRS", "V/P", 2, SUB_VPRS},
 		{"INSFX", "INS", 2, SUB_INSFX},
-		{"MSTR",  "MST", 2, SUB_MSTR},
+		{"MSTR",  "MST", 3, SUB_MSTR},
 		{"COLOR", "CLR", 1, SUB_COLOR}
 	},
 	{
@@ -368,7 +373,8 @@ typedef struct {
 	float helpT;                    // footer parameter help timer
 	// transient hold / chord state (cleared cleanly by winResetHeld)
 	int   lHeld, lUsed, rHeld, rUsed, selUsed, startUsed, yArmUsed, recTouchArm;
-	int   ctrlAll; float caBase[NTRK];   // L+R CONTROL ALL: this knob drag moves every track; their values at touch-down
+	int   ctrlAll; float caBase[NTRK];
+	int   clrPaint, clrHoldUsed, cornUsed; float clrT, cornT;   // C held: COLOR PAINT (step taps flip COLOR); the corner button: tap pause / resume, hold stop   // L+R CONTROL ALL: this knob drag moves every track; their values at touch-down
 	float lT, rT, selT, startT, yArmT, recTouchT;
 	int   holdStep;
 	int   mPar, mTrk, mCnt, mFull;  // live REC motion P-Lock recording state
@@ -467,6 +473,7 @@ static void cockHeaderLoc(char* out, int max) {
 }
 
 static void cockReset(void) {
+	gWin.clrPaint = 0; gWin.clrHoldUsed = 0; gWin.clrT = 0;
 	if (gWin.mPar >= 0 && gWin.mCnt > 0) gSong.p[gWin.mTrk][gWin.mPar] = gWin.mBase;
 	if (gWin.holdStep >= 0 || gEdit >= 0) closeStep();
 	gWin.lHeld = 0;
@@ -558,7 +565,7 @@ static Slot wMakeSlot(const UiSlot* us, int slotIdx) {
 	case DOM_FX: {
 		static char nm[8][8];
 		engFxName(i, nm[bi]);
-		s.v = &gSong.fx[i];
+		s.v = i == FX_MDRV ? &gSong.mDrive : i == FX_MBLD ? &gSong.mBlend : &gSong.fx[i];
 		s.name = us->lbl ? us->lbl : nm[bi];
 		s.kind = 10;
 		s.idx = i;
@@ -568,6 +575,8 @@ static Slot wMakeSlot(const UiSlot* us, int slotIdx) {
 			i == FX_INBUS ? "EXT INPUT BUS: DRY, EFX 1, EFX 2 (12-BIT)" :
 			i == FX_INSEND ? "EXT INPUT SEND TO DELAY & REVERB" :
 			i == FX_MCOMP ? "MASTER COMPRESSOR AMOUNT" :
+			i == FX_MDRV ? "MASTER PARALLEL DRIVE (SOFT CLIP AFTER THE COMP)" :
+			i == FX_MBLD ? "MASTER DRIVE BLEND: DRY TO DRIVEN" :
 			i == FX_SCD ? "SIDECHAIN DUCKING DEPTH" :
 			i == FX_SCR ? "SIDECHAIN RELEASE TIME" :
 			i == FX_MFILT ? "MASTER FILTER: LEFT=LPF, RIGHT=HPF" :
@@ -1724,7 +1733,7 @@ static void drawViewSong(int by, int bh) {
 	}
 	// Per-pattern volume bar (y = by + 39..56): drag left/right to level-match P1-P8 (unity 100% at 75%)
 	{
-		int vx = VP_X + 4, vy = by + 39, vw = VP_W - 8, vh = 17;
+		int vx = VP_X + 4, vy = by + 39, vw = VP_W - 76, vh = 17;
 		float pv = (S->p[S->curPat][P_EXINIT] > 0.5f) ? S->p[S->curPat][P_PATVOL] : 0.75f;
 		srect(vx, vy, vw, vh, C_BTN);
 		rframe(vx, vy, vw, vh, gTouchKind == 65 ? C_WHITE : C_BTNE);
@@ -1739,6 +1748,14 @@ static void drawViewSong(int by, int bh) {
 		int k = slen(vl);
 		mm_str(vl + k, 24 - k, vn, "%", 0);
 		text7(vx + 6, vy + 5, vl, C_WHITE);
+	}
+	{   // M.RST: this pattern's master reset (every track back to step 1 every 16 / 32 / 48 / 64 master 16ths)
+		static const char* RN[5] = {"RST:OFF", "RST:16", "RST:32", "RST:48", "RST:64"};
+		int r = S->patReset[S->curPat % NPAT] % 5, rx = VP_X + VP_W - 68, ry = by + 39;
+		srect(rx, ry, 64, 17, C_BTN);
+		rframe(rx, ry, 64, 17, r ? C_AMBER : C_BTNE);
+		if (r) rect(rx + 1, ry + 14, 62, 2, C_AMBER);
+		text7C(rx + 32, ry + 5, RN[r], r ? C_WHITE : C_TEXT);
 	}
 	static const char* CB[5] = {"SONG", "LOOP", "+ADD", "-POP", "CLR"};
 	int cy = by + 59, cw = (VP_W - 8) / 5;
@@ -2457,10 +2474,12 @@ static void drawCockpit(u32* bot) {
 		int on = pstep(gSong.p[gTrk][P_CLR], 2);
 		Step* es = gEdit >= 0 ? &gSong.pat[gSong.curPat].s[gTrk][gEdit] : 0;
 		int stc = es && (es->gate & STEP_CLR);
+		int pnt = gWin.clrPaint;
 		srect(2, 191, RAIL_W - 5, 21, on ? C_AMBER : C_BTN);
-		rframe(2, 191, RAIL_W - 5, 21, on ? C_AMBER : C_BTNE);
+		rframe(2, 191, RAIL_W - 5, 21, pnt ? C_WHITE : on ? C_AMBER : C_BTNE);
 		text7C(16, 195, "C", on ? C_DARK : C_TEXT);
-		if (es) text7C(16, 203, stc ? "STEP" : "-", on ? C_DARK : (stc ? C_WHITE : C_DIM));
+		if (pnt) text7C(16, 203, "PNT", on ? C_DARK : C_WHITE);
+		else if (es) text7C(16, 203, stc ? "STEP" : "-", on ? C_DARK : (stc ? C_WHITE : C_DIM));
 		else if (on) rect(10, 205, 13, 2, C_DARK);
 	}
 	// Pinned REC button (y=214..237): black with #D6452B outline, #F08A74 text, hold-to-arm progress bar
@@ -2560,6 +2579,25 @@ static int slotDefault(const Slot* s, float* out) {
 
 static int caOk(const UiSlot* us) {   // a per-track knob CONTROL ALL can move (not the structure, length or rate)
 	return us->dom == DOM_TRK && us->kind != UI_BTN && us->id < NP && us->id != P_STRUCT && us->id != P_LEN && us->id != P_RATE && us->id != P_CLR;
+}
+static void colorTap(void) {   // the C button: live COLOR, or (L held) the edited step's COLOR flip
+	if (gHeldKeys & K_L) {
+		gWin.lUsed = 1;
+		if (gEdit < 0) { toast("STEP COLOR: HOLD L, TAP A STEP, THEN C", 0); return; }
+		Step* st = &gSong.pat[gSong.curPat].s[gTrk][gEdit];
+		histBegin();
+		st->gate ^= STEP_CLR;
+		__sync_synchronize();
+		toast(st->gate & STEP_CLR ? "STEP COLOR: FLIP ON" : "STEP COLOR: OFF", 0);
+	} else {
+		histBegin();
+		int on = !pstep(gSong.p[gTrk][P_CLR], 2);
+		gSong.p[gTrk][P_CLR] = on ? 1.f : 0.f;
+		__sync_synchronize();
+		char nb[9]; mm_cpy(nb, gSong.name[gTrk], 8); nb[8] = 0;
+		toast(on ? "COLOR ON: " : "COLOR OFF: ", nb);
+	}
+	gChanged = 1;
 }
 static void startSlotTouch(const UiSlot* us, int slotIdx, int x, int y) {
 	if (us->dom == DOM_NONE) return;
@@ -2728,8 +2766,9 @@ static void cTouchDown(int x, int y) {
 
 	// ---- Left rail (x < 34): Play/Pause corner button, 4 sections, Track box, REC
 	if (x < RAIL_W) {
-		if (y < TOP_H) {
-			transport();
+		if (y < TOP_H) {   // tap: play (stopped), pause, resume; hold 0.4 s: stop and back to step 1
+			gTouchKind = 74; gWin.cornT = 0; gWin.cornUsed = 0;
+			if (!gPlaying && !gPaused) { transport(); gWin.cornUsed = 1; }
 			return;
 		}
 		if (y >= RAIL_Y0 && y < RAIL_Y0 + WROWS * RAIL_RH) {
@@ -2743,24 +2782,8 @@ static void cTouchDown(int x, int y) {
 			engAudition(gTrk, 0.85f);
 			return;
 		}
-		if (y >= 189 && y < 213) {   // COLOR: tap = the track's live COLOR; L + tap = the edited step's COLOR (played = live ^ step)
-			if (gHeldKeys & K_L) {
-				gWin.lUsed = 1;
-				if (gEdit < 0) { toast("STEP COLOR: HOLD L, TAP A STEP, THEN C", 0); return; }
-				Step* st = &gSong.pat[gSong.curPat].s[gTrk][gEdit];
-				histBegin();
-				st->gate ^= STEP_CLR;
-				__sync_synchronize();
-				toast(st->gate & STEP_CLR ? "STEP COLOR: FLIP ON" : "STEP COLOR: OFF", 0);
-			} else {
-				histBegin();
-				int on = !pstep(gSong.p[gTrk][P_CLR], 2);
-				gSong.p[gTrk][P_CLR] = on ? 1.f : 0.f;
-				__sync_synchronize();
-				char nb[9]; mm_cpy(nb, gSong.name[gTrk], 8); nb[8] = 0;
-				toast(on ? "COLOR ON: " : "COLOR OFF: ", nb);
-			}
-			gChanged = 1;
+		if (y >= 189 && y < 213) {   // COLOR: tap = live; L + tap = the edited step; hold = COLOR PAINT
+			gTouchKind = 73; gWin.clrT = 0; gWin.clrHoldUsed = 0;
 			return;
 		}
 		if (y >= 213) {
@@ -3180,8 +3203,17 @@ static void cTouchDown(int x, int y) {
 			}
 			return;
 		}
+		if (y >= by + 39 && y < by + 58 && x >= VP_X + VP_W - 70) {   // M.RST
+			static const char* RV[5] = {"OFF", "16", "32", "48", "64"};
+			int pt = gSong.curPat % NPAT, r = (gSong.patReset[pt] + 1) % 5;
+			gSong.patReset[pt] = (u8)r;
+			__sync_synchronize();
+			gChanged = 1;
+			valOvrShow("M.RST", RV[r], C_AMBER);
+			return;
+		}
 		if (y >= by + 39 && y < by + 58) {
-			float v = (float)(x - (VP_X + 5)) / (float)(VP_W - 10);
+			float v = (float)(x - (VP_X + 5)) / (float)(VP_W - 78);
 			engSetPatVol(gSong.curPat, v);
 			gChanged = 1;
 			{ char ov[16]; int k = mm_itoa((int)(engPatVol(gSong.curPat) / 0.75f * 100.f + 0.5f), ov); ov[k++] = '%'; ov[k] = 0; valOvrShow("PAT VOL", ov, C_AMBER); }
@@ -3396,6 +3428,15 @@ static void cTouchHeld(int x, int y, float dt) {
 	int dx = x - gTouchX0, dy = y - gTouchY0;
 	if (dx * dx + dy * dy > 36) gTouchMoved = 1;
 
+	if (gTouchKind == 73 && !gTouchMoved && !gWin.clrHoldUsed && (gWin.clrT += dt) >= 0.35f) {   // C held: COLOR PAINT on / off
+		gWin.clrPaint ^= 1; gWin.clrHoldUsed = 1;
+		toast(gWin.clrPaint ? "COLOR PAINT: TAP STEPS" : "COLOR PAINT OFF", 0);
+		return;
+	}
+	if (gTouchKind == 74 && !gWin.cornUsed && (gWin.cornT += dt) >= 0.4f) {   // corner held: STOP (back to step 1)
+		engTransport(0); gWin.cornUsed = 1; toast("STOPPED", 0);
+		return;
+	}
 	// Pinned REC hold-to-arm
 	if (gTouchKind == 50 && !gTouchMoved) {
 		gWin.recTouchT += dt;
@@ -3611,7 +3652,7 @@ static void cTouchHeld(int x, int y, float dt) {
 		return;
 	}
 	if (gTouchKind == 65) {
-		float v = (float)(x - (VP_X + 5)) / (float)(VP_W - 10);
+		float v = (float)(x - (VP_X + 5)) / (float)(VP_W - 78);
 		engSetPatVol(gSong.curPat, v);
 		gChanged = 1;
 		{ char ov[16]; int k = mm_itoa((int)(engPatVol(gSong.curPat) / 0.75f * 100.f + 0.5f), ov); ov[k++] = '%'; ov[k] = 0; valOvrShow("PAT VOL", ov, C_AMBER); }
@@ -3670,6 +3711,15 @@ static void cTouchHeld(int x, int y, float dt) {
 static void cTouchUp(void) {
 	gWin.ctrlAll = 0;
 	switch (gTouchKind) {
+	case 73:
+		if (!gWin.clrHoldUsed) colorTap();
+		break;
+	case 74:
+		if (!gWin.cornUsed) {
+			if (gPlaying) { engTransport(2); toast("PAUSED", 0); }
+			else if (gPaused) { engTransport(1); toast("RESUMED", 0); }
+		}
+		break;
 	case 40:
 		browseOpen(gBrowseSel);
 		break;
@@ -3748,6 +3798,13 @@ static void cTouchUp(void) {
 			if (!gWin.lHeld) closeStep();
 		} else if (gVelDrag) {
 			gVelDrag = 0;
+		} else if (gWin.clrPaint && gTouchIdx < engClipLen(gSong.curPat, gTrk)) {   // COLOR PAINT: the tap flips the step's COLOR
+			Step* s = &gSong.pat[gSong.curPat].s[gTrk][gTouchIdx];
+			histBegin();
+			s->gate ^= STEP_CLR;
+			__sync_synchronize();
+			gChanged = 1;
+			toast(s->gate & STEP_CLR ? "STEP COLOR ON" : "STEP COLOR OFF", 0);
 		} else if (gTouchIdx < engClipLen(gSong.curPat, gTrk)) {
 			Step* s = &gSong.pat[gSong.curPat].s[gTrk][gTouchIdx];
 			s->on ^= 1;

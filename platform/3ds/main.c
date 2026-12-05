@@ -107,7 +107,7 @@ int platSessTitle(int slot, char* t) {
 	char p[64]; sessPath(slot, p); t[0] = 0; FILE* f = fopen(p, "rb"); int ok = 0;
 	if (f) {
 		u32 m = 0; ok = fread(&m, 4, 1, f) == 1;
-		long at = m == SONG_MAGIC ? (long)offsetof(Song, title) : m == SONG_MAGIC_MOL9 ? (long)offsetof(Song9, title) : -1;
+		long at = (m == SONG_MAGIC || m == SONG_MAGIC_MOLA) ? (long)offsetof(Song, title) : m == SONG_MAGIC_MOL9 ? (long)offsetof(Song9, title) : -1;
 		if (ok && at >= 0 && fseek(f, at, SEEK_SET) == 0 && fread(t, 1, 16, f) == 16) t[15] = 0; else t[0] = 0;
 		fclose(f);
 	}

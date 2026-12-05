@@ -698,6 +698,8 @@ static void drawTop(u32* top) {
 	drawButterLogo(2, 0);
 	if (gPlaying) {
 		for (int k = 0; k < 7; k++) rect(35 + k, 5 + k / 2, 1, 8 - (k / 2) * 2, C_AMBER);
+	} else if (gPaused) {   // PAUSED: amber bars (play resumes from here)
+		rect(35, 5, 2, 8, C_AMBER); rect(39, 5, 2, 8, C_AMBER);
 	} else {
 		rect(35, 5, 7, 7, C_DIM);
 	}
@@ -937,14 +939,14 @@ static void drawKits(void) {
 #define SP_Y (SL_Y + 98)      // PERFORMANCE
 #define VW 208   // the VARI strip's width (MARK and REVERT beside it)
 // REVERT (CyDrums): MARK keeps the sound as it is (every knob, the effects); REVERT puts it back after a performance
-static struct { float p[NTRK][NP], m[NM], x[NX], dtype[NTRK], fx[16]; } gMark; static int gMarkSet;
-static void markTake(void) { mm_cpy(gMark.p, gSong.p, sizeof(gMark.p)); mm_cpy(gMark.m, gSong.m, sizeof(gMark.m)); mm_cpy(gMark.x, gSong.x, sizeof(gMark.x)); mm_cpy(gMark.dtype, gSong.dtype, sizeof(gMark.dtype)); mm_cpy(gMark.fx, gSong.fx, sizeof(gMark.fx)); gMarkSet = 1; gMarkFlash = 0.3f; }
+static struct { float p[NTRK][NP], m[NM], x[NX], dtype[NTRK], fx[16], mDrive, mBlend; } gMark; static int gMarkSet;
+static void markTake(void) { mm_cpy(gMark.p, gSong.p, sizeof(gMark.p)); mm_cpy(gMark.m, gSong.m, sizeof(gMark.m)); mm_cpy(gMark.x, gSong.x, sizeof(gMark.x)); mm_cpy(gMark.dtype, gSong.dtype, sizeof(gMark.dtype)); mm_cpy(gMark.fx, gSong.fx, sizeof(gMark.fx)); gMark.mDrive = gSong.mDrive; gMark.mBlend = gSong.mBlend; gMarkSet = 1; gMarkFlash = 0.3f; }
 static void markRevert(void) {
 	if (!gMarkSet) { toast("REVERT: MARK FIRST", 0); return; }
-	histBegin(); mm_cpy(gSong.p, gMark.p, sizeof(gMark.p)); mm_cpy(gSong.m, gMark.m, sizeof(gMark.m)); mm_cpy(gSong.x, gMark.x, sizeof(gMark.x)); mm_cpy(gSong.dtype, gMark.dtype, sizeof(gMark.dtype)); mm_cpy(gSong.fx, gMark.fx, sizeof(gMark.fx));
+	histBegin(); mm_cpy(gSong.p, gMark.p, sizeof(gMark.p)); mm_cpy(gSong.m, gMark.m, sizeof(gMark.m)); mm_cpy(gSong.x, gMark.x, sizeof(gMark.x)); mm_cpy(gSong.dtype, gMark.dtype, sizeof(gMark.dtype)); mm_cpy(gSong.fx, gMark.fx, sizeof(gMark.fx)); gSong.mDrive = gMark.mDrive; gSong.mBlend = gMark.mBlend;
 	gChanged = 1; toast("RELOADED THE MARK (FUNC UNDO)", 0);
 }
-static const char* DIR_N[NDIR] = {"FWD", "REV", "PING", "RND", "STUT"};
+static const char* DIR_N[NDIR] = {"FWD", "REV", "PING", "PP2", "RND", "STUT"};
 static int songHit(int x, int y, int* kind) {
 	if (y >= SG_Y && y < SG_Y + 14) { *kind = 20; return x / 64; }   // SONG ON, END, ADD, DEL, CLEAR
 	if (y >= SC_Y2 && y < SC_Y2 + 52) { int i = ((y - SC_Y2) / 26) * 8 + x / 40; *kind = 21; return i * 2 + ((y - SC_Y2) % 26 >= 14); }   // an entry: top = pattern, bottom = bars
@@ -971,7 +973,7 @@ static void drawSong(void) {
 		if (here) { int w = 34 * (gSongRep + 1) / bars; rect(x + 2, y + 22, w, 1, C_WHITE); }
 	}
 	if (S->chainN > 16) { char n[8]; mm_itoa(S->chainN - 16, n); char l[16]; mm_str(l, 16, "+", n, " MORE"); text7(250, SC_Y2 + 54, l, C_DIM); }
-	text7(4, SD_Y - 10, "DIR (TAP: FWD REV PING RND STUT)", C_DIM);
+	text7(4, SD_Y - 10, "DIR (TAP: FWD REV PING PP2 RND STUT)", C_DIM);
 	for (int t = 0; t < NTRK; t++) { int x = t * 40 + 1, d = pstep(S->p[t][P_DIR], NDIR); u32 c = TCOL[t];
 		rect(x, SD_Y, 38, 20, d ? mix(C_PANEL, c, 0.35f) : C_PANEL); frame(x, SD_Y, 38, 20, mix(C_LINE, c, 0.6f)); text7C(x + 19, SD_Y + 6, DIR_N[d], d ? C_WHITE : C_TEXT); }
 	static const char* PB[5] = {"1/4", "1/8", "1/16", "1/32", "RANDOM"}; static const float SL[4] = {4, 2, 1, 0.5f};
@@ -1007,7 +1009,7 @@ static void songTouch(int kind, int i, int down, int x) {   // kind 23 / 24 act 
 		else if (e < S->chainN) { if (i & 1) S->chainRep[e] = (u8)((S->chainRep[e] + 1) % 16); else S->chainPat[e] = (u8)((S->chainPat[e] + 1) % NPAT); }
 	}
 	if (kind == 22) { int d = (pstep(S->p[i][P_DIR], NDIR) + 1) % NDIR; S->p[i][P_DIR] = (float)d / (float)(NDIR - 1);
-		toast(S->name[i], d == DIR_REV ? " BACKWARDS" : d == DIR_PING ? " PING-PONG" : d == DIR_RND ? " RANDOM ORDER" : d == DIR_STUT ? " STUT: HOLD A STEP" : " FORWARD"); }
+		toast(S->name[i], d == DIR_REV ? " BACKWARDS" : d == DIR_PING ? " PING-PONG" : d == DIR_PING2 ? " PING-PONG (ENDS TWICE)" : d == DIR_RND ? " RANDOM ORDER" : d == DIR_STUT ? " STUT: HOLD A STEP" : " FORWARD"); }
 	gChanged = 1;
 }
 
@@ -1415,7 +1417,7 @@ static void touchUp(void) {
 }
 
 static void transport(void) {   // PLAY / STOP; with REC on, PLAY counts in first (COUNT)
-	if (gPlaying || engCountBeat()) { engTransport(0); return; }
+	if (gPlaying || gPaused || engCountBeat()) { engTransport(0); return; }   // X: stop (and from a pause: back to the top)
 	if (gRec && gSong.opt[OPT_COUNT]) engCountIn(gSong.opt[OPT_COUNT]); else engTransport(1);
 }
 void uiInit(void) { gTrk = 0; gPage = 0; gEdit = -1; gSel = -1; knobTable(); markTake(); gMarkFlash = 0; cockInit(); }

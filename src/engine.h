@@ -77,7 +77,8 @@ enum {
 #define NSMODE 16   // scan modes
 #define NFTYPE 8    // OFF LPF HPF BPF LSF HSF PEQ NOTCH
 #define NFTYPE9 7
-#define NNTYPE 5    // WHITE PINK BROWN PURPLE RES
+#define NNTYPE 6    // WHITE PINK BROWN PURPLE RES CLK8 (MOLB; a MOLA song had 5)
+#define NNTYPE_A 5
 #define NMDEST NLT   // the mod envelope's destinations (a MOL9 song had 10)
 #define NMDEST9 10
 #define NP7 48   // a MOL7 song: six rows
@@ -172,13 +173,19 @@ typedef struct {
 	char title[16];    // the session's name (empty = untitled)
 	u8 slot;           // the session slot it was saved to / loaded from (0 = none)
 	s8 utab[NUTAB][TFR][TLEN];   // MOLA: the USER wavetables (all 0 = never sampled: a sine)
+	// MOLB (added at the end: a MOLA save loads with these 0)
+	float mDrive, mBlend;   // the master bus's parallel drive and its wet / dry blend (0 = bypassed)
+	u8 patReset[NPAT];      // each pattern's master reset: 0 OFF, 1..4 = every 16 / 32 / 48 / 64 master 16ths, all tracks back to step 1
 } Song;
 #define NSESS 16   // session slots
 enum { FX_E1T, FX_E1A, FX_E1B, FX_E1C, FX_E2T, FX_E2A, FX_E2B, FX_E2C, FX_SCD, FX_SCR, FX_MFILT, FX_MRES, FX_INLV, FX_INBUS, FX_MCOMP, FX_INSEND, NFX };   // MOLA: the audio input and the master compressor (0 = off / the glue as before)
+#define FX_MDRV NFX         // MOLB: M.DRV (gSong.mDrive), shown with the FX knobs
+#define FX_MBLD (NFX + 1)   // MOLB: M.BLD (gSong.mBlend)
 #define NEFX 23   // OFF, then 22: CHORUS FLANGER PHASER RING CRUSH ISOLATE VINYL WOW COMP AUTOPAN, OVERDRIVE FUZZ EQ DELAY PING PONG LP HP COMB ROOM TREMOLO AUTOWAH DECIMATE
 #define P_BUS P_SEQ8   // each track's output: DIRECT, EFX 1, EFX 2
 #define P_SCK P_SEQ9   // each track's sidechain key: how much it ducks everything else
-enum { DIR_FWD, DIR_REV, DIR_PING, DIR_RND, DIR_STUT, NDIR };
+enum { DIR_FWD, DIR_REV, DIR_PING, DIR_PING2, DIR_RND, DIR_STUT, NDIR };   // PING2 (MOLB): ping-pong that repeats the ends (16 steps lock to 32)
+#define NDIR_A 5   // a MOLA song: FWD REV PING RND STUT
 enum { OPT_SET, OPT_MIN, OPT_MOUT, OPT_MAP, OPT_CLK, OPT_CLICK, OPT_COUNT, OPT_PORT, OPT_SCALE, OPT_KEY, OPT_OCT, OPT_LEGATO, OPT_EFXRT, OPT_RVLC, OPT_MUTE, OPT_VARIP, NOPT };
 enum { EFXRT_PAR, EFXRT_SER, EFXRT_SER_M, EFXRT_PAR_M, EFXRT_SPLIT, NEFXRT };
 // OPT_PORT: the platform's MIDI connection (0 = off). OPT_SCALE / KEY / OCT: the pads' NOTES mode (OCT 0..9 = -5..+4,
@@ -202,7 +209,9 @@ extern const float TC_GRID[NTC];   // in 16ths
 enum { X_ENS, X_EDEPTH, X_TAPE, X_BITS, X_RATE, X_VTONE, X_VDIFF, X_DTONE, NX };
 
 
-#define SONG_MAGIC 0x4D4F4C41   // "MOLA": Sound Structures, the AMP envelope, velocity / pressure mods (engInit converts MOL2 .. MOL9)
+#define SONG_MAGIC 0x4D4F4C42   // "MOLB": master drive, pattern reset, PING2, CLK8 noise (engSongFix converts MOL2 .. MOLA)
+#define SONG_MAGIC_MOLA 0x4D4F4C41   // "MOLA": Sound Structures, the AMP envelope, velocity / pressure mods
+#define SONG_SIZE_MOLB ((int)__builtin_offsetof(Song, mDrive))   // a MOLA save is at least SONG_SIZE_MOLA and ends here
 #define SONG_MAGIC_MOL9 0x4D4F4C39
 #define SONG_MAGIC_MOL8 0x4D4F4C38
 #define SONG_MAGIC_MOL7 0x4D4F4C37
@@ -306,7 +315,8 @@ extern volatile int gStutStep[NTRK];   // DIR = STUT: the step held on the scree
 void engAudition(int t, float vel);
 void engAuditionNote(int t, float vel, int note, int slide);   // play a note (0 = the track's pitch); slide = legato into it
 void engNoteOff(int t);   // let go of the track's live note (the 303 layer holds while a pad is held)
-void engTransport(int play);                         // 1 = play from the top, 0 = stop
+void engTransport(int play);                         // 1 = play from the top (or resume after a pause), 0 = stop, 2 = pause in place
+extern volatile int gPaused;                         // paused: engTransport(1) carries on from here
 void engPanic(void);                                 // silence all voices, latches, snip/stutter, and FX tails
 void engPatternQueue(int p);
 void engFmtParam(int idx, float v, char* out, int n);

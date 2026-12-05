@@ -41,7 +41,7 @@ int main(void) {
 		o.pat[1].s[7][5].on = 1; o.pat[1].s[7][5].note = 67; o.pat[1].s[7][5].slide = 1; o.pat[1].s[7][5].vel = 99; o.opt[OPT_SET] = 1; o.opt[OPT_OCT] = 5; o.chainN = 3; o.chainPat[2] = 4; o.songOn = 1;
 		memset(&gSong, 0, sizeof gSong); memcpy(&gSong, &o, sizeof o); engInit(32728);
 		static const float RM[5] = {0.5f, 2.f / 3.f, 1.f, 4.f / 3.f, 2.f}; int ok = gSong.magic == SONG_MAGIC;
-		for (int t = 0; t < NTRK; t++) { ok &= engTrackLen(t) == t * 4 + 4; ok &= engTrackRate(t) == RM[t % 5]; ok &= pstep(gSong.p[t][P_DIR], NDIR) == t % 4; ok &= gSong.p[t][P_DICE] == 1.f; }
+		for (int t = 0; t < NTRK; t++) { ok &= engTrackLen(t) == t * 4 + 4; ok &= engTrackRate(t) == RM[t % 5]; { static const int DM[4] = {DIR_FWD, DIR_REV, DIR_PING, DIR_RND}; ok &= pstep(gSong.p[t][P_DIR], NDIR) == DM[t % 4]; } ok &= gSong.p[t][P_DICE] == 1.f; }
 		const Step* s7 = &gSong.pat[1].s[7][5]; ok &= s7->on && s7->note == 67 && s7->slide && s7->vel == 99 && !s7->gate && gSong.chainN == 3 && gSong.chainPat[2] == 4 && gSong.songOn;
 		check(ok, "MOL7 > MOLA");
 	}
