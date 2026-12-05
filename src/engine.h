@@ -56,6 +56,9 @@ enum {
 #define P_TRINIT P_SEQ10 // sentinel (1.0 once P_TRANSP is initialized; 0 in older saves = 0 st)
 #define P_SCDUCK P_SEQ11 // AMP/SC: per-track sidechain ducking receive 0..1 (1.0 = full duck, 0 = immune)
 #define P_PATVOL P_SEQ12 // SONG: per-pattern volume (stored in gSong.p[pat][P_PATVOL], 0.75 = 100%, 0..133%)
+#define P_CLR P_SN6     // COLOR (DrumBrute-style): the track's live tone accent, 0 / 1 (+0.35 WT position, +0.65 drive)
+#define STEP_CLR 0x80    // Step.gate bit 7: this step flips COLOR (played COLOR = live ^ step); the gate itself is gate & STEP_GATE
+#define STEP_GATE 0x7F
 #define P_MNOTE  P_SEQ13 // MIDI: custom per-track MIDI note (0 = AUTO GM/C1, 1..128 = note 0..127)
 #define P_EXINIT P_SEQ15 // sentinel (1.0 once P_SCDUCK / P_PATVOL are initialized; 0 in older saves = defaults)
 #define P_TTYPE P_OSC7   // OSC: tick shape (SINE, PULSE, H.SAW, BURST, CLICK)

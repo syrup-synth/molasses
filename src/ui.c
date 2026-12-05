@@ -348,7 +348,7 @@ static void stepToVals(void) {
 	gStepVal[2] = (float)(s->ratchet - 1) / 7.f;
 	gStepVal[3] = s->chance <= 100 ? (float)s->chance / 100.f : 1.f;
 	gStepVal[4] = s->chance > 100 ? (float)(s->chance - 100) / (float)NCOND : 0.f;
-	gStepVal[5] = s->note ? (float)(s->note - 23) / 61.f : 0.f; gStepVal[6] = s->slide ? 1.f : 0.f; gStepVal[7] = (float)s->gate / 32.f;
+	gStepVal[5] = s->note ? (float)(s->note - 23) / 61.f : 0.f; gStepVal[6] = s->slide ? 1.f : 0.f; gStepVal[7] = (float)(s->gate & STEP_GATE) / 32.f;
 }
 static void valsToStep(void) {
 	Step* s = editStep(); if (!s) return;
@@ -356,7 +356,7 @@ static void valsToStep(void) {
 	s->ratchet = (u8)(1 + (int)(gStepVal[2] * 7.f + 0.5f));
 	int c = (int)(gStepVal[4] * (float)NCOND + 0.5f);
 	s->chance = (u8)(c > 0 ? 100 + c : (int)(gStepVal[3] * 100.f + 0.5f));
-	{ int k = (int)(gStepVal[5] * 61.f + 0.5f); s->note = (u8)(k ? 23 + k : 0); } s->slide = gStepVal[6] > 0.5f; s->gate = (u8)(int)(gStepVal[7] * 32.f + 0.5f);   // NOTE: OFF, C1 .. C6
+	{ int k = (int)(gStepVal[5] * 61.f + 0.5f); s->note = (u8)(k ? 23 + k : 0); } s->slide = gStepVal[6] > 0.5f; s->gate = (u8)((s->gate & STEP_CLR) | (int)(gStepVal[7] * 32.f + 0.5f));   // NOTE: OFF, C1 .. C6
 }
 
 static Slot slotP(int pg, int i) {
@@ -452,7 +452,7 @@ static void slotFmt(const Slot* s, char* o) {
 		case 3: if (st->chance > 100) mm_str(o, 12, "--", 0, 0); else { int k = mm_itoa(st->chance, o); o[k++] = '%'; o[k] = 0; } break;
 		case 5: if (st->note) pitchName(gTrk, st->note, o); else mm_str(o, 12, "--", 0, 0); break;
 		case 6: mm_str(o, 12, st->slide ? "ON" : "OFF", 0, 0); break;
-		case 7: if (st->gate) fmtGate(st->gate, o); else mm_str(o, 12, "--", 0, 0); break;
+		case 7: if (st->gate & STEP_GATE) fmtGate(st->gate & STEP_GATE, o); else mm_str(o, 12, "--", 0, 0); break;
 		default: mm_str(o, 12, st->chance > 100 ? COND_NAMES[(st->chance - 101) % NCOND] : "OFF", 0, 0);
 		}
 	}
@@ -777,6 +777,7 @@ static void drawTop(u32* top) {
 				if (fx < x) fx = x;
 				if (fx + fw > x + cw) fw = x + cw - fx;
 				if (fw > 0) rect(fx, y + ch - vh, fw, vh, fc);
+				if (fw > 0 && (pstep(gSong.p[t][P_CLR], 2) ^ ((s->gate & STEP_CLR) != 0))) rect(fx, y + ch - vh, fw, 2, C_WHITE);   // COLOR plays on this hit (live ^ step)
 				int lk = engStepHasLocks(cp, t, si); for (int q = 0; q < NL; q++) lk |= s->lock[q] != 0;
 				if (lk) rect(x + cw - (CW >= 16 ? 5 : 4) + nx, y + 2, 3, 3, C_WHITE);
 				if (s->ratchet > 1) for (int r = 0; r < s->ratchet && r < (CW >= 16 ? 4 : 2); r++) rect(x + (CW >= 16 ? 3 : 2) + nx + r * 3, y + ch - 3, 2, 1, C_DARK);
@@ -1617,8 +1618,17 @@ static void sessLoad(int k) {
 	char nm[24]; sessName(k, nm); toast("LOADED: ", nm); gMenu = MN_OFF; gChanged = 1;
 }
 static void sessNew(void) {
-	engTransport(0); histBegin(); engSongDefault(&gSong); engSongFix();
-	gEdit = -1; gStepPg = 0; gKitSel = 0; markTake(); gMarkFlash = 0; toast("NEW SESSION (FUNC: UNDO)", 0); gMenu = MN_OFF; gChanged = 1;
+	engTransport(0); histBegin(); engSongDefault(&gSong);
+	// a clean INIT session: the default kit and mixer, every pattern empty (no steps, locks, notes), no song chain, untitled
+	for (int p = 0; p < NPAT; p++) {
+		for (int t = 0; t < NTRK; t++) for (int i = 0; i < NSTEP; i++) {
+			Step* st = &gSong.pat[p].s[t][i]; mm_set(st, 0, sizeof(Step)); st->vel = 100; st->ratchet = 1; st->chance = 100;
+		}
+		gSong.nlocks[p] = 0; gSong.patMute[p] = 0;
+	}
+	gSong.chainN = 0; gSong.songOn = 0; gSong.mute = 0; gSong.curPat = 0; gSong.title[0] = 0; gSong.slot = 0;
+	engSongFix();
+	gEdit = -1; gStepPg = 0; gKitSel = 0; markTake(); gMarkFlash = 0; toast("NEW SESSION: BLANK (FUNC: UNDO)", 0); gMenu = MN_OFF; gChanged = 1;
 }
 static void sessDemo(void) {
 	engTransport(0); histBegin(); engSongDemo(&gSong); engSongFix();

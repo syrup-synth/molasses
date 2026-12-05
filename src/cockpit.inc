@@ -368,6 +368,7 @@ typedef struct {
 	float helpT;                    // footer parameter help timer
 	// transient hold / chord state (cleared cleanly by winResetHeld)
 	int   lHeld, lUsed, rHeld, rUsed, selUsed, startUsed, yArmUsed, recTouchArm;
+	int   ctrlAll; float caBase[NTRK];   // L+R CONTROL ALL: this knob drag moves every track; their values at touch-down
 	float lT, rT, selT, startT, yArmT, recTouchT;
 	int   holdStep;
 	int   mPar, mTrk, mCnt, mFull;  // live REC motion P-Lock recording state
@@ -506,7 +507,7 @@ static Slot wMakeSlot(const UiSlot* us, int slotIdx) {
 	int i = us->id;
 	switch (us->dom) {
 	case DOM_TRK:
-		if (gEdit >= 0 && gWin.lHeld && i < NP && i != P_LEN && i != P_RATE && i != P_STRUCT) {
+		if (gEdit >= 0 && gWin.lHeld && !gWin.ctrlAll && i < NP && i != P_LEN && i != P_RATE && i != P_STRUCT) {
 			Lock* L = engLockFind(gSong.curPat, gTrk, gEdit, i);
 			gLockVal[i] = L ? (float)L->val / 255.f : gSong.p[gTrk][i];
 			s.v = &gLockVal[i];
@@ -1431,6 +1432,7 @@ static void drawViewSteps(int by, int bh) {
 		char n[4]; mm_itoa(si + 1, n);
 		text7(x + 3, y + 3, n, on ? C_WHITE : C_DIM);
 		if (lk) { rrect(x + w - 11, y + 3, 9, 10, C_AMBER); text7(x + w - 10, y + 4, "P", C_DARK); }
+		if (st[si].gate & STEP_CLR) { rrect(x + w - 11, y + 15, 9, 10, C_WHITE); text7(x + w - 10, y + 16, "C", C_DARK); }   // this step flips COLOR
 		if (on && st[si].ratchet > 1) {
 			char rn[4] = {(char)('0' + st[si].ratchet), 'X', 0};
 			text7(x + 3, y + 14, rn, C_WHITE);
@@ -2450,18 +2452,29 @@ static void drawCockpit(u32* bot) {
 		textFitC(16, 163, 26, "TRK", C_DARK);
 		text7C(16, 174, tb, C_DARK);
 	}
-	// Pinned REC button (y=191..237): black with #D6452B outline, #F08A74 text, hold-to-arm progress bar
+	// COLOR badge (y=191..211): the track's live COLOR (DrumBrute-style); L + tap flips the edited step's COLOR
+	{
+		int on = pstep(gSong.p[gTrk][P_CLR], 2);
+		Step* es = gEdit >= 0 ? &gSong.pat[gSong.curPat].s[gTrk][gEdit] : 0;
+		int stc = es && (es->gate & STEP_CLR);
+		srect(2, 191, RAIL_W - 5, 21, on ? C_AMBER : C_BTN);
+		rframe(2, 191, RAIL_W - 5, 21, on ? C_AMBER : C_BTNE);
+		text7C(16, 195, "C", on ? C_DARK : C_TEXT);
+		if (es) text7C(16, 203, stc ? "STEP" : "-", on ? C_DARK : (stc ? C_WHITE : C_DIM));
+		else if (on) rect(10, 205, 13, 2, C_DARK);
+	}
+	// Pinned REC button (y=214..237): black with #D6452B outline, #F08A74 text, hold-to-arm progress bar
 	{
 		float hp = 0;
 		if (gTouchKind == 50 && !gWin.recTouchArm) hp = gWin.recTouchT / 0.35f;
 		else if ((gHeldKeys & (K_Y | K_ZL)) && !gWin.yArmUsed && !gRec) hp = gWin.yArmT / 0.35f;
 		if (hp > 1.f) hp = 1.f;
-		srect(2, 191, RAIL_W - 5, 46, gRec ? 0x2E1410 : C_BTN);
+		srect(2, 214, RAIL_W - 5, 23, gRec ? 0x2E1410 : C_BTN);
 		if (hp > 0) rect(3, 233, (int)(27.f * hp), 3, C_REC);
-		rframe(2, 191, RAIL_W - 5, 46, C_REC);
-		if (gRec) rect(6, 196, 4, 4, C_REC);
-		textFitC(16, gRec ? 206 : 204, 28, "REC", gRec ? C_WHITE : C_RECT);
-		textFitC(16, 220, 28, gRec ? "ARM" : "HOLD", gRec ? C_RECT : C_DIM);
+		rframe(2, 214, RAIL_W - 5, 23, C_REC);
+		if (gRec) rect(5, 217, 3, 3, C_REC);
+		textFitC(16, 217, 28, "REC", gRec ? C_WHITE : C_RECT);
+		textFitC(16, 226, 28, gRec ? "ARM" : "HOLD", gRec ? C_RECT : C_DIM);
 	}
 
 	// ---- Top horizontal quick-jump rail (x=34..319, y=0..21): 5 black tabs with icons, active = 2 px accent underline
@@ -2545,8 +2558,17 @@ static int slotDefault(const Slot* s, float* out) {
 	return 1;
 }
 
+static int caOk(const UiSlot* us) {   // a per-track knob CONTROL ALL can move (not the structure, length or rate)
+	return us->dom == DOM_TRK && us->kind != UI_BTN && us->id < NP && us->id != P_STRUCT && us->id != P_LEN && us->id != P_RATE && us->id != P_CLR;
+}
 static void startSlotTouch(const UiSlot* us, int slotIdx, int x, int y) {
 	if (us->dom == DOM_NONE) return;
+	gWin.ctrlAll = (gHeldKeys & K_L) && (gHeldKeys & K_R) && caOk(us);
+	if (gWin.ctrlAll) {   // L+R: snapshot this knob on all 8 tracks; the drag adds one change to each
+		for (int t = 0; t < NTRK; t++) gWin.caBase[t] = gSong.p[t][us->id];
+		if (!gMarkSet) markTake();   // so RELOAD can bring every track back
+		gWin.lUsed = gWin.rUsed = 1;
+	}
 	Slot s = wMakeSlot(us, slotIdx);
 	gWin.focusSlot = slotIdx;
 	gWin.helpT = 2.5f;
@@ -2721,7 +2743,27 @@ static void cTouchDown(int x, int y) {
 			engAudition(gTrk, 0.85f);
 			return;
 		}
-		if (y >= 191) {
+		if (y >= 189 && y < 213) {   // COLOR: tap = the track's live COLOR; L + tap = the edited step's COLOR (played = live ^ step)
+			if (gHeldKeys & K_L) {
+				gWin.lUsed = 1;
+				if (gEdit < 0) { toast("STEP COLOR: HOLD L, TAP A STEP, THEN C", 0); return; }
+				Step* st = &gSong.pat[gSong.curPat].s[gTrk][gEdit];
+				histBegin();
+				st->gate ^= STEP_CLR;
+				__sync_synchronize();
+				toast(st->gate & STEP_CLR ? "STEP COLOR: FLIP ON" : "STEP COLOR: OFF", 0);
+			} else {
+				histBegin();
+				int on = !pstep(gSong.p[gTrk][P_CLR], 2);
+				gSong.p[gTrk][P_CLR] = on ? 1.f : 0.f;
+				__sync_synchronize();
+				char nb[9]; mm_cpy(nb, gSong.name[gTrk], 8); nb[8] = 0;
+				toast(on ? "COLOR ON: " : "COLOR OFF: ", nb);
+			}
+			gChanged = 1;
+			return;
+		}
+		if (y >= 213) {
 			if (gRec) {
 				gRec = 0;
 				gWin.recTouchArm = 1;
@@ -3404,6 +3446,18 @@ static void cTouchHeld(int x, int y, float dt) {
 				nv += d;
 			}
 			cSlotSet(&s, nv);
+			if (gWin.ctrlAll && s.kind == 0 && s.idx < NP) {   // CONTROL ALL: the same change on every other track
+				float dlt = *s.v - gWin.caBase[gTrk];
+				for (int t = 0; t < NTRK; t++) {
+					if (t == gTrk) continue;
+					float tv = gWin.caBase[t] + dlt;
+					tv = tv < 0 ? 0 : tv > 1 ? 1 : tv;
+					if (s.steps > 1) tv = quant(tv, s.steps);
+					gSong.p[t][s.idx] = tv;
+				}
+				__sync_synchronize();
+				gChanged = 1;
+			}
 			gWin.helpT = 2.5f;
 		}
 		recordMotionIfActive();
@@ -3614,6 +3668,7 @@ static void cTouchHeld(int x, int y, float dt) {
 }
 
 static void cTouchUp(void) {
+	gWin.ctrlAll = 0;
 	switch (gTouchKind) {
 	case 40:
 		browseOpen(gBrowseSel);
@@ -3946,6 +4001,7 @@ static int cockpitUpdate(const UiIn* in) {
 				if (gEdit >= 0 && gWin.holdStep < 0 && !(gWin.row == WR_SEQ && gWin.col == 1)) closeStep();
 			}
 			if (d & K_R) { gWin.rHeld = 1; gWin.rT = 0; gWin.rUsed = 0; }
+			if ((h & K_L) && (h & K_R)) { gWin.lUsed = 1; gWin.rUsed = 1; }   // L+R (CONTROL ALL): a combo, not a page flip
 			if (h & K_R) gWin.rT += dt;
 			if (u & K_R) {
 				gWin.rHeld = 0;

@@ -220,7 +220,7 @@ const ParamInfo PINFO[NP] = {
 	{"STRUCT", "SOUND STRUCTURE: OFF = the layers; or one of 22 routings (kicks, snares, claps, metal, toms, synth)", NSTRUCT},
 	{"LEGATO", "LEGATO: a new note carries on from the last one (no new attack)", 2},
 	{"GLIDE", "GLIDE: the pitch slides from the last note (OFF: only SLIDE steps, quickly)", 0},
-	{"", "", 0}, {"", "", 0}, {"", "", 0}, {"", "", 0}, {"", "", 0},
+	{"", "", 0}, {"", "", 0}, {"", "", 0}, {"COLOR", "COLOR: TONE ACCENT (+TIMBRE, +DRIVE). A STEP'S C FLIPS IT FOR THAT HIT", 2}, {"", "", 0},
 	{"M1", "MACRO 1 OF THE STRUCTURE", 0}, {"M2", "MACRO 2", 0}, {"M3", "MACRO 3", 0}, {"M4", "MACRO 4", 0},
 	{"M5", "MACRO 5", 0}, {"M6", "MACRO 6", 0}, {"M7", "MACRO 7", 0}, {"M8", "MACRO 8", 0},
 	{"A.ATK", "AMP ATTACK (a structure's envelope)", 0},
@@ -785,7 +785,7 @@ int engTrackSpread(int trk) {   // finer steps, same groove: every pattern's ste
 		for (int i = 0; i < gSong.nlocks[pat]; i++) if (L[i].trk == trk) L[i].step = (u8)(L[i].step * 2);
 		for (int i = 0; i < len; i++) {   // a step is half as long now: nudges and gates double (in steps), a big nudge lands on the new step beside it
 			Step* e = &row[2 * i];
-			if (e->gate) e->gate = (u8)(e->gate * 2 > 255 ? 255 : e->gate * 2);
+			if (e->gate & STEP_GATE) { int g2 = (e->gate & STEP_GATE) * 2; e->gate = (u8)((e->gate & STEP_CLR) | (g2 > STEP_GATE ? STEP_GATE : g2)); }
 			int n = e->nudge * 2, to = 2 * i;
 			if (n > 37 && to + 1 < len * 2 && !row[to + 1].on) { to++; n -= 75; }
 			else if (n < -37 && to > 0 && !row[to - 1].on) { to--; n += 75; }
@@ -1059,6 +1059,7 @@ typedef struct {
 	float mW, mN, mO2, keyNote;
 	// MOLA: live mod offsets (mod envelope + pressure), the Sound Structure, its ADR amp envelope, glide
 	int trk, pDst[2]; float pAmt[2], lo[NLT];
+	float clr, clrT;   // COLOR: smoothed (1.5 ms) and its target, set when the hit starts
 	float panB, levB, drvB, scanB, scan2B, mT, mB, mL;
 	float levL, panL, sndL, sendB, dgl, dgr, dsend;   // MIX: the track's fader / pan / send when the note began; ramps toward the live values
 	int stt; float mac[8], macB[8], stF, sk[24], sph[8], sinc[8], se[8], sc[8], sz[8], sprev[2];
@@ -1434,6 +1435,8 @@ static void smartAxis(const Voice* v, float* lo, int a, float ax, float amt) {  
 		else lo[0] += ax * 0.17f * amt;
 	}
 }
+static float gClrLast[NTRK];   // each track's last COLOR value: a new hit starts its smoother from there (no step in the tone)
+static float gClrK = 0.3f;     // 1 - exp(-CTRL / (1.5 ms * SR)): a 1.5 ms one-pole per control block (set in engInit)
 static void voiceCtrl(Voice* v) {
 	// the live mod offsets: the mod envelope (LOOP: it cycles, an LFO), and pressure while the note sounds
 	float* lo = v->lo; for (int k = 0; k < NLT; k++) lo[k] = 0;
@@ -1470,6 +1473,11 @@ static void voiceCtrl(Voice* v) {
 			}
 		}
 	}
+	{   // COLOR: a one-pole (1.5 ms) toward this hit's live ^ step colour; a fixed macro on top of the knobs
+		v->clr += (v->clrT - v->clr) * gClrK;
+		gClrLast[v->trk] = v->clr;
+		if (v->clr > 0.0005f) { lo[1] += 0.35f * v->clr; lo[14] += 0.65f * v->clr; }
+	}
 	if (v->glOff != 0) { v->glOff *= v->glC; if (v->glOff < 0.01f && v->glOff > -0.01f) v->glOff = 0; }
 	float vp = 1.f;   // TAPE VariSpeed bends the whole output (tapeOut), not the voices
 	float f = v->base * vp * mm_exp2((v->drop * v->ep + lo[0] * 48.f + v->glOff) * (1.f / 12.f));
@@ -1485,7 +1493,7 @@ static void voiceCtrl(Voice* v) {
 	v->mW = clampf(1.f + lo[9], 0, 2); v->mN = clampf(1.f + lo[8], 0, 2); v->mO2 = clampf(1.f + lo[7], 0, 2);
 	v->mT = clampf(1.f + lo[13] * 2.f, 0, 3); v->mB = clampf(1.f + lo[17], 0, 2); v->mL = clampf(1.f + lo[15], 0, 2);
 	if (lo[6] != 0) { float fc = v->ncolor * mm_exp2(lo[6] * 4.f); if (fc > SR * 0.3f) fc = SR * 0.3f; v->nf = 2.f * sinT(fc / (4.f * SR)); }
-	if (lo[14] != 0) {
+	if (lo[14] != 0 || v->drv != v->drvB) {   // (back to the knob once a mod lets go)
 		v->drv = clampf(v->drvB + lo[14], 0, 1);
 		v->drvG = 1.f + v->drv * v->drv * 14.f;
 		v->drvInv = 1.f / (1.f + v->drv * (v->dtype == 3 ? 0.8f : 0.6f));
@@ -1658,6 +1666,7 @@ static void voiceStart(int t, float vel, const Step* st, int si, int pat) {
 	}
 	{   // MOLA: the live-mod bases, pressure's live targets, the Sound Structure and its AMP envelope
 		v->trk = t; v->mT = v->mB = v->mL = 1.f; v->mLoop = pstep(P[P_MLOOP], 2);
+		v->clrT = (pstep(gSong.p[t][P_CLR], 2) ^ (st && (st->gate & STEP_CLR) ? 1 : 0)) ? 1.f : 0.f; v->clr = gClrLast[t];
 		v->panB = P[P_PAN]; v->levB = P[P_LEVEL] * P[P_LEVEL] * 1.3f;
 		v->levL = gSong.p[t][P_LEVEL]; v->panL = gSong.p[t][P_PAN]; v->sndL = gSong.p[t][P_SEND]; v->sendB = v->send; v->dgl = v->dgr = v->dsend = 0; v->drvB = v->drv; v->scanB = v->scan; v->scan2B = v->scan2;
 		for (int k = 0; k < 2; k++) { int d = pstep(P[k ? P_P2D : P_P1D], NMT); v->pDst[k] = d >= 1 && d <= NLT ? d - 1 : -1; v->pAmt[k] = (P[k ? P_P2A : P_P1A] - 0.5f) * 2.f; }
@@ -1685,7 +1694,7 @@ static void voiceStart(int t, float vel, const Step* st, int si, int pat) {
 	}
 	syStart(v, P, tuneMidi(tune) - 60.f + semis);
 	{   // the 303 layer: held for half a step, or right up to the next one when that one slides; a pad holds it
-		int gate, g = st && st->gate ? st->gate : pstep(P[P_GATE], 33);
+		int gate, g = st && (st->gate & STEP_GATE) ? (st->gate & STEP_GATE) : pstep(P[P_GATE], 33);
 		float rm = RATE_M[pstep(gSong.p[t][P_RATE], NRATE)];
 		if (st && si >= 0) {
 			int len = engClipLen(cp, t); const Step* nx = &gSong.pat[cp].s[t][(si + 1) % len];
@@ -3590,6 +3599,7 @@ int engSampleState(void) {
 }
 void engInit(float sampleRate) {
 	SR = sampleRate;
+	gClrK = 1.f - sexp(-(float)CTRL / (0.0015f * SR));
 	for (int i = 0; i <= SINN; i++) gSin[i] = mm_sin(2.f * PI * (float)i / SINN);
 	genTables(); fxInit();
 	mm_set(gV, 0, sizeof(gV));

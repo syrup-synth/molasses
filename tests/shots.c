@@ -86,6 +86,36 @@ int main(int argc, char** argv) {
 		  tap(34 + 35, 80, 1); step(2); tap(34 + 35, 80, 1); step(2);
 		  if (fabsf(gSong.p[0][P_FCUT] - d.p[0][P_FCUT]) > 0.001f) { fprintf(stderr, "double tap did not reset CUT (%.2f, default %.2f)\n", gSong.p[0][P_FCUT], d.p[0][P_FCUT]); return 1; } }
 	}
+	if (!strcmp(sc, "ctrlall")) {   // L+R + a knob: every track's CUT moves by the same amount; R's release doesn't page; RELOAD brings them back
+		JUMP(0, 3);
+		float b[NTRK]; for (int t = 0; t < NTRK; t++) { gSong.p[t][P_FCUT] = 0.1f + 0.02f * (float)t; b[t] = gSong.p[t][P_FCUT]; }
+		press(K_START); step(3); tap(72, 200, 2); step(2); press(K_B); step(2);   // FUNC: MARK these
+		in.down = K_L | K_R; step(1); in.held = K_L | K_R;
+		drag(34 + 35, 110, 90);
+		in.held = K_L | K_R; step(2);
+		in.up = K_R; in.held = K_L; step(1); in.up = K_L; in.held = 0; step(2);
+		float d0 = gSong.p[0][P_FCUT] - b[0];
+		if (d0 < 0.05f) { fprintf(stderr, "CONTROL ALL: track 1 did not move (%.3f)\n", d0); return 1; }
+		for (int t = 1; t < NTRK; t++) if (fabsf((gSong.p[t][P_FCUT] - b[t]) - d0) > 0.002f) { fprintf(stderr, "CONTROL ALL: track %d moved %.3f, track 1 %.3f\n", t + 1, gSong.p[t][P_FCUT] - b[t], d0); return 1; }
+		press(K_START); step(3); tap(124, 200, 2); step(3);   // FUNC quick row: RELOAD
+		for (int t = 0; t < NTRK; t++) if (fabsf(gSong.p[t][P_FCUT] - b[t]) > 0.002f) { fprintf(stderr, "RELOAD did not bring track %d back (%.3f vs %.3f)\n", t + 1, gSong.p[t][P_FCUT], b[t]); return 1; }
+		press(K_B); step(2);
+	}
+	if (!strcmp(sc, "color")) {   // C: the track's live COLOR; L + step + C: that step flips it
+		JUMP(2, 0);
+		tap(16, 200, 2); step(2);
+		if (gSong.p[0][P_CLR] < 0.5f) { fprintf(stderr, "C did not turn COLOR on\n"); return 1; }
+		in.down = K_L; step(1); in.held = K_L;
+		tap(STEP_PAD(4), 2); in.held = K_L;
+		tap(16, 200, 2); in.held = K_L; step(2);
+		if (!(gSong.pat[gSong.curPat].s[0][4].gate & STEP_CLR)) { fprintf(stderr, "L + C did not flip step 5's COLOR\n"); return 1; }
+		in.held = K_L; step(3);
+	}
+	if (!strcmp(sc, "initsess")) {   // START > NEW SESSION (tap twice): a clean, blank session
+		browse(5); step(2); tap(140, 34 + 1 * 24 + 10, 2); step(2); tap(140, 34 + 1 * 24 + 10, 2); step(5);
+		int n = 0; for (int p = 0; p < NPAT; p++) { n += gSong.nlocks[p]; for (int t = 0; t < NTRK; t++) for (int i = 0; i < NSTEP; i++) n += gSong.pat[p].s[t][i].on; }
+		if (n || gSong.chainN || gPlaying) { fprintf(stderr, "NEW SESSION is not blank (%d steps/locks, chain %d)\n", n, gSong.chainN); return 1; }
+	}
 	if (!strcmp(sc, "mod")) {
 		JUMP(1, 1);   // FX/M > V/PRS
 		dragXY(34 + 71 + 20, 80, 34 + 71 + 58, 80); step(6);
