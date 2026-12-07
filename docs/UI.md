@@ -1,7 +1,7 @@
-# Butter (CY-3DS): UI/UX & Dual-Screen Architecture Design Document
+# Butter: UI/UX & Dual-Screen Architecture Design Document
 **Target Hardware:** Old 2DS / 3DS / New 3DS (Top: 400×240 px | Bottom: 320×240 px Resistive Touch)  
-**Core Engine:** Dual-Wavetable + Synth Drum & Groove Synthesizer (`MOLA` engine)  
-**Implemented Architecture (Dec 2026, `src/cockpit.inc` & `src/ui.c`):** Symmetrical **4×5 2D Slideable Window** + **WYSIWYG Canvases** + **Read-Only Top-Screen 4×5 Spatial Compass** + **Syrup-Aligned Hardware Controls**
+**Core Engine:** Dual-Wavetable + Synth Drum & Groove Synthesizer (`MOLD` engine)  
+**Implemented Architecture (Dec 2026, `src/cockpit.inc` & `src/ui.c`):** Ulm / Braun **4×5 2D Slideable Window** + Cycles-rendered matte hardware sprites + 4-bit AA **Inter Tight SemiBold ALL-CAPS** typography + **Read-Only Top-Screen 4×5 Spatial Compass** + **Syrup-Aligned Hardware Controls**
 
 ---
 
@@ -11,39 +11,45 @@ Replaced the earlier 8-tab dial-only prototype below with a clean, zero-collisio
 
 ### Bottom Screen (320×240 px) — Tactile Control Surface
 * **Left Quick-Jump Rail (`x=0..33`):**
-  * 4 stacked Row tabs (`42 px` each): **`SND`** | **`FXM`** | **`SEQ`** | **`PRF`**
-  * Active Track quick-pill (`y=169..191`, coloured in `TCOL[gTrk]`): tap cycles `T1–T8` + auditions
-  * Pinned **`REC`** button (`y=194..238`): 0.35 s hold-to-arm progress guard (instant tap to disarm)
-* **Top Quick-Jump Rail (`x=34..319`, `y=0..21`):** 5 symmetrical `57 px` tabs per row with sub-page indicator dots.
+  * **Corner Play / Pause keycap (`y=0..21`):** tap = play / pause / resume (`engTransport(2)`/`(1)`), hold = stop.
+  * 4 stacked Row tabs (`y=24..155`, `33 px` each, `#0E0D0C` keycaps with `#E8B931` active bottom bar): **`SND`** | **`FXM`** | **`SEQ`** | **`PRF`**
+  * Active Track box (`y=159..187`, filled with `TCOL[gTrk]`): tap cycles `TRK 01–08` + auditions
+  * **`C` (COLOR) badge (`y=191..211`):** tap = live track COLOR (`+0.35` WT pos, `+0.65` drive); `L + step + C` = flip step COLOR; hold = **COLOR PAINT** mode (step taps flip COLOR without toggling triggers)
+  * Pinned **`REC`** button (`y=214..237`): 0.35 s hold-to-arm progress guard (instant tap to disarm)
+* **Top Quick-Jump Rail (`x=34..319`, `y=0..21`):** 5 symmetrical `57 px` tabs per row with micro-icons, sub-page indicator dots, and `#E8B931` active underline.
 * **Page slider (`y=220..239`):** along the bottom of the viewport when a section has >1 page. Tap a page, or slide along it.
-* **Steel-blue navigation frame:** the left rail, the tabs and the page slider are steel blue (`C_NAV`, `C_NAVB`, `C_NAVL`, `C_NAVT`), so they read as navigation, apart from the controls inside.
-* **Active Viewport (`x=34..319`, `y=22..219`, or to `239` with one page):** one kind of knob, three kinds of choice, plus canvases where a page needs one:
-  * **Knobs** (`UI_FADER` and `UI_HBAR` slots): a ring sized to its square (up to 60 px across), the value inside it, a white notch as the pointer. Centre-zero settings fill outward from 12 o'clock. Drag up / down anywhere on the square; or focus it and use L + Circle Pad (C-stick on New 3DS). **Double tap: back to its default.** A grey knob with a tag (FLT OFF, LAYR, OSC2 0, NO DST...) can't change the sound yet; touching it switches on what it needs or says what to do.
-  * **Choices** (`UI_BTN` slots, `chKind()`): **2 values** = tap to toggle; **3-6 values** = up / down arrows with the value between them (short cells: down on the left, up on the right); **7+ values** = a caret, and a tap opens the **picker**: every value in a paged grid (D-pad moves, A picks, L / R pages, B closes).
-  * **FLT** and **AMP** are knob pages; their curves are on the top screen. FLT has `CUT` and `RES` knobs and a second page, `DRV` (`DRIVE`, `D.KIND`).
-  * Faders stay where faders fit: the MIX strips, the STRUC macros `M1-M8`, the master fader.
+* **Ulm / Braun visual grammar:** warm graphite chassis (`#191816` / `#22211F` powder-coat texture), `#0E0D0C` black controls, `TCOL[gTrk]` 1 px viewport frame, white label boxes (`#E8E5DD`/`#141311`) inside the control area only, and Inter Tight SemiBold all-caps labels.
+* **Active Viewport (`x=34..319`, `y=22..219`, or to `239` with one page):**
+  * **Knobs** (`UI_FADER` and `UI_HBAR` slots): Blender Cycles matte-black rotary knobs (`SP_KNOB49`) with 11-point Braun radial ticks, `TCOL[gTrk]` pointer notch, white center value readout, and top-screen floating value overlay (`152×60`). Drag up / down anywhere on the square; or focus it and use L + Circle Pad (C-stick Y on New 3DS). **Double tap: back to default.** **`L+R` + drag: CONTROL ALL** (moves all 8 tracks by the same delta, skipping `EX` tracks). Grey knobs with an asleep tag (`FLT OFF`, `OSC2 0`, `NO DST`...) wake what they need on touch.
+  * **Choices** (`UI_BTN` slots, `chKind()`): **2 values** = tap to toggle; **3–6 values** = up / down arrows with white value box between them; **7+ values** = caret opening the paged **Option Picker** (D-pad moves, `A` picks, `L`/`R` pages, `B` closes).
+  * **FLT** and **AMP** are knob pages; their curves render on the top screen. `FLT` has `CUT`/`RES`/envelope knobs + `DRV` sub-page (`DRIVE`, `D.KIND`).
+  * **Faders** stay where faders fit: `PRF > MIX` strips (with inline 25×25 matte pan knobs + `M`/`S` keycaps + `MSTR` strip), `SND > STRUC` macros `M1–M8`, and the horizontal `PRF > XY/SN > SCENE` A↔B crossfader.
 
 | Row | Col 0 | Col 1 | Col 2 | Col 3 | Col 4 |
 | --- | --- | --- | --- | --- | --- |
-| **`SND`** | **`STRUC`** (4 mode btns + 8 vertical macros `M1–M8`) | **`OSC`** (`O1`, `O2`, `N/T` 10 tick shapes, `USR` mic/resample/SD `.wav`) | **`LAYR`** (`LYR`, `LYR+`, `DRM`, `303`) | **`FLT`** (`CUT`, `RES`, 8 types, env, `KEY` knobs + `DRV` page) | **`AMP`** (`ADR` knobs + `DYN` incl. `SC.RCV`) |
-| **`FXM`** | **`M-ENV`** (2 targets + `M.DEL`) | **`V/PRS`** (`4D` + `4D+` incl. `V.THRS`, `A.SPD`, 3DS `TILT` & `T.AMT`) | **`INSFX`** (`INS` 1/2 + `RT/IN` 5 bus routings, `RV.LO`, `RV.MT`, Ext In, SC) | **`MSTR`** (`MSTR` + `DLY`) | **`COLOR`** (Ensemble, Tape, Lo-Fi, Verb/Delay tone, Drive kind) |
-| **`SEQ`** | **`STEPS`** (2×8 velocity-bar pads, 8 pages = 128 steps) | **`LOCKS`** (`STEP` inspector + `BARS` 2×8 lock-bar view) | **`GROOV`** (`GROOV` + `EDIT`: `LEN x2`, `/2`, `CPY PG`, `SWP TK`, `CLR LCK`, `RIFF`) | **`TRKS`** (2×4 `TCOL` cards: meters, Pattern/Global Mute, Solo, `L+tap` Swap) | **`SONG`** (P1–P8 launcher + draggable `P# VOL` bar + chain + stutter) |
-| **`PRF`** | **`MIX`** (8 full-height vertical faders + `PAN/S`) | **`4D`** (8 XY pads, 4×2: strike height = velocity (bottom loud), X = `P1` from where you touch, slide up / down after the hit = `P2` (SMART when unset); D-Pad roll, `L` HOLD latch; slider pages **XY** / **NOTE** (X = 8 scale notes, slide = glide) / **ROLL** (X = 1/8..1/64, slide up / down = roll velocity); with REC on, hits, notes, rolls and the pad's X / Y and glide record onto the steps (step locks, like knob motion)) | **`XY/SN`** (2D XY pad + Audio Snip Loop / Live Perf macros) | **`BRWS`** (2×4 launcher: Kits, Song, Pads, XY, Link, Sessions, **SD Library**, WAV Export) | **`CFG`** (`SETUP` + `MIDI` incl. `CH 1-8` & per-track `M.NOTE`) |
+| **`SND`** | **`STRUC`** (4 mode btns + 8 vertical macros `M1–M8`) | **`OSC`** (`O1`, `O2`, `N/T` 6 noise types incl. `CLK8` + 10 tick shapes, `USR` mic/resample/SD `.wav`) | **`LAYR`** (`LYR`, `LYR+`, `DRM`, `303`) | **`FLT`** (`CUT`, `RES`, 8 types, env, `KEY` knobs + `DRV` page) | **`AMP`** (`ADR` knobs + `DYN` incl. `SC.RCV`) |
+| **`FXM`** | **`M-ENV`** (2 targets + `M.DEL`) | **`V/PRS`** (`4D` + `4D+` incl. `V.THRS`, `A.SPD`, 3DS `TILT` & `T.AMT`) | **`INSFX`** (`INS` 1/2 + `RT/IN` 5 bus routings, `RV.LO`, `RV.MT`, Ext In, SC) | **`MSTR`** (`MSTR` + `DLY` + `BUS`: `COMP`, `M.DRV`, `M.BLD`, `DUCK`, `REL`, `FX.DCK`) | **`COLOR`** (Ensemble, Tape, Lo-Fi, Verb/Delay tone) |
+| **`SEQ`** | **`STEPS`** (2×8 or 4×8 velocity-bar pads, 1–128 steps, `TRIG`/`LOCK`/`KILL`, `C` color badge) | **`LOCKS`** (`STEP`: `CLR`/`CPY`/`PST`, `ON` cycle `OFF/ON/LCK/KIL`, `R.MD` `FLT/UP/DN/FLM/ACC/DEC/OCT` + `BARS` with `SHAPE` wave stamp) | **`GROOV`** (`GROOV` 9 play orders `FWD..CONV`, `EDIT`, `GEN` Shift + saved Euclid, `FEEL`: `GROOVE`, `SMOOTH`, `BRAIN`, `A.FILL`, `ARP`, `A.RT`, `A.SP`, `CHAOS`) | **`TRKS`** (2×4 `TCOL` cards: meters, Pattern/Global Mute, Solo, `L+tap` Swap, `L+R+tap` `EX`, `B+tap` `BR`) | **`CLIPS`** (`CLIPS`: Ableton/FL 8×8 clip & scene launcher with per-clip lengths + `CHAIN`: P1–P8, `PAT VOL`, `BRN -/+`, `RST`, Song chain) |
+| **`PRF`** | **`MIX`** (8 thick vertical faders + inline pan knobs + `M`/`S` + `MSTR` mute, plus `PAN/S`) | **`4D`** (8 velocity+pressure pads, 4×2: **XY**, **NOTE** 8 scale lanes + glide, **ROLL** 1/8..1/64; `L` HOLD latch; live REC of hits/notes/rolls/XY/glide) | **`XY/SN`** (**`XY`** 2D pad, **`SNIP`** 1-bar audio loop + perf macros, **`PUNCH`** 8 OP-XY momentary/latch/recordable Punch-In FX, **`SCENE`** Octatrack A/B crossfader morph + `EX` diff map) | **`BRWS`** (2×4 launcher: Kits, Song, Pads, XY, Link, Sessions, **SD Library**, WAV Export) | **`CFG`** (`SETUP`, `MIDI` incl. `CH 1-8` & per-track `M.NOTE`, `TAP`: Shake/Mic tap, `SENS`, `MUTATE`, `TUNE.Q`) |
 
 ### Top Screen (400×240 px) — Read-Only Telemetry & Spatial Compass
-* **Header (`y=0..18`):** `BTR`, Play/Stop, persistent red `REC` badge, pattern (`P1..P8` + queued), BPM, `TCOL[gTrk]` track pill, `ROW>SEC` badge, CPU %.
+* **Header (`y=0..18`):** Cycles-rendered isometric Butter waffle/pat logo, Play/Pause indicator, persistent red `REC` badge, pattern (`P1..P8` + queued), BPM, `TCOL[gTrk]` track pill, `ROW>SEC` badge, Braun grille micro-dots, CPU %.
 * **Top-Mid Band (`y=19..103`):**
-  * **Left (`234 px`):** Context-aware visualizer (Structure block diagram, dual 2.5D Wavetables, Filter Bode curve, ADR + meters, 6-lane Mod bars, dynamic 5-topology EFX routing, or live Scope).
-  * **Right (`162 px`):** Read-only **4×5 Spatial Compass Minimap** with snappy 3-frame eased active-cell highlight.
-* **Lower Half (`y=105..216`):** 8-track × 16-step live timeline with white playhead, note labels, slide bars, P-lock dots, and right-edge `TCOL` peak meters.
+  * **Left (`234 px`):** Context-aware visualizer (Structure block diagram, dual 2.5D Wavetables, Filter Bode curve, ADR + meters, 6-lane Mod bars, dynamic 5-topology EFX routing, 8×8 Clip Macro Matrix, or live Scope).
+  * **Right (`162 px`):** Read-only **4×5 Spatial Compass Minimap** with snappy 3-frame eased active-cell highlight + sub-page indicator.
+* **Centered Value Overlay (`152×60`):** Semi-transparent dark bezel showing large 2× parameter name + value during knob/fader/scene changes (auto-hides after 0.6 s).
+* **Lower Half (`y=105..216`):** 8-track × 16-step live timeline with `#E8B931` playhead, note labels, slide bars, P-lock dots, clip slot/length readout, and right-edge `TCOL` peak meters.
 * **Footer (`y=218..239`):** Context-sensitive Syrup key-hint pills (swapping to live `PARAM VAL — help` during edits) + compact live master scope.
 
 ### Syrup-Aligned Conflict-Free Hardware Controls
 * **`X` / `ZR`:** Play / Stop | **`SELECT + X`:** Audio Snip Loop (`1/1`–`1/128`, + D-Pad shifts length live)
 * **`Y` / `ZL`:** Record (0.35 s hold to arm, instant tap to disarm; `SELECT + Y` instant toggle)
-* **`L` / `R` tap:** Slide Left / Right | **`L` hold:** P-Lock (`L+tap step`), 4D HOLD latch, Global Mute, or Swap Tracks (`SEQ > TRKS`) | **`R` hold + D-Pad Up/Down:** Jump Rows
-* **`A`:** Audition Track | **`B`:** Back / Release Holds / `B+tap` control clears track locks
-* **`START`:** `FUNC` overlay (hold: Sessions) | **`SELECT`:** Browser modal incl. **SD Library** (`PATCH`/`KIT`/`PAT`/`EFX` with 8 patch tags) | **`SELECT + L/R`:** Undo/Redo | **`SELECT + Down`:** Panic (`engPanic`)
+* **`L` / `R` tap:** Slide Left / Right | **`L+R` + knob drag:** `CONTROL ALL` (skips `EX` tracks) | **`L` hold:** P-Lock (`L+tap step`), 4D HOLD latch, Global Mute, Clip Edit, or Swap Tracks (`SEQ > TRKS`) | **`R` hold + D-Pad Up/Down:** Jump Rows
+* **`A`:** Audition Track | **`B`:** Back / Release Holds / `B+tap` control clears track locks / `B+tap` track card toggles `BR` (`BRAIN`)
+* **`START`:** `FUNC` overlay (`COPY`/`PASTE`/`CLEAR`/`MUTATE`/`UNDO`/`REDO`/`FILL`/`TAP`/`MARK`/`RELOAD`/`SESS`/`PANIC`/`INIT PAT`; hold: Sessions)
+* **`SELECT`:** Browser modal incl. **SD Library** (`PATCH`/`KIT`/`PAT`/`EFX` with 8 patch tags) | **`SELECT + L/R`:** Undo/Redo | **`SELECT + Up/Down`:** Next Pattern / Panic (`engPanic`)
+* **Button-only `COLOR` & Euclid:** **`SELECT + A`:** toggle track `COLOR` (or step `COLOR` when editing a step) | **`SELECT + D-Left/D-Right`:** Euclid pulses `-` / `+` | **`SELECT + B`:** Euclid rotate
+* **Circle Pad / C-Stick:** Circle Pad X/Y = VariSpeed / Master Filter (`L` + Circle Pad = fine-tune focused control); New 3DS C-Stick Y = adjust focused control, **C-Stick X = Scene A↔B crossfade** when `SCENE MORPH` is active.
 
 ---
 

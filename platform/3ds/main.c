@@ -26,6 +26,7 @@ static Thread gAudThr;
 static LightLock gEngLock;   // the audio thread renders while the UI thread edits the same song: one at a time
 static int gAudioOK;
 static int gUiHasLock;
+static volatile int gExporting;   // 1 while offline WAV export runs on UI thread: audThread outputs silence without touching engine state
 static inline void engLockUi(void) { if (gAudioOK && !gUiHasLock) { LightLock_Lock(&gEngLock); gUiHasLock = 1; } }
 static inline void engUnlockUi(void) { if (gUiHasLock) { LightLock_Unlock(&gEngLock); gUiHasLock = 0; } }
 
@@ -38,9 +39,13 @@ static void audThread(void* a) {
 	vfpRunFast();
 	while (gAudRun) {
 		for (int i = 0; i < NBUF; i++) if (gWb[i].status == NDSP_WBUF_DONE) {
-			u64 t0 = svcGetSystemTick();
-			LightLock_Lock(&gEngLock); engRender(gWb[i].data_pcm16, BUFN); LightLock_Unlock(&gEngLock);
-			{ float load = (float)(svcGetSystemTick() - t0) / ((float)BUFN / DSPRATE * (float)SYSCLOCK_ARM11); gCpuLoad = load > gCpuLoad ? load : gCpuLoad + (load - gCpuLoad) * 0.01f; }   // the header's CPU meter: peaks show, then ease off
+			if (gExporting) {
+				memset(gWb[i].data_pcm16, 0, BUFN * 4);
+			} else {
+				u64 t0 = svcGetSystemTick();
+				LightLock_Lock(&gEngLock); engRender(gWb[i].data_pcm16, BUFN); LightLock_Unlock(&gEngLock);
+				{ float load = (float)(svcGetSystemTick() - t0) / ((float)BUFN / DSPRATE * (float)SYSCLOCK_ARM11); gCpuLoad = load > gCpuLoad ? load : gCpuLoad + (load - gCpuLoad) * 0.01f; }   // the header's CPU meter: peaks show, then ease off
+			}
 			DSP_FlushDataCache(gWb[i].data_pcm16, BUFN * 4);
 			ndspChnWaveBufAdd(0, &gWb[i]);
 		}
@@ -182,6 +187,8 @@ static int expFlush(void) {
 	return ok;
 }
 int platExportOpen(const char* name) {
+	gExporting = 1;
+	__sync_synchronize();
 	int had = gUiHasLock; if (had) engUnlockUi();
 	if (gExpFile) { fclose(gExpFile); gExpFile = NULL; }
 	gExpPos = 0;
@@ -191,6 +198,7 @@ int platExportOpen(const char* name) {
 	gExpFile = fopen(p, "wb");
 	int ok = gExpFile != NULL;
 	if (had) engLockUi();
+	if (!ok) { gExporting = 0; __sync_synchronize(); }
 	return ok;
 }
 int platExportWrite(const void* buf, int len) {
@@ -211,12 +219,16 @@ int platExportWrite(const void* buf, int len) {
 	return 1;
 }
 int platExportClose(void) {
-	if (!gExpFile) return 0;
 	int had = gUiHasLock; if (had) engUnlockUi();
-	int ok = expFlush();
-	ok &= fclose(gExpFile) == 0;
-	gExpFile = NULL;
+	int ok = 0;
+	if (gExpFile) {
+		ok = expFlush();
+		ok &= fclose(gExpFile) == 0;
+		gExpFile = NULL;
+	}
 	if (had) engLockUi();
+	gExporting = 0;
+	__sync_synchronize();
 	return ok;
 }
 // SD LIBRARY: individual Sound Patches (.btp), Kits (.btk), Patterns (.btr), and EFX Chains (.bte)
@@ -320,9 +332,15 @@ int platLibDelete(int kind, int idx) {
 	return ok;
 }
 static void songSave(void) {
+	static Song snap;
+	int had = gUiHasLock;
+	if (!had) engLockUi();
+	snap = gSong;
+	if (!had) engUnlockUi();
 	mkdir("sdmc:/3ds", 0777); mkdir("sdmc:/3ds/butter", 0777);
 	FILE* f = fopen(SAVE_PATH ".part", "wb"); if (!f) return;
-	int ok = fwrite(&gSong, 1, sizeof(gSong), f) == sizeof(gSong); fclose(f);
+	int ok = fwrite(&snap, 1, sizeof(snap), f) == sizeof(snap);
+	ok &= fclose(f) == 0;
 	if (ok) { remove(SAVE_PATH); rename(SAVE_PATH ".part", SAVE_PATH); } else remove(SAVE_PATH ".part");
 }
 

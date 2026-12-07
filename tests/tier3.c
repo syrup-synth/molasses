@@ -60,6 +60,20 @@ int main(void) {
 		int kept = gSong.fxDuck > 0.59f && gSong.caExcl == 5 && gSong.brainRoot[0] == 3 && pstep(gSong.p[0][P_DIR], NDIR) == DIR_CONV;
 		check(gSong.magic == SONG_MAGIC && z && kept, "MOLC > MOLD: tail off, MOLC kept");
 	}
+	// 1b. NaN/Inf sanitization (IEEE-754 bit check, safe under -ffast-math) + live perf state reset on engSongFix
+	{
+		union { u32 u; float f; } qnan = {0x7FC00000u}, pinf = {0x7F800000u};
+		gSong.mDrive = qnan.f; gSong.mBlend = pinf.f; gSong.fxDuck = qnan.f;
+		gSong.sceneP[0][0][P_FCUT] = qnan.f; gSong.sceneFx[1][FX_MFILT] = pinf.f;
+		gSong.sceneM[0][M_VERB] = qnan.f; gSong.sceneDrv[1][0] = pinf.f;
+		gSceneOn = 1; gSceneMorph = 0.7f; gPunchMask = 3; gPunchLatch = 4; gPunchActive = 7;
+		engSongFix();
+		int clean = gSong.mDrive == 0.f && gSong.mBlend == 0.f && gSong.fxDuck == 0.f
+			&& isfinite(gSong.sceneP[0][0][P_FCUT]) && isfinite(gSong.sceneFx[1][FX_MFILT])
+			&& isfinite(gSong.sceneM[0][M_VERB]) && gSong.sceneDrv[1][0] == 0.f;
+		int rst = !gSceneOn && gSceneMorph == 0.f && !gPunchMask && !gPunchLatch && !gPunchActive;
+		check(clean && rst, "engSongFix: NaN/Inf bit-sanitization & live perf reset");
+	}
 	// 2. MOTION SMOOTH on 303 P_BCUT
 	{
 		clearAll(); tone(0);

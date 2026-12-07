@@ -108,10 +108,33 @@ static inline float mtanh(float x) {
 	float x2 = x * x; return x * (27.f + x2) / (27.f + 9.f * x2);
 }
 static inline float fabsf_(float x) { return x < 0 ? -x : x; }
+static inline float fsqrt_(float x) {   // IEEE-754 fast sqrt + 2 Newton steps (< 1e-6 rel error, zero libc)
+	if (x <= 0.f) return 0.f;
+	union { float f; u32 i; } u; u.f = x; u.i = 0x1FBD1DF5u + (u.i >> 1);
+	float y = u.f;
+	y = 0.5f * (y + x / y);
+	y = 0.5f * (y + x / y);
+	return y;
+}
+static inline float herm4(float xm1, float x0, float x1, float x2, float t) {   // 4-point cubic Hermite interpolation
+	float c1 = 0.5f * (x1 - xm1);
+	float c2 = xm1 - 2.5f * x0 + 2.f * x1 - 0.5f * x2;
+	float c3 = 0.5f * (x2 - xm1) + 1.5f * (x0 - x1);
+	return ((c3 * t + c2) * t + c1) * t + x0;
+}
+typedef struct { float x1, f1; } Adaa;   // 1st-order ADAA algebraic saturator: f(x) = x / sqrt(1 + x^2), F1(x) = x^2 / (sqrt(1 + x^2) + 1)
+static inline float adaaSoft(Adaa* s, float x) {
+	float f1 = (x * x) / (fsqrt_(1.f + x * x) + 1.f), d = x - s->x1, y;
+	if (fabsf_(d) > 1e-4f) y = (f1 - s->f1) / d;
+	else { float m = 0.5f * (x + s->x1); y = m / fsqrt_(1.f + m * m); }
+	s->x1 = x; s->f1 = f1;
+	return y;
+}
 static inline float clampf(float x, float a, float b) { return x < a ? a : x > b ? b : x; }
 static inline u32 xrnd(void) { gSeed ^= gSeed << 13; gSeed ^= gSeed >> 17; gSeed ^= gSeed << 5; return gSeed; }
 static inline float noise1(void) { return (float)(int)xrnd() * (1.f / 2147483648.f); }
 static inline float sinT(float ph) { float x = ph * SINN; int i = (int)x; float f = x - (float)i; i &= SINN - 1; return gSin[i] + (gSin[i + 1] - gSin[i]) * f; }
+static inline float tanTurns(float ph) { return sinT(ph) / sinT(0.25f - ph); }   // tan(2 pi ph), ph < 0.25
 static u32 hash2(u32 a, u32 b) { u32 h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA77u; h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; return h; }
 // time (seconds) to a coefficient that falls 60 dB over that time
 static inline float coef60(float sec, float n) { float c = mm_exp2(-9.966f * n / (sec * SR + 1.f)); return c < 0.99999f ? c : 0.99999f; }   // (mm_exp2 reads a little high right under 0: the kits are tuned to that; never let it pass 1)
@@ -1310,9 +1333,11 @@ static void bassCtrl(Voice* v) {   // control rate: glide, the filter's cutoff f
 	c = clampf(c, 0, 1);
 	float hz = 30.f * mm_exp2(c * 9.058f);   // 30 Hz .. 16 kHz (Syrup's curve)
 	if (hz > SR * 0.42f) hz = SR * 0.42f;
-	b->g = 1.f - sexp(-2.f * PI * hz / SR);
-	float hn = b->g / (2.f - b->g); b->hn2 = hn * hn; b->hn = hn;
-	b->f = 2.f * mm_sin(PI * hz / SR * 0.5f); b->q = 1.9f - b->res * 1.85f;
+	float g2 = tanTurns(hz / (4.f * SR));   // 2x oversampled TPT bilinear warp: tan(pi * hz / (2*SR))
+	float G = g2 / (1.f + g2);
+	b->g = G; b->hn = 1.f - G; b->hn2 = G * G;
+	b->f = g2; b->q = (1.9f - b->res * 1.85f) * 0.6f;
+	if (b->q < 0.03f) b->q = 0.03f;
 	float vp = 1.f;   // TAPE VariSpeed bends the whole output (tapeOut), not the voices
 	float bhz = b->hz * vp;
 	b->inc[0] = bhz * 1.0032f / SR; b->inc[1] = bhz * 0.9968f / SR; b->inc[2] = bhz / SR;   // two voices, 11 cents apart
@@ -1334,17 +1359,29 @@ static inline float bassRun(Voice* v) {
 	else x = pulseB(b->ph[2], b->inc[2], 0.5f);   // square
 	for (int k = 0; k < 3; k++) { b->ph[k] += b->inc[k]; if (b->ph[k] >= 1.f) b->ph[k] -= 1.f; }
 	float in = x * b->drv, y;
-	if (b->wave == 0) {   // Syrup's DIRTY: 2-pole state variable with the resonance path clipping hard (+ 20 Hz DC block)
-		float lp = b->sv[1] + b->f * b->sv[0], hp = in + DENORM - lp - (b->q * 0.6f) * ftanh(b->sv[0] * 2.5f), bp = b->f * hp + b->sv[0];
-		b->sv[0] = ftanh(bp); b->sv[1] = lp;
-		y = lp * 0.85f;
+	if (b->wave == 0) {   // 2x oversampled ZDF/TPT DIRTY SVF (exact cutoff tuning, unconditionally stable, clipped resonance)
+		float g = b->f, k = b->q, a1 = 1.f / (1.f + g * (g + k)), a2 = g * a1, a3 = g * a2, acc = 0.f;
+		for (int os = 0; os < 2; os++) {
+			float s0 = ftanh(b->sv[0] * 1.6f) * 0.625f;
+			float v3 = in + DENORM - b->sv[1], v1 = a1 * s0 + a2 * v3, v2 = b->sv[1] + a2 * s0 + a3 * v3;
+			b->sv[0] = ftanh(2.f * v1 - b->sv[0]); b->sv[1] = 2.f * v2 - b->sv[1];
+			acc += v2;
+		}
+		y = acc * 0.425f;
 		b->dc += (y + DENORM - b->dc) * 0.004f;
 		y -= b->dc;
-	} else {   // Syrup's ACID 18: three stages, asymmetric squelch
-		float k = b->res * 3.3f, kmax = 0.9f / (b->hn2 * b->hn); if (k > kmax) k = kmax;
-		float u = ftanh(in + DENORM - k * b->s[2]) + 0.02f * b->s[2] * b->s[2];
-		b->s[0] += b->g * (u - b->s[0]); b->s[1] += b->g * (b->s[0] - b->s[1]); b->s[2] += b->g * (ftanh(b->s[1] * 1.2f) / 1.2f - b->s[2]);
-		y = b->s[2] * (1.f + b->res * 2.2f);
+	} else {   // 2x oversampled ZDF/TPT ACID 18: 3-pole ladder, exact cutoff, asymmetric squelch
+		float G = b->g, oG = b->hn, G2 = b->hn2, G3 = G2 * G;
+		float k = b->res * 5.8f, invFb = 1.f / (1.f + k * G3), acc = 0.f;
+		for (int os = 0; os < 2; os++) {
+			float S = oG * (G2 * b->s[0] + G * b->s[1] + b->s[2]);
+			float u = ftanh((in + DENORM - k * S) * invFb) + 0.02f * b->s[2] * b->s[2];
+			float v0 = (u - b->s[0]) * G, y0 = v0 + b->s[0]; b->s[0] = y0 + v0;
+			float v1 = (y0 - b->s[1]) * G, y1 = v1 + b->s[1]; b->s[1] = y1 + v1;
+			float v2 = (ftanh(y1 * 1.2f) * (1.f / 1.2f) - b->s[2]) * G, y2 = v2 + b->s[2]; b->s[2] = y2 + v2;
+			acc += y2;
+		}
+		y = acc * 0.5f * (1.f + b->res * 1.8f);
 	}
 	return y * b->amp * b->lvl;
 }
@@ -1404,7 +1441,6 @@ static inline float envStep(float* e, int* stage, float atkInc, float decC) {   
 	if (*stage == 0) { *e += atkInc; if (*e >= 1.f) { *e = 1.f; *stage = 1; } } else *e *= decC;
 	return *e;
 }
-static inline float tanTurns(float ph) { return sinT(ph) / sinT(0.25f - ph); }   // tan(2 pi ph), ph < 0.25
 static inline float hzK(float hz) { return 1.f - sexp(-2.f * PI * hz / SR); }   // a one-pole's coefficient
 static float gInBuf[CHUNK];   // this chunk's input (EXT GATE reads it while the voices run)
 #include "structs.inc"
@@ -2207,8 +2243,20 @@ typedef struct {
 } Efx;
 static inline float tptLp1(float* s, float x, float G) { float v = (x - *s) * G; float y = v + *s; *s = y + v; return y; }
 static Efx gEfx[2];
-static inline float efxRead2(const float* d, float back, int w) { float rp = (float)w - back; while (rp < 0) rp += EFXL; int a = (int)rp; if (a >= EFXL) a -= EFXL; float f = rp - (float)a; int b = a + 1 >= EFXL ? 0 : a + 1; return d[a] + (d[b] - d[a]) * f; }
-static inline float efxRead(const float* d, float back, int w) { float rp = (float)w - back; while (rp < 0) rp += EFXD; int a = (int)rp; if (a >= EFXD) a -= EFXD; float f = rp - (float)a; int b = a + 1 >= EFXD ? 0 : a + 1; return d[a] + (d[b] - d[a]) * f; }
+static inline float efxRead2(const float* d, float back, int w) {
+	float rp = (float)w - back;
+	int a = mfloor(rp);
+	float f = rp - (float)a;
+	int m = EFXL - 1;
+	return herm4(d[(a - 1) & m], d[a & m], d[(a + 1) & m], d[(a + 2) & m], f);
+}
+static inline float efxRead(const float* d, float back, int w) {
+	float rp = (float)w - back;
+	int a = mfloor(rp);
+	float f = rp - (float)a;
+	int m = EFXD - 1;
+	return herm4(d[(a - 1) & m], d[a & m], d[(a + 1) & m], d[(a + 2) & m], f);
+}
 static void efxRun(Efx* e, int type, float A, float B, float C, float* L, float* R, int n, float sps) {
 	if (e->lastType != type) {
 		e->lastType = type;
@@ -2561,6 +2609,7 @@ static float gScEnv;
 // duck a little under the drums, a glue compressor and a soft clipper.
 #define DLMAX 106000
 static float gDlL[DLMAX], gDlR[DLMAX]; static int gDlW, gDlValid; static float gDlT = -1, gDlLp[2], gDlHp[2], gWow;
+static Adaa gDlAdaa[2], gMDrvAdaa[2], gLimAdaa[2];
 static int gRevDrain, gRevSleep, gDlySleep;
 static float gPreBuf[4800]; static int gPreW, gPreValid;   // reverb pre-delay (up to ~0.1 s at 48 kHz)
 static float gDuck, gComp = 1.f, gDcX[2], gDcY[2], gEnsLp[2], gRevHp, gRevOutG = 1.f, gPatVolSm = 1.f;
@@ -2606,10 +2655,12 @@ static void fxInit(void) {
 	mrvInit(SR); ensInit(SR); fx3pReset();
 	gRevDrain = 0; gRevSleep = 0; gDlySleep = 0;
 	gComp = 1.f; gDuck = 0; gDcX[0] = gDcX[1] = gDcY[0] = gDcY[1] = 0; gEnsLp[0] = gEnsLp[1] = 0; gDlLp[0] = gDlLp[1] = gDlHp[0] = gDlHp[1] = 0; gRevHp = 0; gRevOutG = 1.f; gPatVolSm = 1.f;
+	mm_set(gDlAdaa, 0, sizeof(gDlAdaa)); mm_set(gMDrvAdaa, 0, sizeof(gMDrvAdaa)); mm_set(gLimAdaa, 0, sizeof(gLimAdaa));
 	mm_set(gEfx, 0, sizeof(gEfx)); gMfIc[0][0] = gMfIc[0][1] = gMfIc[1][0] = gMfIc[1][1] = 0; gMfC = 0; gMfRes = -1.f; gSmDly = -1; gSmVol = -1; gScEnv = 0;
 }
 static void fxPanic(void) {   // O(1) RT-safe panic: instant silence without zeroing ~2.6 MB on the audio thread
 	gDlValid = 0; gPreValid = 0; gDlT = -1; gDlLp[0] = gDlLp[1] = gDlHp[0] = gDlHp[1] = 0;
+	mm_set(gDlAdaa, 0, sizeof(gDlAdaa)); mm_set(gMDrvAdaa, 0, sizeof(gMDrvAdaa)); mm_set(gLimAdaa, 0, sizeof(gLimAdaa));
 	gSnipWas = 0; gSnipEnv = 0; gRevHp = 0; gRevDrain = 0; gRevSleep = 0; gDlySleep = 0;
 	gPunchTapeSpd = 1.f; gPunchTapeEnv = gPunchHalfEnv = gPunchRevEnv = 0.f;
 	gPunchHpfEnv = gPunchLpfEnv = gPunchCrEnv = gPunchScatEnv = gPunchWashEnv = gPunchWashTail = 0.f;
@@ -2931,16 +2982,18 @@ static void fxRun(float* l, float* r, int n, float sps) {
 		// ---- tape delay (skipped once off & drained)
 		if (dlyWant || !gDlySleep) {
 			gDlT += (want * (1.f + wow) - gDlT) * glide;
-			if (gDlValid > (int)gDlT + 2) {
+			if (gDlValid > (int)gDlT + 3) {
 				float rp = (float)gDlW - gDlT; while (rp < 0) rp += DLMAX;
 				int r0 = (int)rp; float fr = rp - (float)r0; if (r0 >= DLMAX) r0 -= DLMAX;
+				int rm1 = r0 == 0 ? DLMAX - 1 : r0 - 1;
 				int r1 = r0 + 1 >= DLMAX ? 0 : r0 + 1;
-				dL = gDlL[r0] + (gDlL[r1] - gDlL[r0]) * fr;
-				dR = gDlR[r0] + (gDlR[r1] - gDlR[r0]) * fr;
+				int r2 = r1 + 1 >= DLMAX ? 0 : r1 + 1;
+				dL = herm4(gDlL[rm1], gDlL[r0], gDlL[r1], gDlL[r2], fr);
+				dR = herm4(gDlR[rm1], gDlR[r0], gDlR[r1], gDlR[r2], fr);
 			}
 			for (int c = 0; c < 2; c++) { float x = c ? dL : dR; gDlLp[c] += (x - gDlLp[c]) * lpk; gDlHp[c] += (gDlLp[c] - gDlHp[c]) * hpk; }
-			float fL = dlyWant ? mtanh((gDlLp[0] - gDlHp[0]) * fbk * 1.1f) * 0.92f : 0.f;
-			float fR = dlyWant ? mtanh((gDlLp[1] - gDlHp[1]) * fbk * 1.1f) * 0.92f : 0.f;
+			float fL = dlyWant ? adaaSoft(&gDlAdaa[0], (gDlLp[0] - gDlHp[0]) * fbk * 1.1f) * 0.92f : 0.f;
+			float fR = dlyWant ? adaaSoft(&gDlAdaa[1], (gDlLp[1] - gDlHp[1]) * fbk * 1.1f) * 0.92f : 0.f;
 			gDlL[gDlW] = (dlyWant ? in : 0.f) + fL + DENORM; gDlR[gDlW] = fR + DENORM;
 			if (++gDlW >= DLMAX) gDlW = 0;
 			if (gDlValid < DLMAX) gDlValid++;
@@ -2973,14 +3026,15 @@ static void fxRun(float* l, float* r, int n, float sps) {
 			l[i] += (dL * dly + oL * 1.4f * verb) * dk; r[i] += (dR * dly + oR * 1.4f * verb) * dk;
 		}
 	}
-	if (!dlyWant) { gDlValid = 0; gDlySleep = 1; gDlLp[0] = gDlLp[1] = gDlHp[0] = gDlHp[1] = 0; }
+	if (!dlyWant) { gDlValid = 0; gDlySleep = 1; gDlLp[0] = gDlLp[1] = gDlHp[0] = gDlHp[1] = 0; mm_set(gDlAdaa, 0, sizeof(gDlAdaa)); }
 	gSmDly = dly; gSmFbk = fbk; gSmVerb = verb;
 }
-// Transparent soft-knee master ceiling: linear below 0.65 (0 distortion, 0 divide), smooth C1 saturation into [-1, 1]
-static inline float masterClip(float x) {
-	if (x > 0.65f) return 0.65f + 0.35f * mtanh((x - 0.65f) * (1.f / 0.35f));
-	if (x < -0.65f) return -0.65f - 0.35f * mtanh((-x - 0.65f) * (1.f / 0.35f));
-	return x;
+// Transparent soft-knee master ceiling with 1st-order ADAA above 0.65 (linear below 0.65: 0 distortion, 0 sqrt; anti-aliased into [-1, 1])
+static inline float masterClipA(Adaa* a, float x) {
+	if (fabsf_(x) <= 0.65f && fabsf_(a->x1) < 1e-4f) return x;
+	float ex = x > 0.65f ? x - 0.65f : (x < -0.65f ? x + 0.65f : 0.f);
+	float y = (x - ex) + 0.35f * adaaSoft(a, ex * (1.f / 0.35f));
+	return clampf(y, -1.f, 1.f);
 }
 static float gMDrv, gMBld;   // M.DRV / M.BLD, smoothed
 // MASTER: COLOR (ensemble, DeRez, tape), DC blocker, glue compressor, parallel drive, soft clip, volume. Last in the chain.
@@ -3022,16 +3076,17 @@ static void fxMaster(float* l, float* r, int n) {
 		gMmG += (mmT - gMmG) * mmk; if (gMmG < 1e-5f && mmT == 0.f) gMmG = 0.f;
 		float tv = gSmVol * gPatVolSm * gMmG;
 		float cl = yl * gComp, cr = yr * gComp;
-		if (drOn) {   // gain, a rational soft clip (no libm), trim, then wet / dry
+		if (drOn) {   // gain, 1st-order ADAA algebraic soft-clip (zero libc, anti-aliased), trim, then wet / dry
 			gMDrv += (drT - gMDrv) * smk; gMBld += (blT - gMBld) * smk;
 			float gain = 1.f + gMDrv * 7.f, trim = 1.f / (1.f + gMDrv * 0.45f);
-			float u = cl * gain; u = u > 3.f ? 3.f : u < -3.f ? -3.f : u;
-			float wl = u * (27.f + u * u) / (27.f + 9.f * u * u) * trim;
-			u = cr * gain; u = u > 3.f ? 3.f : u < -3.f ? -3.f : u;
-			float wr = u * (27.f + u * u) / (27.f + 9.f * u * u) * trim;
+			float wl = adaaSoft(&gMDrvAdaa[0], cl * gain) * trim;
+			float wr = adaaSoft(&gMDrvAdaa[1], cr * gain) * trim;
 			cl += (wl - cl) * gMBld; cr += (wr - cr) * gMBld;
+		} else {
+			gMDrvAdaa[0].x1 = 0.f; gMDrvAdaa[0].f1 = 0.f;
+			gMDrvAdaa[1].x1 = 0.f; gMDrvAdaa[1].f1 = 0.f;
 		}
-		l[i] = masterClip(cl) * tv; r[i] = masterClip(cr) * tv;
+		l[i] = masterClipA(&gLimAdaa[0], cl) * tv; r[i] = masterClipA(&gLimAdaa[1], cr) * tv;
 		{ float a = fabsf_(l[i]), b = fabsf_(r[i]); if (a > gMeterL) gMeterL = a; if (b > gMeterR) gMeterR = b; }
 	}
 }
@@ -4358,6 +4413,11 @@ int engSongValid(const void* buf, int len) {   // a save engSongFix can bring up
 	return ((m == SONG_MAGIC || m == SONG_MAGIC_MOLC || m == SONG_MAGIC_MOLB || m == SONG_MAGIC_MOLA) && len >= SONG_SIZE_MOLA) || (m == SONG_MAGIC_MOL9 && len >= SONG_SIZE_MOL9) || (m == SONG_MAGIC_MOL8 && len >= SONG_SIZE_MOL8) || (m == SONG_MAGIC_MOL7 && len >= SONG_SIZE_MOL7)
 		|| (m == SONG_MAGIC_MOL6 && len >= SONG_SIZE_MOL6A) || ((m == SONG_MAGIC_OLD || m == SONG_MAGIC_MOL3) && len >= SONG_SIZE_MOL3) || (m == SONG_MAGIC_MOL4 && len >= SONG_SIZE_MOL4) || (m == SONG_MAGIC_MOL5 && len >= SONG_SIZE_MOL5);
 }
+static inline int bad01(float x) {
+	union { float f; u32 u; } v; v.f = x;
+	if ((v.u & 0x7F800000u) == 0x7F800000u) return 1;   // NaN or Inf (safe even under -ffast-math)
+	return x < 0.f || x > 1.f;
+}
 static void molcTailOff(Song* s) { s->fxDuck = 0; s->caExcl = 0; s->autoFill = 0; s->smoothMask = 0; mm_set(s->groove, 0, sizeof(s->groove)); s->brainMask = 0; mm_set(s->brainRoot, 0, sizeof(s->brainRoot)); }
 static void moldTailOff(Song* s) {
 	mm_set(s->arpMode, 0, sizeof(s->arpMode));
@@ -4434,10 +4494,10 @@ void engSongFix(void) {   // a song just loaded: bring an older one up to date, 
 		for (int pt = 0; pt < NPAT; pt++) for (int k = 0; k < gSong.nlocks[pt] && k < NLOCK; k++) legacyLock(&gSong.locks[pt][k]);
 	}
 	if (gSong.magic != SONG_MAGIC) engSongDefault(&gSong);
-	if (!(gSong.mDrive >= 0.f && gSong.mDrive <= 1.f)) gSong.mDrive = 0;   // a damaged file (or NaN)
-	if (!(gSong.mBlend >= 0.f && gSong.mBlend <= 1.f)) gSong.mBlend = 0;
+	if (bad01(gSong.mDrive)) gSong.mDrive = 0;   // a damaged file (or NaN, checked via IEEE-754 bits)
+	if (bad01(gSong.mBlend)) gSong.mBlend = 0;
 	for (int pt = 0; pt < NPAT; pt++) { if (gSong.patReset[pt] > 4) gSong.patReset[pt] = 0; if (gSong.brainRoot[pt] < -12 || gSong.brainRoot[pt] > 12) gSong.brainRoot[pt] = 0; }
-	if (!(gSong.fxDuck >= 0.f && gSong.fxDuck <= 1.f)) gSong.fxDuck = 0;
+	if (bad01(gSong.fxDuck)) gSong.fxDuck = 0;
 	if (gSong.autoFill > 4) gSong.autoFill = 0;
 	for (int t = 0; t < NTRK; t++) {
 		if (gSong.groove[t] >= NGROOVE) gSong.groove[t] = 0;
@@ -4449,11 +4509,14 @@ void engSongFix(void) {   // a song just loaded: bring an older one up to date, 
 	}
 	gSong.sceneMask &= 3;
 	for (int s = 0; s < 2; s++) {
-		for (int t = 0; t < NTRK; t++) for (int p = 0; p < NP; p++) if (!(gSong.sceneP[s][t][p] >= 0.f && gSong.sceneP[s][t][p] <= 1.f)) gSong.sceneP[s][t][p] = gSong.p[t][p];
-		for (int k = 0; k < NFX; k++) if (!(gSong.sceneFx[s][k] >= 0.f && gSong.sceneFx[s][k] <= 1.f)) gSong.sceneFx[s][k] = gSong.fx[k];
-		for (int k = 0; k < NM; k++) if (!(gSong.sceneM[s][k] >= 0.f && gSong.sceneM[s][k] <= 1.f)) gSong.sceneM[s][k] = gSong.m[k];
-		for (int k = 0; k < 3; k++) if (!(gSong.sceneDrv[s][k] >= 0.f && gSong.sceneDrv[s][k] <= 1.f)) gSong.sceneDrv[s][k] = 0.f;
+		for (int t = 0; t < NTRK; t++) for (int p = 0; p < NP; p++) if (bad01(gSong.sceneP[s][t][p])) gSong.sceneP[s][t][p] = gSong.p[t][p];
+		for (int k = 0; k < NFX; k++) if (bad01(gSong.sceneFx[s][k])) gSong.sceneFx[s][k] = gSong.fx[k];
+		for (int k = 0; k < NM; k++) if (bad01(gSong.sceneM[s][k])) gSong.sceneM[s][k] = gSong.m[k];
+		for (int k = 0; k < 3; k++) if (bad01(gSong.sceneDrv[s][k])) gSong.sceneDrv[s][k] = 0.f;
 	}
+	// Reset live performance overlays so loading a session/demo/new song never leaks stale morph or latched FX
+	gSceneOn = 0; gSceneMorph = 0.f; gScMorphSm = 0.f;
+	gPunchMask = 0; gPunchLatch = 0; gPunchActive = 0;
 	for (int t = 0; t < NTRK; t++) {
 		if (gSong.p[t][P_TRINIT] < 0.5f) { gSong.p[t][P_TRANSP] = 0.5f; gSong.p[t][P_TRINIT] = 1.f; }
 		if (gSong.p[t][P_MDEST2] < 0.01f && gSong.p[t][P_MAMT2] < 0.001f) gSong.p[t][P_MAMT2] = 0.5f;

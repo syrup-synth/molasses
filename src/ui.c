@@ -1675,7 +1675,7 @@ static void sessLoad(int k) {
 	if (!engSongValid(&tmp, n)) { toast("THAT SLOT IS EMPTY", 0); return; }
 	engTransport(0); histBegin();
 	mm_set(&gSong, 0, sizeof(gSong)); mm_cpy(&gSong, &tmp, (u32)n);
-	engSongFix(); gSong.slot = (u8)k;
+	engSongFix(); engClipInit(); gSong.slot = (u8)k;
 	gEdit = -1; gStepPg = 0; gKitSel = -1; markTake(); gMarkFlash = 0;
 	char nm[24]; sessName(k, nm); toast("LOADED: ", nm); gMenu = MN_OFF; gChanged = 1;
 }
@@ -1689,11 +1689,11 @@ static void sessNew(void) {
 		gSong.nlocks[p] = 0; gSong.patMute[p] = 0;
 	}
 	gSong.chainN = 0; gSong.songOn = 0; gSong.mute = 0; gSong.curPat = 0; gSong.title[0] = 0; gSong.slot = 0;
-	engSongFix();
+	engSongFix(); engClipInit();
 	gEdit = -1; gStepPg = 0; gKitSel = 0; markTake(); gMarkFlash = 0; toast("NEW SESSION: BLANK (FUNC: UNDO)", 0); gMenu = MN_OFF; gChanged = 1;
 }
 static void sessDemo(void) {
-	engTransport(0); histBegin(); engSongDemo(&gSong); engSongFix();
+	engTransport(0); histBegin(); engSongDemo(&gSong); engSongFix(); engClipInit();
 	gEdit = -1; gStepPg = 0; gKitSel = -1; markTake(); gMarkFlash = 0; toast("DEMO: DUB BUTTER (X TO PLAY)", 0); gMenu = MN_OFF; gChanged = 1;
 }
 static void sessRename(void) {

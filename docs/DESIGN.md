@@ -7,7 +7,7 @@ Matt's feature list for a 3DS drum and groove synth: CyDrums' best ideas, plus f
 - ⬜ = not started
 - ↔ = Butter does it differently, and why
 
-Last checked: 3 Dec 2026 (4x5 2D window UI & MOLA engine).
+Last checked: 7 Dec 2026 (Ulm/Braun 4×5 UI, Clip Launcher & MOLD Tier 3 engine).
 
 Also in docs/: UI.md (the screen spec), SIGNAL_FLOW.md, PAGES.md, STRUCTURES.md and concept.png.
 
@@ -23,7 +23,7 @@ Also in docs/: UI.md (the screen spec), SIGNAL_FLOW.md, PAGES.md, STRUCTURES.md 
 | Tick oscillator, 1–20 ms | ✅ | TICK, T.TONE and T.DEC on the O2 page. |
 | Tick shapes (pulse, saw, burst, HF click) | ✅ | T.TYPE on SND > OSC > N/T: all 10 shapes (`SINE`, `PULSE`, `H.SAW`, `BURST`, `CLICK`, `SNAP`, `METAL`, `WOOD`, `ZAP`, `CRACK`). |
 | Wavetable scan Retrigger ON/OFF | ✅ | `MOD > 4D+ > SCAN.R`: `RETR` (retriggers per hit) or `FREE` (free-running scan clock across hits so hats/perc evolve continuously). |
-| Noise colours (white, pink, brown, band-pass / resonant) | ✅ | N.TYPE: WHITE PINK BROWN PURPLE RES. MODE adds LP / BP / HP, GB chip noise, 808 metal and bell. |
+| Noise colours (white, pink, brown, band-pass / resonant) | ✅ | N.TYPE: `WHITE`, `PINK`, `BROWN`, `PURPLE`, `RES`, `CLK8` (stepped 8-bit clocked by `COLOR`). MODE adds LP / BP / HP, GB chip noise, 808 metal and bell. |
 | 16–22 Sound Structures with 6–8 macros | ✅ | STR-01 to STR-22 follow docs/STRUCTURES.md, plus 8 extras. Each has 8 named macros and a signal-flow diagram. |
 | Filter (LPF, HPF, BPF, notch, shelves) | ✅ | LPF HPF BPF LSF HSF PEQ NOTCH. |
 | Filter AD envelope with invert | ✅ | F.ATK / F.DEC. F.ENV is bipolar, so turning it below centre inverts the envelope. |
@@ -55,12 +55,14 @@ Also in docs/: UI.md (the screen spec), SIGNAL_FLOW.md, PAGES.md, STRUCTURES.md 
 | Sidechain compressor | ✅ | SC key tracks duck other tracks scaled by each track's `SC.RCV` (`SND > AMP > DYN`, `0%..100%`) so individual tracks can receive full, partial, or zero sidechain ducking. |
 | Mic / line-in through inserts, reverb and sidechain | ✅ | EFX > EXT: level, bus (DRY / E1 / E2, 12-bit), send. Headset mic works on the jack. |
 | Master filter | ✅ | MF page. |
-| Master compressor / limiter | ✅ | MIX > MASTER > COMP: GLUE up to hard. |
-| VariSpeed | ✅ | SONG page VARI and circle pad X bend tempo (-50%..+100%). `MIX > PERF > VARI.P` switches `TEMPO` (tempo only) vs `TAPE` (pitch-linked ±1 octave tape deck across all engines). |
-| Snip Loop (beat repeat) | ✅ | True 1-bar stereo audio-buffer Snip Loop (`EFX > SNIP` + hold `X` from any tab): captures live post-FX audio (reverb, inserts, 303), repeats `1/1`–`1/128` with click-free wrap crossfade, `DEPTH` slice gate, and `BAL` (`D63..CTR..W63`); hold `X` + D-pad shifts slice length live. (`SONG` page keeps sequencer `STUTTER`.) |
-| Performance macros (Release All, Length All, Mute Bus) | ✅ | `MIX > PERF`: `REL.ALL` (25%–400% live decay/release scale), `LEN.ALL` (1%–100% live track length shrink), `MUTE.B` (`OFF`/`IN 1`/`IN 2`/`SEND`/`ALL` cuts FX input while tails ring out), and `VARI.P` (`TEMPO`/`TAPE`). |
-| Global Mute & audition-while-muted mode | ✅ | Tap = per-pattern mute (`MUTE`), Hold or `L + tap` = Global Mute (`GLOB`, amber — persists across pattern switches), `Y + tap` = `SOLO`. `MIX > TEMPO > M.MODE` switches `PTN` (pads still play while muted) vs `SND` (all sound silent). |
-| Per-pattern volume | ✅ | Draggable `P# VOL` bar in `SEQ > SONG` (`0%..133%`, 100% unity notch at 75%), click-free smoothed per pattern (`P1..P8`) for level-matching in Song mode. |
+| Master compressor / limiter | ✅ | `FXM > MSTR > BUS`: `COMP` (GLUE up to hard), parallel master drive (`M.DRV` / `M.BLD`), sidechain (`DUCK`/`REL`), and `FX.DCK` (ducks reverb & delay returns under the sidechain key). |
+| VariSpeed | ✅ | SONG page VARI and circle pad X bend tempo (-50%..+100%). `MSTR > DLY > VARI.P` switches `TEMPO` (tempo only) vs `TAPE` (pitch-linked ±1 octave tape deck across all engines). |
+| Snip Loop (beat repeat) | ✅ | True 1-bar stereo audio-buffer Snip Loop (`PRF > XY/SN > SNIP` + `SELECT+X`): captures live post-FX audio, repeats `1/1`–`1/128` with click-free wrap crossfade, `DEPTH` slice gate, and `BAL` (`D63..CTR..W63`); hold `SELECT+X` + D-pad shifts slice length live. |
+| Punch-In Performance FX (OP-XY / KO-II style) | ✅ | `PRF > XY/SN > PUNCH`: 8 momentary / latchable / step-recordable master FX (`TAPE STP`, `HALF-TM`, `REVERSE`, `HP SWEEP`, `LP DIVE`, `CRUSH`, `SCATTER`, `DUB WASH`) with per-pattern `punchLane` recording. |
+| Performance Scenes A/B Morph (Octatrack / Rytm style) | ✅ | `PRF > XY/SN > SCENE`: capture Scene A & B snapshots, smoothly crossfade continuous track/synth/macro + FX params via touch crossfader or New 3DS C-stick X, respecting `caExcl` (`EX`). |
+| Performance macros (Release All, Length All, Mute Bus, Control All, Color) | ✅ | `REL.ALL`, `LEN.ALL`, `MUTE.B`, `L+R` `CONTROL ALL` (respecting `EX`), and DrumBrute-style `COLOR` (`C` rail button / `SELECT+A` / hold `C` Color Paint). |
+| Global Mute & audition-while-muted mode | ✅ | Tap = per-pattern mute (`MUTE`), Hold or `L + tap` = Global Mute (`GLOB`, amber — persists across pattern switches), `Y + tap` = `SOLO`. `CFG > SETUP > M.MODE` switches `PTN` (pads still play while muted) vs `SND` (all sound silent). |
+| Per-pattern volume & master reset | ✅ | Draggable `P# VOL` bar, `BRN -/+` (`BRAIN` transpose), and `RST` (master reset every 16/32/48/64 steps) in `SEQ > CLIPS > CHAIN`. |
 
 ## 4. Step sequencer and generative tools
 
@@ -68,17 +70,19 @@ Also in docs/: UI.md (the screen spec), SIGNAL_FLOW.md, PAGES.md, STRUCTURES.md 
 | --- | --- | --- |
 | 128 steps (8 pages × 16) | ✅ | Per-track length and note length (polymeters). |
 | Step and real-time recording, tied notes | ✅ | Count-in and click. GATE / step OFF TIM give long notes. |
-| P-lock any parameter, including the wavetable | ✅ | Direct step edit (`L + tap step`), real-time motion recording (turn dials while `REC` + `PLAY`, restoring base value on release), amber dial lock dot, and `B + tap dial` to clear all locks for one parameter. |
-| Duplicate & extend sequence (`×2`), copy page, swap/move tracks | ✅ | `SEQ > GROOV > EDIT` has `LEN x2`, `LEN /2`, `CPY PG` (copies 16-step page + locks, extending length up to 128), `SWP TK` (swaps track sounds, names, mutes, steps & locks across all patterns; or `L + tap` any track card in `SEQ > TRKS`), and `CLR LCK`. |
-| Track transpose (`TRANSP` ±24 st) | ✅ | `CFG > GROOVE > TRANSP`: shifts sequenced notes ±24 semitones (and `CH 1-8` MIDI OUT notes) non-destructively; bipolar dial, P-lockable. |
-| Non-destructive per-track `Q-TIZE` (0–100%) | ✅ | `CFG > GROOVE > Q-TIZE`: scales recorded step `nudge` toward the grid live on playback without overwriting stored micro-timing. |
-| Ratchets (2, 3, 4, 6, 8) | ✅ | ROLL 1–8. |
+| P-lock any parameter, including the wavetable | ✅ | Direct step edit (`L + tap step`), trigless `LOCK` & `KILL` steps (`SEQ > LOCKS > STEP`), real-time motion recording, `MOTION SMOOTH` (incl. 303 `P_BCUT`), `BARS > SHAPE` lane stamping, full-fidelity Step `CPY`/`PST`, and `B + tap dial` to clear one parameter's locks. |
+| Duplicate & extend sequence (`×2`), copy page, swap/move tracks | ✅ | `SEQ > GROOV > EDIT` has `LEN x2`, `LEN /2`, `CPY PG`, `SWP TK`, `CLR LCK`, `RIFF`; `GEN` has `SHF </>` and saved Euclidean generator (`EUC -/+/R` or `SELECT + D-Left/Right/B`). |
+| Track transpose (`TRANSP` ±24 st) & `BRAIN` | ✅ | `SEQ > GROOV > TRANSP` (±24 st), `TUNE.Q` (`FREE`/`SEMI`/`SCALE`), and per-pattern `BRAIN` scale-degree transpose (`CHAIN > BRN`, `TRKS B+tap = BR`). |
+| Non-destructive per-track `Q-TIZE` & Groove tables | ✅ | `SEQ > GROOV > Q-TIZE` (0–100% nudge scaling) + `FEEL > GROOVE` (`MPC54`, `MPC62`, `DILLA`, `DRUNK`, `PUSH`, `PULL`) + `AUTO FILL` (`2B..16B`). |
+| Ratchets (1–8) & bouncing-ball modes | ✅ | `ROLL 1–8` + `R.MD`: `FLT`, `UP`, `DN`, `FLM` (22 ms grace), `ACC` (accel bounce), `DEC` (decel bounce), `OCT` (octave climb). |
 | Nudge (micro-timing) | ✅ | ±45% of a step. |
-| Probability | ✅ | 0–100% per step, plus Elektron-style trig conditions. |
-| Track swing | ✅ | |
-| Humanize (timing and velocity drift) | ✅ | CFG > GEN > DRIFT humanizes both timing and velocity per hit. |
-| Mutate / randomize | ✅ | FUNC > RANDOM, CFG > MUTATE, or shake. |
-| Pattern reload safety net | ✅ | MARK, then RELOAD or hold Y. |
+| Probability, conditions & actions | ✅ | 0–100% per step + 21 trig conditions/actions (`1:2..4:4`, `1ST`, `FILL`, `PRE`, `OCT?`, `WT?`, `VEL?`, `RMP+`, `RMP-`, `LK12`). |
+| Arpeggiator & live `CHAOS` density | ✅ | `SEQ > GROOV > FEEL`: scale/BRAIN-synced `ARP` (`UP`/`DN`/`U/D`/`RND`/`STRM`, `A.RT`, `A.SP`) + `CHAOS` live generative ghost-hit density knob. |
+| 8×8 Clip & Scene Launcher | ✅ | `SEQ > CLIPS`: Ableton/FL per-track clip launching, sample-accurate launch quantize (`FREE`..`4B`), 5 trigger modes (`LATCH`/`HOLD`/`1-SH`/`LEGA`/`MRCH`), independent per-clip lengths, Capture Scene, drag-copy & `CHAIN` view. |
+| Track swing & play directions | ✅ | Per-track swing + 9 directions (`FWD`, `REV`, `PING`, `PP2`, `RND`, `STUT`, `DRNK`, `SKIP`, `CONV`). |
+| Humanize (timing and velocity drift) | ✅ | `SEQ > GROOV > DRIFT` humanizes both timing and velocity per hit. |
+| Mutate / randomize | ✅ | `FUNC > MUTATE`, `GROOV > EDIT/GEN > MUTATE`, or console shake. |
+| Pattern reload safety net | ✅ | `MARK` / `RELOAD` snapshots & restores sound/FX knobs **and** active pattern steps, locks, mutes, groove, arp, Euclid & punch lane. |
 
 ## 5. Dual-screen UI and ergonomics
 
