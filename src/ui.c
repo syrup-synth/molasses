@@ -5,6 +5,7 @@
 #include "ui.h"
 #include "font_ui.h"
 #include "sprites.h"
+#include "btn3d.h"
 #include "presets.h"
 
 // ---------------------------------------------------------------- look
@@ -258,6 +259,40 @@ static void rframe(int x, int y, int w, int h, u32 c);
 static void srect(int x, int y, int w, int h, u32 c) {   // rounded rect with 1 px drop shadow underneath
 	if (w > 2 && h > 0) rect(x + 1, y + h, w - 2, 1, C_SHAD);
 	rrect(x, y, w, h, c);
+}
+static void btn3d(int x, int y, int w, int h, u32 face, u32 edge) {   // sculpted keycap: 9-slice light maps from tools/gen_sprites.py
+	// Raised when its face is the plain button black, latched / pushed in (no shadow, 1 px lower) for any lit or confirm face.
+	// The usual button outline is replaced by the cap's own bevel; an accent outline (selected, armed, confirm) is drawn on top.
+	enum { C = SP_BTN_C, N = SP_BTN_N };
+	if (w < N || h < N) { srect(x, y, w, h, face); rframe(x, y, w, h, edge); return; }
+	int dn = face != C_BTN;
+	const u8 *A = dn ? SP_BTN_DN_A : SP_BTN_UP_A, *S = dn ? SP_BTN_DN_S : SP_BTN_UP_S, *L = dn ? SP_BTN_DN_L : SP_BTN_UP_L, *H = dn ? SP_BTN_DN_H : SP_BTN_UP_H;
+	int fr = (face >> 16) & 255, fg = (face >> 8) & 255, fb = face & 255;
+	for (int j = 0; j < h + 2; j++) {
+		int yy = y + j; if (yy < 0 || yy >= SCRH) continue;
+		int sj = j < C ? j : j >= h - C ? j - (h - C) + C + 1 : C, row = sj * N;
+		u32* p = FB + yy * FW;
+		for (int i = 0; i < w; i++) {
+			int xx = x + i; if (xx < 0 || xx >= FW) continue;
+			int si = i < C ? i : i >= w - C ? i - (w - C) + C + 1 : C, k = row + si;
+			if (sj == C && si == C && i < w - C) {   // flat face run: one colour to the right edge zone
+				int l = L[k], hh = H[k], r = fr * l / 128 + hh, g = fg * l / 128 + hh, b = fb * l / 128 + hh;
+				u32 c = (u32)((r > 255 ? 255 : r) << 16 | (g > 255 ? 255 : g) << 8 | (b > 255 ? 255 : b));
+				int e = x + w - C; if (e > FW) e = FW; for (; xx < e; xx++) p[xx] = c;
+				i = e - x - 1; continue;
+			}
+			int a = A[k], s = S[k]; if (!a && !s) continue;
+			u32 bg = p[xx]; int br = (bg >> 16) & 255, bgg = (bg >> 8) & 255, bb = bg & 255;
+			if (s) { br = br + (5 - br) * s / 255; bgg = bgg + (4 - bgg) * s / 255; bb = bb + (4 - bb) * s / 255; }
+			if (a) {
+				int l = L[k], hh = H[k], r = fr * l / 128 + hh, g = fg * l / 128 + hh, b = fb * l / 128 + hh;
+				r = r > 255 ? 255 : r; g = g > 255 ? 255 : g; b = b > 255 ? 255 : b;
+				br += (r - br) * a / 255; bgg += (g - bgg) * a / 255; bb += (b - bb) * a / 255;
+			}
+			p[xx] = (u32)(br << 16 | bgg << 8 | bb);
+		}
+	}
+	if (edge != C_BTNE) rframe(x, y + dn, w, h - dn, edge);
 }
 static void lbox(int cx, int y, int maxW, const char* s, int strike) {   // white label box inside control area only
 	int tw = textFitW(s, maxW - 4);
@@ -679,7 +714,7 @@ static void rframe(int x, int y, int w, int h, u32 c) { rect(x + 1, y, w - 2, 1,
 static void dimRect(int x, int y, int w, int h) { for (int j = y; j < y + h && j < SCRH; j++) for (int i = x; i < x + w && i < FW; i++) { u32 c = FB[j * FW + i]; FB[j * FW + i] = mix(C_BTN, c, 0.28f); } }
 static void pill(int x, int y, const char* k, const char* l, u32 kc) {   // a hardware key hint: [X PLAY]
 	int kw = textW(k), lw = textW(l), w = kw + lw + 10;
-	srect(x, y, w, 10, C_BTN); rframe(x, y, w, 10, C_BTNE);
+	btn3d(x, y, w, 10, C_BTN, C_BTNE);
 	text7(x + 3, y + 1, k, kc); text7(x + 6 + kw, y + 1, l, C_DIM);
 }
 static int drawPillW(const char* k, const char* l) { return textW(k) + textW(l) + 13; }
@@ -718,7 +753,7 @@ static void drawTop(u32* top) {
 		char l[48], n2[6]; mm_itoa(gTrk + 1, n2); mm_str(l, 48, "0", n2, " "); int k = slen(l); for (int q = 0; gSong.name[gTrk][q] && q < 5; q++) l[k++] = gSong.name[gTrk][q]; l[k] = 0;
 		int w = textW(l) + 10; srect(hx, 2, w, 14, TCOL[gTrk]); text7(hx + 5, 5, l, C_DARK); hx += w + 5;
 		cockHeaderLoc(l, 48);
-		w = textW(l) + 10; srect(hx, 2, w, 14, C_BTN); rframe(hx, 2, w, 14, C_BTNE); rect(hx + 1, 14, w - 2, 2, C_AMBER); text7(hx + 5, 4, l, C_WHITE); hx += w;
+		w = textW(l) + 10; btn3d(hx, 2, w, 14, C_BTN, C_BTNE); rect(hx + 1, 14, w - 2, 2, C_AMBER); text7(hx + 5, 4, l, C_WHITE); hx += w;
 		int cpu = (int)(gCpuLoad * 100.f + 0.5f); mm_itoa(cpu, n2); mm_str(b, 32, n2, "%", 0);
 		int cw1 = textW("CPU "), cw2 = textW(b);
 		int cx0 = TOPW - 5 - cw1 - cw2;
@@ -1907,7 +1942,7 @@ static void drawArrow(int cx, int cy, int up, u32 c) { for (int r = 0; r < 12; r
 static void drawMenuSide(void) {   // UP, OK, DOWN on the right
 	static const int Y[3] = {RU_Y, RO_Y, RD_Y}, H[3] = {RU_H, RO_H, RD_H};
 	for (int b = 0; b < 3; b++) {
-		srect(RC_X, Y[b], RC_W, H[b], C_BTN); rframe(RC_X, Y[b], RC_W, H[b], b == 1 ? C_AMBER : C_BTNE);
+		btn3d(RC_X, Y[b], RC_W, H[b], C_BTN, b == 1 ? C_AMBER : C_BTNE);
 		if (b == 1) rect(RC_X + 1, Y[b] + H[b] - 3, RC_W - 2, 2, C_AMBER);
 		if (b == 1) text7C(RC_X + RC_W / 2, Y[b] + H[b] / 2 - 3, "OK", C_WHITE); else drawArrow(RC_X + RC_W / 2, Y[b] + H[b] / 2, b == 0, C_TEXT);
 	}
@@ -1923,7 +1958,7 @@ static void drawMenu(u32* bot) { (void)bot;
 		for (int i = 0; i < MN_N; i++) {
 			int y = MB_Y + i * (MB_H + 2), sel = i == gMenuSel, conf = i == gMenuConfirm;
 			u32 bg = conf ? 0x3A1712 : C_BTN;
-			srect(MB_X, y, MB_W, MB_H, bg); rframe(MB_X, y, MB_W, MB_H, conf ? C_REC : C_BTNE);
+			btn3d(MB_X, y, MB_W, MB_H, bg, conf ? C_REC : C_BTNE);
 			if (sel) rect(MB_X + 1, y + MB_H - 3, MB_W - 2, 2, C_AMBER);
 			const char* l = MENU_N[i]; char b[32];
 			if (i == 2 && gSong.slot) { char n[4] = {(char)('0' + gSong.slot / 10), (char)('0' + gSong.slot % 10), 0}; mm_str(b, 32, "SAVE TO ", n, 0); l = b; }
@@ -2010,8 +2045,7 @@ static void drawMenu(u32* bot) { (void)bot;
 				int raw = gLibMap[vi];
 				int x = MB_X, y = 44 + r * 23, w = MB_W - 6, sel = (vi == gMenuSel), conf = (vi == gLibDelConfirm);
 				u32 bg = conf ? 0x3A1712 : C_BTN;
-				srect(x, y, w, 21, bg);
-				rframe(x, y, w, 21, conf ? C_REC : C_BTNE);
+				btn3d(x, y, w, 21, bg, conf ? C_REC : C_BTNE);
 				if (sel) rect(x + 1, y + 18, w - 2, 2, C_AMBER);
 				if (gLibKind == LIB_PATCH) {
 					int tg = gLibTags[raw] % NPTAG;
@@ -2042,8 +2076,7 @@ static void drawMenu(u32* bot) { (void)bot;
 		rrect(MB_X + 68, 212, 122, 22, mix(C_PANEL, C_AMBER, 0.35f));
 		rframe(MB_X + 68, 212, 122, 22, C_AMBER);
 		textFitC(MB_X + 129, 219, 114, sv, C_WHITE);
-		srect(MB_X + 194, 212, 68, 22, gLibDelConfirm >= 0 ? 0x3A1712 : C_BTN);
-		rframe(MB_X + 194, 212, 68, 22, gLibViewN > 0 ? C_REC : C_LINE);
+		btn3d(MB_X + 194, 212, 68, 22, gLibDelConfirm >= 0 ? 0x3A1712 : C_BTN, gLibViewN > 0 ? C_REC : C_LINE);
 		text7C(MB_X + 228, 219, gLibDelConfirm >= 0 ? "SURE?" : "DEL", gLibViewN > 0 ? C_WHITE : C_DIM);
 		return;
 	}
@@ -2070,7 +2103,7 @@ static void drawMenu(u32* bot) { (void)bot;
 		int i = gMenuTop + r; if (i >= NSESS) break;
 		int k = i + 1, x = MB_X, y = 24 + r * 23, w = MB_W - 6, sel = i == gMenuSel, conf = i == gMenuConfirm, cur = k == gSong.slot;
 		u32 bg = conf ? 0x3A1712 : gSessHas[k] ? C_BTN : C_BG;
-		srect(x, y, w, 21, bg); rframe(x, y, w, 21, conf ? C_REC : cur ? C_CYAN : C_BTNE);
+		btn3d(x, y, w, 21, bg, conf ? C_REC : cur ? C_CYAN : C_BTNE);
 		if (sel) rect(x + 1, y + 18, w - 2, 2, C_AMBER);
 		char n[24]; sessName(k, n); textN(x + 8, y + 7, n, 30, gSessHas[k] ? (sel || conf ? C_WHITE : C_TEXT) : C_DIM);
 		if (cur) text7(x + w - 40, y + 7, "NOW", 0x00E5FF);

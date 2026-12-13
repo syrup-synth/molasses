@@ -299,6 +299,123 @@ def render_butter_logo(w=30, h=18, ss=8):
     return np.clip(np.round(small), 0, 255).astype(np.uint8)
 
 
+BTN_C = 6                 # 9-slice corner size (px); reference keycap is (2C+1) x (2C+1) + 2 shadow rows
+BTN_N = 2 * BTN_C + 1
+
+
+def render_button_maps(pressed, ss=8):
+    """
+    Physically-lit 3D Ulm keycap, sculpted as a height field and baked as tint-free 9-slice light maps
+    (so any button size / face colour reuses one render). Returns u8 arrays (BTN_N+2, BTN_N):
+      A = body coverage, S = drop-shadow alpha, L = diffuse multiplier (128 = 1.0), H = additive highlight.
+    Raised cap: convex 2.4 px bevel, key light from top-left catches the top lip, grounded shadow below.
+    Pressed cap: sits 1 px lower, concave dish (top lip in shade, bottom lip catches light), no shadow.
+    """
+    N, C = BTN_N, BTN_C
+    W, H = N * ss, (N + 2) * ss
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    yy = (yy + 0.5) / ss
+    xx = (xx + 0.5) / ss
+    off = 1.0 if pressed else 0.0           # pressed caps travel 1 px down
+    cx, cy, hx, hy, rad = N * 0.5, N * 0.5 + off, N * 0.5 - 0.05, N * 0.5 - 0.05 - off * 0.5, 3.2
+
+    def sd_round_box(px, py):
+        qx = np.abs(px) - hx + rad
+        qy = np.abs(py) - hy + rad
+        return np.sqrt(np.maximum(qx, 0) ** 2 + np.maximum(qy, 0) ** 2) + np.minimum(np.maximum(qx, qy), 0) - rad
+
+    cy2 = cy - off * 0.5
+    d = -sd_round_box(xx - cx, yy - cy2)                     # inside distance (px)
+    cov = np.clip(d * ss / ss + 0.5, 0, 1)                    # AA coverage at subsample level
+    bev = 2.4
+    t = np.clip(d / bev, 0, 1)
+    prof = t * t * (3 - 2 * t)                                 # smoothstep bevel
+    z = (1.0 - prof) if pressed else prof                      # concave dish vs convex cap
+    z = z * 1.6
+    gy, gx = np.gradient(z * ss, axis=(0, 1))                  # per-pixel slope
+    nx, ny, nz = -gx, -gy, np.ones_like(z)
+    nl = np.sqrt(nx * nx + ny * ny + nz * nz)
+    nx, ny, nz = nx / nl, ny / nl, nz / nl
+    lx, ly, lz = -0.45, -0.78, 0.44
+    ln = math.sqrt(lx * lx + ly * ly + lz * lz); lx, ly, lz = lx / ln, ly / ln, lz / ln
+    ndl = np.clip(nx * lx + ny * ly + nz * lz, 0, 1)
+    amb = 0.55
+    diff = (amb + (1 - amb) * ndl) / (amb + (1 - amb) * lz)    # 1.0 on the flat face
+    hxv, hyv, hzv = lx, ly, lz + 1.0
+    hn = math.sqrt(hxv * hxv + hyv * hyv + hzv * hzv)
+    ndh = np.clip((nx * hxv + ny * hyv + nz * hzv) / hn, 0, 1)
+    spec = ndh ** 10
+    spec_flat = ((lz + 1.0) / hn) ** 10
+    spec = np.clip(spec - spec_flat, 0, None) * (70.0 if not pressed else 40.0)
+    # thin machined rim: the outermost 0.6 px edge catches a hairline of light on the lit side
+    rim = np.clip(1.0 - np.abs(d - 0.6) / 0.6, 0, 1) * np.clip(-(ny * 0.85 + nx * 0.35), 0, 1) * 30.0
+    if pressed:
+        diff = diff * 0.86
+    hi = np.minimum(spec + rim + np.clip(diff - 1.0, 0, None) * 55.0, 52.0)      # lit bevel adds light even to a black cap
+    # drop shadow: soft, offset down 1.4 px (raised only)
+    if pressed:
+        sh = np.zeros_like(z)
+    else:
+        ds = -sd_round_box(xx - cx, yy - (cy + 1.4))
+        sh = np.clip((ds + 0.9) / 1.6, 0, 1) ** 2 * 0.78
+
+    def down(a):
+        return a.reshape(N + 2, ss, N, ss).mean(axis=(1, 3))
+    A = down(cov)
+    # light maps averaged over covered subsamples only (avoids edge darkening from empty samples)
+    wsum = np.maximum(A, 1e-4)
+    Lm = down(diff * cov) / wsum
+    Hm = down(hi * cov) / wsum
+    S = down(sh)
+    q = lambda a, k: np.clip(np.round(a * k), 0, 255).astype(np.uint8)
+    return q(A, 255), q(S, 255), q(Lm, 128), q(np.clip(Hm, 0, 255), 1)
+
+
+def preview_buttons(path):
+    """Composite raised / pressed keycaps at several sizes and face colours on the panel, 4x zoom."""
+    maps = [render_button_maps(p) for p in (0, 1)]
+    faces = [(0x0E, 0x0D, 0x0C), (0x3A, 0x17, 0x12), (0x5A, 0x3E, 0x18)]
+    sizes = [(78, 22), (40, 22), (21, 21), (62, 16)]
+    Wd, Hd = 8 + sum(w + 8 for w, _ in sizes), 8 + 2 * len(faces) * 32
+    img = np.zeros((Hd, Wd, 3), np.float32); img[:] = BG_PANEL
+    C, N = BTN_C, BTN_N
+    for pi, (A, S, L, Hh) in enumerate(maps):
+        for fi, face in enumerate(faces):
+            y0 = 8 + (pi * len(faces) + fi) * 32; x0 = 8
+            for w, h in sizes:
+                for j in range(h + 2):
+                    sj = j if j < C else (j - (h - C) + C + 1 if j >= h - C else C)
+                    for i in range(w):
+                        si = i if i < C else (i - (w - C) + C + 1 if i >= w - C else C)
+                        a, s = A[sj, si] / 255.0, S[sj, si] / 255.0
+                        bg = img[y0 + j, x0 + i] * (1 - s) + np.array((5, 4, 4)) * s
+                        col = np.clip(np.array(face) * L[sj, si] / 128.0 + Hh[sj, si], 0, 255)
+                        img[y0 + j, x0 + i] = bg * (1 - a) + col * a
+                x0 += w + 8
+    im = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).resize((Wd * 4, Hd * 4), Image.Resampling.NEAREST)
+    im.save(path)
+
+
+def write_buttons_h(path):
+    parts = [
+        "// Auto-generated by tools/gen_sprites.py — sculpted 3D Ulm keycaps as tint-free 9-slice light maps.",
+        "// A = cap coverage, S = drop-shadow alpha, L = diffuse x/128, H = additive highlight. UP = raised, DN = latched / pressed.",
+        "#pragma once",
+        "",
+        f"#define SP_BTN_C {BTN_C}   // corner size; maps are SP_BTN_N wide x SP_BTN_N + 2 tall (2 shadow rows)",
+        f"#define SP_BTN_N {BTN_N}",
+    ]
+    total = 0
+    for st, nm in ((0, "UP"), (1, "DN")):
+        for tag, arr in zip("ASLH", render_button_maps(st)):
+            parts.append(fmt_c_array(f"SP_BTN_{nm}_{tag}", arr, is_u32=False, per_line=BTN_N))
+            total += arr.size
+    parts.append("")
+    with open(path, "w") as f:
+        f.write("\n".join(parts))
+    print(f"Wrote {path} ({total} bytes)")
+
+
 def gen_panel_texture(size=64, seed=42):
     """
     Seamless 64x64 matte bead-blasted / micro-brushed anodized chassis grain (levels 0..7).
@@ -368,8 +485,18 @@ def main():
     ap.add_argument("--cap-mstr", help="Optional custom 26x11 master fader cap PNG")
     ap.add_argument("--cap-mac", help="Optional custom 27x11 macro fader cap PNG")
     ap.add_argument("--logo", help="Optional custom 30x18 butter logo PNG")
+    ap.add_argument("--buttons-only", action="store_true", help="Only rebake src/btn3d.h (keeps the checked-in sprites.h, e.g. Blender knobs)")
     ap.add_argument("--preview", action="store_true", help="Write 4x preview sheet to build/tests/sprites_preview.png")
     args = ap.parse_args()
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if args.buttons_only:
+        write_buttons_h(os.path.join(root, "src", "btn3d.h"))
+        if args.preview:
+            os.makedirs(os.path.join(root, "build", "tests"), exist_ok=True)
+            p = os.path.join(root, "build", "tests", "buttons_preview.png")
+            preview_buttons(p)
+            print(f"Wrote preview {p}")
+        return
 
     # Fixed Ulm hardware dimensions matching src/cockpit.inc & src/ui.c
     knob_lg_rgba = load_or_render(args.knob, 49, 49, lambda: render_knob(49, 23.2, ss=8))
@@ -418,6 +545,8 @@ def main():
         f.write("\n".join(parts))
     print(f"Wrote {out_h} ({total_bytes} bytes total across {len(sprites)} sprites)")
 
+    write_buttons_h(os.path.join(root, "src", "btn3d.h"))
+
     if args.preview:
         os.makedirs(os.path.join(root, "build", "tests"), exist_ok=True)
         # Render a 4x zoomed preview sheet on #22211F panel background
@@ -435,6 +564,9 @@ def main():
         zoomed = sheet.resize((sheet.width * 4, sheet.height * 4), Image.Resampling.NEAREST)
         p = os.path.join(root, "build", "tests", "sprites_preview.png")
         zoomed.save(p)
+        print(f"Wrote preview {p}")
+        p = os.path.join(root, "build", "tests", "buttons_preview.png")
+        preview_buttons(p)
         print(f"Wrote preview {p}")
 
 
