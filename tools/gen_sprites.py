@@ -301,9 +301,10 @@ def render_butter_logo(w=30, h=18, ss=8):
 
 BTN_C = 6                 # 9-slice corner size (px); reference keycap is (2C+1) x (2C+1) + 2 shadow rows
 BTN_N = 2 * BTN_C + 1
+FCAP_C = 3                # small fader-cap keycap corner size
 
 
-def render_button_maps(pressed, ss=8):
+def render_button_maps(pressed, ss=8, C=BTN_C, rad=3.2, bev=2.4, height=1.6):
     """
     Physically-lit 3D Ulm keycap, sculpted as a height field and baked as tint-free 9-slice light maps
     (so any button size / face colour reuses one render). Returns u8 arrays (BTN_N+2, BTN_N):
@@ -311,13 +312,13 @@ def render_button_maps(pressed, ss=8):
     Raised cap: convex 2.4 px bevel, key light from top-left catches the top lip, grounded shadow below.
     Pressed cap: sits 1 px lower, concave dish (top lip in shade, bottom lip catches light), no shadow.
     """
-    N, C = BTN_N, BTN_C
+    N = 2 * C + 1
     W, H = N * ss, (N + 2) * ss
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
     yy = (yy + 0.5) / ss
     xx = (xx + 0.5) / ss
     off = 1.0 if pressed else 0.0           # pressed caps travel 1 px down
-    cx, cy, hx, hy, rad = N * 0.5, N * 0.5 + off, N * 0.5 - 0.05, N * 0.5 - 0.05 - off * 0.5, 3.2
+    cx, cy, hx, hy = N * 0.5, N * 0.5 + off, N * 0.5 - 0.05, N * 0.5 - 0.05 - off * 0.5
 
     def sd_round_box(px, py):
         qx = np.abs(px) - hx + rad
@@ -327,11 +328,10 @@ def render_button_maps(pressed, ss=8):
     cy2 = cy - off * 0.5
     d = -sd_round_box(xx - cx, yy - cy2)                     # inside distance (px)
     cov = np.clip(d * ss / ss + 0.5, 0, 1)                    # AA coverage at subsample level
-    bev = 2.4
     t = np.clip(d / bev, 0, 1)
     prof = t * t * (3 - 2 * t)                                 # smoothstep bevel
     z = (1.0 - prof) if pressed else prof                      # concave dish vs convex cap
-    z = z * 1.6
+    z = z * height
     gy, gx = np.gradient(z * ss, axis=(0, 1))                  # per-pixel slope
     nx, ny, nz = -gx, -gy, np.ones_like(z)
     nl = np.sqrt(nx * nx + ny * ny + nz * nz)
@@ -369,6 +369,49 @@ def render_button_maps(pressed, ss=8):
     S = down(sh)
     q = lambda a, k: np.clip(np.round(a * k), 0, 255).astype(np.uint8)
     return q(A, 255), q(S, 255), q(Lm, 128), q(np.clip(Hm, 0, 255), 1)
+
+
+SLOT_C = 2                # fader channel 9-slice corner size; maps are (2C+1) x (2C+1)
+
+
+def render_slot_maps(ss=8, C=SLOT_C):
+    """
+    Milled fader channel sunk into the panel, as tint-free 9-slice light maps (L x/128, H additive) over the
+    channel floor colour (dark slot, or the level fill). Walls 1.4 px deep with a rounded floor edge: the
+    top / left walls face away from the key light and cast a soft shadow onto the floor, the bottom / right
+    walls face it and catch a lit lip. Opaque (the channel fills its whole rect).
+    """
+    N = 2 * C + 1
+    W = N * ss
+    yy, xx = np.mgrid[0:W, 0:W].astype(np.float32)
+    yy = (yy + 0.5) / ss
+    xx = (xx + 0.5) / ss
+    c, hb, rad = N * 0.5, N * 0.5, 1.2
+    qx = np.abs(xx - c) - hb + rad
+    qy = np.abs(yy - c) - hb + rad
+    d = -(np.sqrt(np.maximum(qx, 0) ** 2 + np.maximum(qy, 0) ** 2) + np.minimum(np.maximum(qx, qy), 0) - rad)
+    wall = 1.4
+    t = np.clip(d / wall, 0, 1)
+    z = -(t * t * (3 - 2 * t)) * 1.5                  # sinks into the panel
+    gy, gx = np.gradient(z * ss, axis=(0, 1))
+    nx, ny, nz = -gx, -gy, np.ones_like(z)
+    nl = np.sqrt(nx * nx + ny * ny + nz * nz)
+    nx, ny, nz = nx / nl, ny / nl, nz / nl
+    lx, ly, lz = -0.45, -0.78, 0.44
+    ln = math.sqrt(lx * lx + ly * ly + lz * lz); lx, ly, lz = lx / ln, ly / ln, lz / ln
+    ndl = np.clip(nx * lx + ny * ly + nz * lz, 0, 1)
+    amb = 0.5
+    diff = (amb + (1 - amb) * ndl) / (amb + (1 - amb) * lz)
+    # cast shadow from the top / left walls onto the floor near them
+    occ = np.clip(1.0 - (yy - 0.0) / 2.2, 0, 1) * 0.35 + np.clip(1.0 - (xx - 0.0) / 2.0, 0, 1) * 0.15
+    diff = diff * (1.0 - occ)
+    hi = np.clip(diff - 1.0, 0, None) * 60.0
+    # catchlight: the bottom / right lip of the cut
+    lip = np.clip(1.0 - np.abs(d - 0.35) / 0.45, 0, 1) * np.clip(ny * 0.85 + nx * 0.35, 0, 1) * 46.0
+    hi = np.minimum(hi + lip, 60.0)
+    down = lambda a: a.reshape(N, ss, N, ss).mean(axis=(1, 3))
+    q = lambda a, k: np.clip(np.round(a * k), 0, 255).astype(np.uint8)
+    return q(down(diff), 128), q(down(hi), 1)
 
 
 def preview_buttons(path):
@@ -410,6 +453,18 @@ def write_buttons_h(path):
         for tag, arr in zip("ASLH", render_button_maps(st)):
             parts.append(fmt_c_array(f"SP_BTN_{nm}_{tag}", arr, is_u32=False, per_line=BTN_N))
             total += arr.size
+    parts.append("")
+    parts.append(f"#define SP_FCAP_C {FCAP_C}   // small sculpted fader cap (7+ px tall): same keycap, tighter bevel")
+    parts.append(f"#define SP_FCAP_N {2 * FCAP_C + 1}")
+    for tag, arr in zip("ASLH", render_button_maps(0, C=FCAP_C, rad=1.6, bev=1.4, height=1.2)):
+        parts.append(fmt_c_array(f"SP_FCAP_{tag}", arr, is_u32=False, per_line=2 * FCAP_C + 1))
+        total += arr.size
+    parts.append("")
+    parts.append(f"#define SP_SLOT_C {SLOT_C}   // milled fader channel: L / H light maps over the floor colour")
+    parts.append(f"#define SP_SLOT_N {2 * SLOT_C + 1}")
+    for tag, arr in zip("LH", render_slot_maps()):
+        parts.append(fmt_c_array(f"SP_SLOT_{tag}", arr, is_u32=False, per_line=2 * SLOT_C + 1))
+        total += arr.size
     parts.append("")
     with open(path, "w") as f:
         f.write("\n".join(parts))

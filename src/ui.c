@@ -256,43 +256,144 @@ static int textFitW(const char* s, int maxW) {
 }
 static void rrect(int x, int y, int w, int h, u32 c);
 static void rframe(int x, int y, int w, int h, u32 c);
+static void lbox(int cx, int y, int maxW, const char* s, int strike);
+static void recessedFrame(int x, int y, int w, int h);
 static void srect(int x, int y, int w, int h, u32 c) {   // rounded rect with 1 px drop shadow underneath
 	if (w > 2 && h > 0) rect(x + 1, y + h, w - 2, 1, C_SHAD);
 	rrect(x, y, w, h, c);
 }
-static void btn3d(int x, int y, int w, int h, u32 face, u32 edge) {   // sculpted keycap: 9-slice light maps from tools/gen_sprites.py
-	// Raised when its face is the plain button black, latched / pushed in (no shadow, 1 px lower) for any lit or confirm face.
-	// The usual button outline is replaced by the cap's own bevel; an accent outline (selected, armed, confirm) is drawn on top.
-	enum { C = SP_BTN_C, N = SP_BTN_N };
-	if (w < N || h < N) { srect(x, y, w, h, face); rframe(x, y, w, h, edge); return; }
-	int dn = face != C_BTN;
-	const u8 *A = dn ? SP_BTN_DN_A : SP_BTN_UP_A, *S = dn ? SP_BTN_DN_S : SP_BTN_UP_S, *L = dn ? SP_BTN_DN_L : SP_BTN_UP_L, *H = dn ? SP_BTN_DN_H : SP_BTN_UP_H;
-	int fr = (face >> 16) & 255, fg = (face >> 8) & 255, fb = face & 255;
+static inline u32 lit(int fr, int fg, int fb, int l, int hh) {   // face colour x light map (128 = 1.0) + additive highlight
+	int r = fr * l / 128 + hh, g = fg * l / 128 + hh, b = fb * l / 128 + hh;
+	return (u32)((r > 255 ? 255 : r) << 16 | (g > 255 ? 255 : g) << 8 | (b > 255 ? 255 : b));
+}
+static inline int slice9(int i, int w, int C) { return i < C ? i : i >= w - C ? i - (w - C) + C + 1 : C; }
+// sculpted keycap from 9-slice light maps (tools/gen_sprites.py -> btn3d.h): A coverage, S drop shadow, L / H light; draws h + 2 rows (shadow)
+static void sculpt9(int x, int y, int w, int h, u32 face, const u8* A, const u8* S, const u8* L, const u8* H, int C) {
+	int N = 2 * C + 1, fr = (face >> 16) & 255, fg = (face >> 8) & 255, fb = face & 255;
 	for (int j = 0; j < h + 2; j++) {
 		int yy = y + j; if (yy < 0 || yy >= SCRH) continue;
-		int sj = j < C ? j : j >= h - C ? j - (h - C) + C + 1 : C, row = sj * N;
+		int sj = slice9(j, h, C), row = sj * N;
 		u32* p = FB + yy * FW;
 		for (int i = 0; i < w; i++) {
 			int xx = x + i; if (xx < 0 || xx >= FW) continue;
-			int si = i < C ? i : i >= w - C ? i - (w - C) + C + 1 : C, k = row + si;
-			if (sj == C && si == C && i < w - C) {   // flat face run: one colour to the right edge zone
-				int l = L[k], hh = H[k], r = fr * l / 128 + hh, g = fg * l / 128 + hh, b = fb * l / 128 + hh;
-				u32 c = (u32)((r > 255 ? 255 : r) << 16 | (g > 255 ? 255 : g) << 8 | (b > 255 ? 255 : b));
+			int si = slice9(i, w, C), k = row + si;
+			if (sj == C && si == C && i < w - C) {   // flat face run: one colour up to the right edge zone
+				u32 c = lit(fr, fg, fb, L[k], H[k]);
 				int e = x + w - C; if (e > FW) e = FW; for (; xx < e; xx++) p[xx] = c;
 				i = e - x - 1; continue;
 			}
-			int a = A[k], s = S[k]; if (!a && !s) continue;
+			int a = A[k], sh = S[k]; if (!a && !sh) continue;
 			u32 bg = p[xx]; int br = (bg >> 16) & 255, bgg = (bg >> 8) & 255, bb = bg & 255;
-			if (s) { br = br + (5 - br) * s / 255; bgg = bgg + (4 - bgg) * s / 255; bb = bb + (4 - bb) * s / 255; }
-			if (a) {
-				int l = L[k], hh = H[k], r = fr * l / 128 + hh, g = fg * l / 128 + hh, b = fb * l / 128 + hh;
-				r = r > 255 ? 255 : r; g = g > 255 ? 255 : g; b = b > 255 ? 255 : b;
-				br += (r - br) * a / 255; bgg += (g - bgg) * a / 255; bb += (b - bb) * a / 255;
-			}
+			if (sh) { br += (5 - br) * sh / 255; bgg += (4 - bgg) * sh / 255; bb += (4 - bb) * sh / 255; }
+			if (a) { u32 c = lit(fr, fg, fb, L[k], H[k]); br += ((int)((c >> 16) & 255) - br) * a / 255; bgg += ((int)((c >> 8) & 255) - bgg) * a / 255; bb += ((int)(c & 255) - bb) * a / 255; }
 			p[xx] = (u32)(br << 16 | bgg << 8 | bb);
 		}
 	}
+}
+static void btn3d(int x, int y, int w, int h, u32 face, u32 edge) {   // sculpted keycap button
+	// Raised when its face is the plain button black, latched / pushed in (no shadow, 1 px lower) for any lit or confirm face.
+	// The usual button outline is replaced by the cap's own bevel; an accent outline (selected, armed, confirm) is drawn on top.
+	if (w < SP_BTN_N || h < SP_BTN_N) { srect(x, y, w, h, face); rframe(x, y, w, h, edge); return; }
+	int dn = face != C_BTN;
+	if (dn) sculpt9(x, y, w, h, face, SP_BTN_DN_A, SP_BTN_DN_S, SP_BTN_DN_L, SP_BTN_DN_H, SP_BTN_C);
+	else sculpt9(x, y, w, h, face, SP_BTN_UP_A, SP_BTN_UP_S, SP_BTN_UP_L, SP_BTN_UP_H, SP_BTN_C);
 	if (edge != C_BTNE) rframe(x, y + dn, w, h - dn, edge);
+}
+static void cap3d(int x, int y, int w, int h, u32 face) {   // raised sculpted cap in any face colour (fader caps, crossfader handle)
+	if (h >= SP_BTN_N && w >= SP_BTN_N) sculpt9(x, y, w, h, face, SP_BTN_UP_A, SP_BTN_UP_S, SP_BTN_UP_L, SP_BTN_UP_H, SP_BTN_C);
+	else if (h >= SP_FCAP_N && w >= SP_FCAP_N) sculpt9(x, y, w, h, face, SP_FCAP_A, SP_FCAP_S, SP_FCAP_L, SP_FCAP_H, SP_FCAP_C);
+	else srect(x, y, w, h, face);
+}
+// milled fader channel: walls lit from the top-left; the floor shows the level fill from fillY down (fillY >= y + h: no fill)
+static void slot3d(int x, int y, int w, int h, u32 floor, int fillY, u32 fill) {
+	if (w < SP_SLOT_N || h < SP_SLOT_N) { rect(x, y, w, h, floor); if (fillY < y + h) rect(x, fillY, w, y + h - fillY, fill); return; }
+	enum { C = SP_SLOT_C, N = SP_SLOT_N };
+	int r0 = (floor >> 16) & 255, g0 = (floor >> 8) & 255, b0 = floor & 255, r1 = (fill >> 16) & 255, g1 = (fill >> 8) & 255, b1 = fill & 255;
+	for (int j = 0; j < h; j++) {
+		int yy = y + j; if (yy < 0 || yy >= SCRH) continue;
+		int sj = slice9(j, h, C), f = yy >= fillY;
+		u32* p = FB + yy * FW;
+		for (int i = 0; i < w; i++) {
+			int xx = x + i; if (xx < 0 || xx >= FW) continue;
+			int k = sj * N + slice9(i, w, C);
+			p[xx] = f ? lit(r1, g1, b1, SP_SLOT_L[k], SP_SLOT_H[k]) : lit(r0, g0, b0, SP_SLOT_L[k], SP_SLOT_H[k]);
+		}
+	}
+}
+
+// ---------------------------------------------------------------- LCD
+// Amber backlit STN LCD: bezel, backlight gradient, faint row grid, glass glare, unlit "ghost" segments behind every digit.
+#define LCD_BG0  0x241A09   // backlight, top
+#define LCD_BG1  0x1A1307   // backlight, bottom
+#define LCD_ON   0xFFB23E   // lit segment
+#define LCD_DIM  0xC98A2E   // lit legend text (secondary)
+static u32 lcdGhost(void) { return mix(LCD_BG0, LCD_ON, 0.09f); }
+static void lcdPanel(int x, int y, int w, int h) {
+	for (int j = 1; j < h - 1; j++) {
+		int yy = y + j; if (yy < 0 || yy >= SCRH) continue;
+		u32 c = mix(LCD_BG0, LCD_BG1, (float)j / (float)h);
+		if (j == 1) c = mix(c, 0x000000, 0.45f); else if (j == 2) c = mix(c, 0x000000, 0.2f);   // glass depth under the top bezel
+		else if (!(j & 1)) c = mix(c, 0x000000, 0.07f);   // STN row grid
+		u32* p = FB + yy * FW;
+		for (int i = 1; i < w - 1; i++) {
+			int xx = x + i; if (xx < 0 || xx >= FW) continue;
+			int g = i + 2 * j - w / 3;   // diagonal glass glare band toward the top-left
+			p[xx] = g > 0 && g < 10 ? mix(c, 0xFFE2B0, 0.05f) : c;
+		}
+	}
+	rect(x + 1, y + 1, 1, h - 2, mix(LCD_BG0, 0x000000, 0.4f));
+	frame(x, y, w, h, 0x0A0908);
+	recessedFrame(x - 1, y - 1, w + 2, h + 2);
+}
+// 7-segment glyphs: bits a b c d e f g (a = top, clockwise, g = middle); 0 = not a 7-seg glyph
+static int seg7Bits(char ch) {
+	static const unsigned char D[10] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
+	if (ch >= '0' && ch <= '9') return D[ch - '0'];
+	switch (ch) {
+	case 'A': return 0x77; case 'B': case 'b': return 0x7C; case 'C': return 0x39; case 'c': return 0x58; case 'D': case 'd': return 0x5E;
+	case 'E': return 0x79; case 'F': return 0x71; case 'G': return 0x3D; case 'H': return 0x76; case 'h': return 0x74; case 'I': return 0x06;
+	case 'J': return 0x1E; case 'L': return 0x38; case 'N': case 'n': return 0x54; case 'O': return 0x3F; case 'o': return 0x5C; case 'P': return 0x73;
+	case 'R': case 'r': return 0x50; case 'S': return 0x6D; case 'T': case 't': return 0x78; case 'U': return 0x3E; case 'u': return 0x1C;
+	case 'Y': case 'y': return 0x6E; case '-': return 0x40; case '_': return 0x08; case ' ': return 0x100;
+	}
+	return 0;
+}
+static void seg7(int x, int y, int bits, int dw, int dh, int t, u32 c) {   // one digit cell dw x dh, segment thickness t, chamfered ends
+	int m = (dh - t) / 2, hl = dw - 2;
+	for (int s = 0; s < 7; s++) {
+		if (!(bits & (1 << s))) continue;
+		if (s == 0 || s == 3 || s == 6) {   // horizontal: a d g
+			int sy = s == 0 ? y : s == 3 ? y + dh - t : y + m;
+			for (int r = 0; r < t; r++) { int in = t > 1 ? (r == t / 2 ? 0 : 1) : 0; rect(x + 1 + in, sy + r, hl - 2 * in, 1, c); }
+		} else {   // vertical: b c e f
+			int sx = (s == 1 || s == 2) ? x + dw - t : x, top = (s == 1 || s == 5);
+			int sy = top ? y + 1 : y + m + 1, len = top ? m : dh - m - 2;
+			if (t == 1) { sy = top ? y + 1 : y + m + 1; len = top ? m - 1 : dh - m - 2; }
+			for (int r = 0; r < t; r++) { int in = t > 1 ? (r == t / 2 ? 0 : 1) : 0; rect(sx + r, sy + in, 1, len - 2 * in, c); }
+		}
+	}
+}
+static int lcdCanSeg(const char* s) { for (; *s; s++) if (*s != '.' && !seg7Bits(*s)) return 0; return 1; }
+// 7-seg string: cells of dw x dh with gap; '.' lights the previous digit's point. Returns the drawn width.
+static int lcdSegW(const char* s, int dw, int gap) { int n = 0; for (; *s; s++) if (*s != '.') n++; return n ? n * (dw + gap) - gap : 0; }
+static void lcdSeg(int x, int y, const char* s, int dw, int dh, int t, int gap, u32 on, int ghost) {
+	u32 gc = lcdGhost();
+	for (; *s; s++) {
+		if (*s == '.') { rect(x - gap + (gap > 1 ? gap / 2 - 1 : 0), y + dh - t, t, t, on); continue; }
+		if (ghost) seg7(x, y, 0x7F, dw, dh, t, gc);
+		int b = seg7Bits(*s); if (b & 0x7F) seg7(x, y, b & 0x7F, dw, dh, t, on);
+		x += dw + gap;
+	}
+}
+static void lcdReadout(int cx, int y, int maxW, const char* s) {   // small 11 px LCD value window (slider readouts): 3 ghost digits
+	char b[8]; int n = 0; while (s[n] && n < 7) { b[n] = s[n]; n++; } b[n] = 0;
+	if (!lcdCanSeg(b)) { lbox(cx, y, maxW, s, 0); return; }
+	int cells = n < 3 ? 3 : n, w = cells * 6 + 3;
+	if (w > maxW) w = maxW;
+	int x = cx - w / 2;
+	lcdPanel(x, y, w, 11);
+	char pad[12]; int k = 0; for (; k < cells - n; k++) pad[k] = ' '; for (int q = 0; q < n; q++) pad[k++] = b[q]; pad[k] = 0;   // right-aligned
+	lcdSeg(x + 2, y + 1, pad, 5, 9, 1, 1, LCD_ON, 1);
 }
 static void lbox(int cx, int y, int maxW, const char* s, int strike) {   // white label box inside control area only
 	int tw = textFitW(s, maxW - 4);
@@ -580,16 +681,14 @@ static void drawFader(int t, int x, int y, int sel) {   // MIX: a tall thick fad
 	int ty = y + 14, th = h - 48, tx = x + 9, tw = 22;
 	{   // MUTE (G = global, M = pattern) and SOLO
 		int by = y + h - 31, pm = engMutedPat(t), gm = engMutedGlob(t), so = (gSolo >> t) & 1;
-		rect(x + 2, by, 17, 14, gm ? C_AMBER : pm ? C_REC : C_BTN);
-		frame(x + 2, by, 17, 14, gm ? C_WHITE : pm ? C_RECT : C_BTNE);
+		btn3d(x + 2, by, 17, 14, gm ? C_AMBER : pm ? C_REC : C_BTN, gm ? C_WHITE : pm ? C_RECT : C_BTNE);
 		text7C(x + 11, by + 4, gm ? "G" : "M", gm ? C_DARK : pm ? C_WHITE : C_DIM);
-		rect(x + 21, by, 17, 14, so ? C_SOLO : C_BTN); frame(x + 21, by, 17, 14, so ? C_WHITE : C_BTNE); text7C(x + 30, by + 4, "S", so ? C_DARK : C_DIM);
+		btn3d(x + 21, by, 17, 14, so ? C_SOLO : C_BTN, so ? C_WHITE : C_BTNE); text7C(x + 30, by + 4, "S", so ? C_DARK : C_DIM);
 	}
-	rect(tx, ty, tw, th, C_BTN);
 	for (int k = 0; k <= 4; k++) { int yy = ty + th - 3 - k * (th - 6) / 4; rect(tx - 5, yy, 4, 1, C_DIM); }
 	int fh = (int)(*s.v * (float)(th - 6));
-	rect(tx + 3, ty + th - 3 - fh, tw - 6, fh, mix(C_BG, c, 0.5f));
-	rect(tx - 2, ty + th - 7 - fh, tw + 4, 7, C_CAP); rect(tx - 2, ty + th - 4 - fh, tw + 4, 1, c);   // the cap
+	slot3d(tx, ty, tw, th, C_BTN, fh > 0 ? ty + th - 3 - fh : ty + th, mix(C_BG, c, 0.5f));   // milled channel, level fill on its floor
+	cap3d(tx - 2, ty + th - 7 - fh, tw + 4, 7, C_CAP); rect(tx, ty + th - 4 - fh, tw, 1, c);   // the sculpted cap
 	{ int mh = (int)(gLvl[t] * (float)th), ph = (int)(gPeakHold[t] * (float)th); rect(x + 34, ty, 4, th, C_BTN); rect(x + 34, ty + th - mh, 4, mh, meterCol(gLvl[t], c)); if (ph > 0) rect(x + 34, ty + th - ph, 4, 1, C_WHITE); }   // level meter
 	char nm[8]; int k = 0; for (; s.name[k] && k < 5; k++) nm[k] = s.name[k]; nm[k] = 0;
 	text7C(x + 20, y + h - 12, nm, mut ? C_DIM : sel ? C_AMBER : C_DIM);
@@ -747,7 +846,12 @@ static void drawTop(u32* top) {
 	char b[32], n[8]; mm_itoa(gSong.curPat + 1, n); mm_str(b, 32, "P", n, 0); text7(hx, 5, b, gPlaying ? C_WHITE : C_TEXT);
 	hx += textW(b) + 6;
 	if (gQueuedPat >= 0) { mm_itoa(gQueuedPat + 1, n); mm_str(b, 32, ">", n, 0); text7(hx, 5, b, C_AMBER); hx += textW(b) + 4; }
-	mm_itoa((int)engBpm(), n); mm_str(b, 32, n, "\x0e", 0); text7(hx, 5, b, gVari != 1.f ? C_AMBER : C_TEXT); hx += textW(b) + 7;
+	{   // BPM on a little LCD: 3 ghost digits; the point lights while VariSpeed bends the tempo
+		mm_itoa((int)engBpm(), n); int nl = slen(n); char d[8]; int k = 0; for (; k < 3 - nl; k++) d[k] = ' '; for (int q = 0; q < nl && k < 6; q++) d[k++] = n[q];
+		if (gVari != 1.f) d[k++] = '.';
+		d[k] = 0;
+		int cells = nl > 3 ? nl : 3, w = cells * 6 + 3; lcdPanel(hx, 3, w, 12); lcdSeg(hx + 2, 5, d, 5, 8, 1, 1, LCD_ON, 1);
+		text7(hx + w + 3, 5, "\x0e", C_DIM); hx += w + 3 + textW("\x0e") + 6; }
 	if (gFill) { srect(43, 2, 34, 14, C_AMBER); text7C(60, 5, "FILL", C_DARK); }
 	{   // active track pill + active Row > Section badge + Braun perforated stereo grille + CPU
 		char l[48], n2[6]; mm_itoa(gTrk + 1, n2); mm_str(l, 48, "0", n2, " "); int k = slen(l); for (int q = 0; gSong.name[gTrk][q] && q < 5; q++) l[k++] = gSong.name[gTrk][q]; l[k] = 0;
@@ -844,14 +948,16 @@ static void drawTop(u32* top) {
 			int px = 5; pill(px, fy + 11, "B", "BACK", C_CYAN); px += drawPillW("B", "BACK"); pill(px, fy + 11, "SEL", "MENU", C_GREEN); }
 	}
 	{   // compact live master scope on the right (recessed smoked-acrylic Braun window)
-		int x0 = 326, y0 = 220, w = 70, h = 18; rect(x0, y0, w, h, 0x151412); recessedFrame(x0, y0, w, h); rect(x0 + 1, y0 + h / 2, w - 2, 1, C_ROWSH);
+		int x0 = 326, y0 = 220, w = 70, h = 18; lcdPanel(x0, y0, w, h);   // LCD scope: ghost graticule, lit amber trace
+		for (int q = 1; q < 4; q++) rect(x0 + w * q / 4, y0 + 3, 1, h - 5, lcdGhost());
+		rect(x0 + 2, y0 + h / 2, w - 4, 1, lcdGhost());
 		int wp = gScopeW, py = -1;
 		for (int i = 0; i < w - 4; i++) {
 			float v = gScope[(wp - (w - 4) + i) & 255];
 			int yy = y0 + h / 2 - (int)(v * 14.f);
 			if (yy < y0 + 1) yy = y0 + 1;
 			if (yy > y0 + h - 2) yy = y0 + h - 2;
-			if (py >= 0) lineV(x0 + 2 + i, py, yy, TCOL[gTrk]);
+			if (py >= 0) lineV(x0 + 2 + i, py, yy, LCD_ON);
 			py = yy;
 		}
 	}
@@ -877,11 +983,17 @@ static void drawTop(u32* top) {
 		text7C(x0 + w / 2, y0 + 28, cn, C_WHITE); } }
 	if (gValOvrT > 0 && !gMenu && engCountBeat() <= 0) {   // Rule 7: centred semi-transparent value overlay on TOP screen
 		int w = 152, h = 60, x0 = (TOPW - w) / 2, y0 = (SCRH - h) / 2;
-		rect(x0 + 2, y0 + h, w - 4, 2, C_SHAD);
-		blendDarkRect(x0 + 1, y0 + 1, w - 2, h - 2);
-		rframe(x0, y0, w, h, gValOvrCol);
-		textFitC(x0 + w / 2, y0 + 10, w - 16, gValOvrNm, C_TEXT);
-		text2xC(x0 + w / 2, y0 + 28, gValOvrVal, C_WHITE, w - 14);
+		rect(x0 + 2, y0 + h + 1, w - 4, 2, C_SHAD);
+		lcdPanel(x0, y0, w, h);   // backlit LCD: legend line in dim amber, the value in big 7-segment digits with their unlit ghosts
+		rect(x0 + 4, y0 + 5, 5, 5, gValOvrCol);   // the track / source LED
+		textFitC(x0 + w / 2, y0 + 5, w - 24, gValOvrNm, LCD_DIM);
+		{ const char* v = gValOvrVal; char num[20], unit[20]; int k = 0, u = 0;
+		  while (v[k] && k < 19 && ((v[k] >= '0' && v[k] <= '9') || v[k] == '.' || v[k] == '-' || (v[k] == ' ' && k == 0))) { num[k] = v[k]; k++; } num[k] = 0;
+		  while (v[k + u] && u < 19) { unit[u] = v[k + u]; u++; } unit[u] = 0;
+		  if (!k && lcdCanSeg(v)) { mm_str(num, 20, v, 0, 0); unit[0] = 0; k = slen(num); }
+		  int dw = 13, dh = 26, gap = 4, nw = lcdSegW(num, dw, gap), uw = unit[0] ? textW(unit) + 3 : 0;
+		  if (k && nw + uw <= w - 14) { int x = x0 + (w - nw - uw) / 2; lcdSeg(x, y0 + 20, num, dw, dh, 3, gap, LCD_ON, 1); if (uw) text7(x + nw + 3, y0 + 20 + dh - 7, unit, LCD_ON); }
+		  else text2xC(x0 + w / 2, y0 + 28, v, LCD_ON, w - 14); }
 	}
 }
 

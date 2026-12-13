@@ -1333,14 +1333,13 @@ static void drawViewStruc(const UiSub* sub, int by, int bh) {
 			rect(tx - 2 - len, ry, len, 1, tc2);
 			rect(tx + tw + 2, ry, len, 1, tc2);
 		}
-		rect(tx, ty, tw, th, C_DARK);
-		recessedFrame(tx, ty, tw, th);
+		slot3d(tx, ty, tw, th, C_DARK, ty + th, C_DARK);
 		int ky = ty + th - 5 - (int)(v * (float)(th - 10));
 		blitSprite(x + 4, ky - 5, SP_CAP27_W, SP_CAP27_H, SP_CAP27_PX, SP_CAP27_PAL);
 		rect(x + 7, ky - 1, mw - 14, 2, drag ? C_AMBER : col);
 		char vl[8];
 		mm_itoa((int)(v * 100.f + 0.5f), vl);
-		lbox(x + mw / 2, fy + fh - 13, mw - 2, vl, 0);
+		lcdReadout(x + mw / 2, fy + fh - 13, mw - 2, vl);
 	}
 }
 
@@ -1931,10 +1930,8 @@ static void drawViewMix(int by, int bh) {
 			rect(sx - (isUnity ? 5 : 3), ry, isUnity ? 4 : 2, 1, isUnity ? C_DIM : C_KNOBE);
 			rect(sx + sw + 1, ry, isUnity ? 4 : 2, 1, isUnity ? C_DIM : C_KNOBE);
 		}
-		rect(sx, ty, sw, th, C_DARK);
-		recessedFrame(sx, ty, sw, th);
 		int barH = (int)(v * (float)(th - 2));
-		if (barH > 0) rect(sx + 1, ty + th - 1 - barH, sw - 2, barH, mix(C_DARK, tc, (mut && !so) ? 0.25f : 0.65f));
+		slot3d(sx, ty, sw, th, C_DARK, barH > 0 ? ty + th - 1 - barH : ty + th, mix(C_DARK, tc, (mut && !so) ? 0.25f : 0.65f));
 		int mh = (int)(gLvl[t] * (float)(th - 2));
 		if (mh > th - 2) mh = th - 2;
 		rect(x + fw - 7, ty + 1, 3, th - 2, C_BG);
@@ -1946,15 +1943,14 @@ static void drawViewMix(int by, int bh) {
 		{
 			char vl[6];
 			mm_itoa((int)(v * 100.f + 0.5f), vl);
-			lbox(x + fw / 2, by + bh - 35, fw - 4, vl, 0);
+			lcdReadout(x + fw / 2, by + bh - 35, fw - 4, vl);
 		}
 		{
 			int bY = by + bh - 21, bW = (fw - 5) / 2;
 			u32 mBg = gmut ? C_AMBER : pmut ? C_TEXT : C_BTN;
 			u32 mBr = gmut ? C_WHITE : pmut ? C_TEXT : C_BTNE;
 			u32 mFg = (gmut || pmut) ? C_DARK : C_TEXT;
-			srect(x + 2, bY, bW, 16, mBg);
-			rframe(x + 2, bY, bW, 16, mBr);
+			btn3d(x + 2, bY, bW, 16, mBg, mBr);
 			text7C(x + 2 + bW / 2, bY + 4, gmut ? "G" : "M", mFg);
 			btn3d(x + 3 + bW, bY, bW, 16, so ? C_SOLO : C_BTN, so ? C_WHITE : C_BTNE);
 			text7C(x + 3 + bW + bW / 2, bY + 4, "S", so ? C_DARK : C_TEXT);
@@ -1979,17 +1975,15 @@ static void drawViewMix(int by, int bh) {
 			rect(sx - (isUnity ? 5 : 3), ry, isUnity ? 4 : 2, 1, isUnity ? C_DIM : C_KNOBE);
 			rect(sx + sw + 1, ry, isUnity ? 4 : 2, 1, isUnity ? C_DIM : C_KNOBE);
 		}
-		rect(sx, ty, sw, th, C_DARK);
-		recessedFrame(sx, ty, sw, th);
 		int barH = (int)(v * (float)(th - 2));
-		if (barH > 0) rect(sx + 1, ty + th - 1 - barH, sw - 2, barH, mm ? 0x3A1712 : mix(C_DARK, C_WHITE, 0.45f));
+		slot3d(sx, ty, sw, th, C_DARK, barH > 0 ? ty + th - 1 - barH : ty + th, mm ? 0x3A1712 : mix(C_DARK, C_WHITE, 0.45f));
 		int ky = ty + th - 5 - (int)(v * (float)(th - 10));
 		blitSprite(x + 3, ky - 5, SP_CAP26_W, SP_CAP26_H, SP_CAP26_PX, SP_CAP26_PAL);
 		rect(x + 6, ky - 1, fw - 11, 2, drag ? C_AMBER : C_DARK);
 		{
 			char vl[6];
 			mm_itoa((int)(v * 100.f + 0.5f), vl);
-			lbox(x + 2 + (fw - 2) / 2, by + bh - 35, fw - 4, vl, 0);
+			lcdReadout(x + 2 + (fw - 2) / 2, by + bh - 35, fw - 4, vl);
 		}
 		int bY = by + bh - 21;
 		btn3d(x + 2, bY, fw - 3, 16, mm ? C_REC : C_BTN, mm ? C_RECT : C_BTNE);
@@ -2025,12 +2019,11 @@ static void drawViewPanSnd(int by, int bh) {
 		u32 tc = TCOL[t];
 		float v = gSong.p[t][P_SEND];
 		int tx = x + fw / 2 - 3, ty = sy + 12, tw = 6, th = bh - half - 29;
-		rect(tx, ty, tw, th, C_DARK);
-		frame(tx, ty, tw, th, t == gTrk ? tc : C_LINE);
 		int fh = (int)(v * (float)(th - 2));
-		if (fh > 0) rect(tx + 1, ty + th - 1 - fh, tw - 2, fh, mix(C_DARK, tc, 0.72f));
+		slot3d(tx, ty, tw, th, C_DARK, fh > 0 ? ty + th - 1 - fh : ty + th, mix(C_DARK, tc, 0.72f));
+		if (t == gTrk) frame(tx - 1, ty - 1, tw + 2, th + 2, tc);
 		int ky = ty + th - 4 - (int)(v * (float)(th - 8));
-		srect(x + 4, ky - 3, fw - 8, 7, C_CAP);
+		cap3d(x + 4, ky - 3, fw - 8, 7, C_CAP);
 		rect(x + 6, ky, fw - 12, 1, tc);
 		char nm[5]; int k = 0; for (; gSong.name[t][k] && k < 4; k++) nm[k] = gSong.name[t][k]; nm[k] = 0;
 		lbox(x + fw / 2, by + bh - 14, fw - 2, nm, 0);
@@ -2262,15 +2255,14 @@ static void drawViewScene(int by, int bh) {
 			rect(gx, trY - (maj ? 5 : 3), 1, maj ? 4 : 2, maj ? C_DIM : C_KNOBE);
 			rect(gx, trY + trH + 1, 1, maj ? 4 : 2, maj ? C_DIM : C_KNOBE);
 		}
-		rect(tx, trY, tw, trH, C_DARK);
-		recessedFrame(tx, trY, tw, trH);
+		slot3d(tx, trY, tw, trH, C_DARK, trY + trH, C_DARK);
 		int mx = tx + 2 + (int)(gSceneMorph * (float)(tw - 4));
 		if (mx > tx + 2) rect(tx + 2, trY + 2, mx - (tx + 2), trH - 4, mix(C_DARK, C_AMBER, gSceneOn ? 0.80f : 0.30f));
 		if (mx < tx + tw - 2) rect(mx, trY + 2, (tx + tw - 2) - mx, trH - 4, mix(C_DARK, C_CYAN, gSceneOn ? 0.55f : 0.18f));
 		// Machined crossfader handle cap
 		int cw = 18, cx = tx + (int)(gSceneMorph * (float)(tw - cw));
-		srect(cx, trY - 6, cw, trH + 12, C_CAP);
-		rframe(cx, trY - 6, cw, trH + 12, gTouchKind == 76 ? C_AMBER : C_WHITE);
+		cap3d(cx, trY - 6, cw, trH + 12, C_CAP);
+		if (gTouchKind == 76) rframe(cx, trY - 6, cw, trH + 12, C_AMBER);
 		rect(cx + cw / 2 - 1, trY - 3, 2, trH + 6, gSceneOn ? C_AMBER : C_DARK);
 
 		// Bottom row inside card: LOAD A | C-STICK X HINT | LOAD B
